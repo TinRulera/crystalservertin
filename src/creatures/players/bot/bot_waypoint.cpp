@@ -16,6 +16,7 @@
 // ============================================================================
 
 #include "creatures/players/bot/bot_engine_impl.hpp"
+#include <cstddef>
 
 #include "map/house/house.hpp" // House::getId — shrine hits are tagged with their house
 
@@ -1155,8 +1156,8 @@ Position BotEngine::chooseWakePosition(BotState &bot, const Position &virtualPos
 		if (wps.empty()) {
 			return { Position(), 0 };
 		}
-		const ssize_t startIdx = static_cast<ssize_t>(std::min(idx, wps.size())) - 1;
-		for (ssize_t i = startIdx; i >= 0; --i) {
+		const std::ptrdiff_t startIdx = static_cast<std::ptrdiff_t>(std::min(idx, wps.size())) - 1;
+		for (std::ptrdiff_t i = startIdx; i >= 0; --i) {
 			if (wps[i].type != WaypointType::NODE) {
 				continue;
 			}
@@ -1267,8 +1268,8 @@ Position BotEngine::chooseWakePosition(BotState &bot, const Position &virtualPos
 		if (wps.empty()) {
 			return { Position(), 0 };
 		}
-		const ssize_t startIdx = static_cast<ssize_t>(std::min(idx, wps.size())) - 1;
-		for (ssize_t i = startIdx; i >= 0; --i) {
+		const std::ptrdiff_t startIdx = static_cast<std::ptrdiff_t>(std::min(idx, wps.size())) - 1;
+		for (std::ptrdiff_t i = startIdx; i >= 0; --i) {
 			if (wps[i].type != WaypointType::NODE) {
 				continue;
 			}
