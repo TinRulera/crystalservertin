@@ -11,30 +11,10 @@
 #ifdef _WIN32
 extern "C" IBotEngine* createBotEngine();
 extern "C" void destroyBotEngine(IBotEngine*);
-	#include <windows.h>
-namespace {
-	constexpr int RTLD_NOW = 0;
-	constexpr int RTLD_LOCAL = 0;
-	void* dlopen(const char*, int) {
-		return reinterpret_cast<void*>(1);
-	}
-	void* dlsym(void* handle, const char* name) {
-		if (std::string_view(name) == "createBotEngine") return reinterpret_cast<void*>(&createBotEngine);
-		if (std::string_view(name) == "destroyBotEngine") return reinterpret_cast<void*>(&destroyBotEngine);
-		return nullptr;
-	}
-	int dlclose(void* handle) {
-		return 0;
-	}
-	std::string dlerror() {
-		return std::to_string(GetLastError());
-	}
-}
 #else
 	#include <dlfcn.h>
 #endif
 #include <filesystem>
-#include <string_view>
 #include <chrono>
 
 BotEngineLoader &BotEngineLoader::getInstance() {
@@ -56,6 +36,10 @@ bool BotEngineLoader::load(const std::string &soPath) {
 		soPath_ = soPath;
 	}
 
+#ifdef _WIN32
+	createFunc_ = &createBotEngine;
+	destroyFunc_ = &destroyBotEngine;
+#else
 	soHandle_ = dlopen(soPath.c_str(), RTLD_NOW | RTLD_LOCAL);
 	if (!soHandle_) {
 		g_logger().error("[BotEngineLoader] Failed to load {}: {}", soPath, dlerror());
@@ -72,11 +56,16 @@ bool BotEngineLoader::load(const std::string &soPath) {
 		return false;
 	}
 
+#endif
 	engine_ = createFunc_();
 	if (!engine_) {
 		g_logger().error("[BotEngineLoader] createBotEngine() returned nullptr");
+#ifndef _WIN32
 		dlclose(soHandle_);
 		soHandle_ = nullptr;
+#endif
+		createFunc_ = nullptr;
+		destroyFunc_ = nullptr;
 		return false;
 	}
 
@@ -175,10 +164,12 @@ void BotEngineLoader::unload() {
 		destroyFunc_(engine_);
 		engine_ = nullptr;
 	}
+#ifndef _WIN32
 	if (soHandle_) {
 		dlclose(soHandle_);
 		soHandle_ = nullptr;
 	}
+#endif
 	createFunc_ = nullptr;
 	destroyFunc_ = nullptr;
 
