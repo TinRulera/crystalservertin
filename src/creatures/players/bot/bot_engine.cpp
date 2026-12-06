@@ -339,6 +339,7 @@ bool BotEngine::activateBot(uint32_t guid) {
 	// stick live in rollMountForReconnect (bot_liveness.cpp); this is a true-offline
 	// reconnect, so deactivateBot has already dropped the previous roll and it re-rolls
 	// unconditionally.
+	g_logger().info("[BotActivationTrace] guid={} before mount", guid);
 	rollMountForReconnect(bot, player);
 
 	// Bot stays at its current/loaded position (loginPosition from DB).
@@ -348,6 +349,7 @@ bool BotEngine::activateBot(uint32_t guid) {
 
 	// Correct townId if the DB position drifted away from the player's home town
 	// (e.g. virtual sim moved the bot across cities while hibernated, server restart).
+	g_logger().info("[BotActivationTrace] guid={} before town", guid);
 	syncTownIdToPos(bot);
 
 	// Fresh safeTeleportLanding rewind allowance for this activation.
@@ -360,6 +362,7 @@ bool BotEngine::activateBot(uint32_t guid) {
 	g_game().addPlayerMana(player);
 
 	// Equip gear for level and vocation
+	g_logger().info("[BotActivationTrace] guid={} before equipment", guid);
 	equipBot(bot);
 
 	// Clear all state (including depot reroll timer + walk target)
@@ -428,6 +431,7 @@ bool BotEngine::activateBot(uint32_t guid) {
 	// Enable cast broadcasting so @cast viewers can watch this bot. DB INSERT goes async
 	// via DatabaseTasks so /cavebot reload (200 activates in succession) doesn't stall the
 	// dispatcher on serial DB writes. In-game cast routing is in-memory above.
+	g_logger().info("[BotActivationTrace] guid={} before cast", guid);
 	player->setCastBroadcasting(true);
 	auto &db = Database::getInstance();
 	g_botDatabaseTasks().execute(fmt::format(
@@ -441,11 +445,13 @@ bool BotEngine::activateBot(uint32_t guid) {
 	bot.postActivationReroll = true;
 
 	// Restore saved AI state if available (e.g. bot was deactivated mid-hunt by scheduler)
+	g_logger().info("[BotActivationTrace] guid={} before database restore", guid);
 	auto stateResult = db.storeQuery(fmt::format(
 		"SELECT `ai_state`, `hunt_script_id`, `hunt_phase`, `waypoint_idx`, `kill_count`, "
 		"`travel_dest_town_id` FROM `bot_state_persistence` WHERE `guid`={}",
 		guid
 	));
+	g_logger().info("[BotActivationTrace] guid={} database restore returned", guid);
 	if (stateResult) {
 		restoreSingleBotState(bot, stateResult);
 		g_botDatabaseTasks().execute(fmt::format("DELETE FROM `bot_state_persistence` WHERE `guid`={}", guid));
@@ -2207,7 +2213,7 @@ void BotEngine::doPopulationManagement() {
 		if constexpr (POPULATION_RAMP_ENABLED) {
 			toActivate = std::min(delta, 2);
 		} else {
-			toActivate = delta;
+			toActivate = std::min(delta, 2);
 		}
 		int32_t activated = 0;
 		std::vector<size_t> inactiveIndices;
