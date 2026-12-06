@@ -74,6 +74,10 @@ void GameFunctions::init(lua_State* L) {
 	Lua::registerMethod(L, "Game", "setGameState", GameFunctions::luaGameSetGameState);
 
 	Lua::registerMethod(L, "Game", "getWorldType", GameFunctions::luaGameGetWorldType);
+	Lua::registerMethod(L, "Game", "getBotWorldId", [](lua_State* state) -> int {
+		lua_pushnumber(state, g_game().worlds().getCurrentWorld()->id);
+		return 1;
+	});
 
 	Lua::registerMethod(L, "Game", "getReturnMessage", GameFunctions::luaGameGetReturnMessage);
 
