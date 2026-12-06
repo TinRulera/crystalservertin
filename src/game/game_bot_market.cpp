@@ -26,7 +26,7 @@
 //   - Standard 2% fee on offer creation (clamped 20-1M gp).
 //   - Bank balance debit/credit for both bot and counterparty.
 //   - Item delivery to the real-player counterparty's inbox via the same
-//     addItemBatchToPaginedContainer primitive used by processItemInsertion.
+//     delivery helper used for player market offers.
 //   - IOMarket::createOffer / acceptOffer / deleteOffer / appendHistory /
 //     moveOfferToHistory for canonical DB writes.
 //   - g_saveManager().savePlayer() for offline counterparties.
@@ -48,43 +48,6 @@
 #include "lua/scripts/lua_environment.hpp"
 
 namespace {
-
-// Inline equivalent of game.cpp's anonymous-namespace processItemInsertion (line 9310).
-// Keeps the bot path independent of game.cpp's translation unit.
-// Cross-reference: keep this in sync with src/game/game.cpp:9310.
-void botProcessItemInsertion(
-	const std::shared_ptr<Player> &recipient,
-	uint16_t itemId,
-	uint16_t &amount,
-	uint8_t tier,
-	uint64_t &totalPrice,
-	uint32_t pricePerItem
-) {
-	if (!recipient) {
-		return;
-	}
-	uint32_t actuallyAdded = 0;
-	const auto &inbox = recipient->getInbox();
-	if (!inbox) {
-		amount = 0;
-		totalPrice = 0;
-		return;
-	}
-	ReturnValue rv = recipient->addItemBatchToPaginedContainer(inbox, itemId, amount, actuallyAdded, FLAG_NOLIMIT, tier);
-	if (rv != RETURNVALUE_NOERROR) {
-		g_logger().warn(
-			"[botProcessItemInsertion] add to inbox returned {} for player {} item {} amount {}",
-			static_cast<int>(rv),
-			recipient->getName(),
-			itemId,
-			amount
-		);
-	}
-	if (actuallyAdded < amount) {
-		totalPrice = pricePerItem * actuallyAdded;
-		amount = actuallyAdded;
-	}
-}
 
 // Compute the server's standard market fee for a given total price.
 // Mirrors game.cpp:9420-9429 (2% fee, clamped 20gp..1Mgp).
@@ -118,7 +81,7 @@ bool Game::botCreateMarketOffer(uint32_t botGuid, uint8_t action, uint16_t itemI
 	//     (INSERT .. SELECT .. WHERE count < cap; the derived table sidesteps
 	//     MySQL error 1093 on self-referencing inserts).
 	const ItemType &it = Item::items[itemId];
-	if (it.id == 0 || it.wareId == 0) {
+	if (it.id == 0 || it.wareId == 0 || it.id == ITEM_STORE_COIN) {
 		g_logger().warn("[botCreateMarketOffer] item {} not marketable (wareId=0)", itemId);
 		return false;
 	}
@@ -215,7 +178,7 @@ bool Game::botAcceptMarketOffer(uint32_t botGuid, uint32_t offerId, uint16_t amo
 	}
 
 	const ItemType &it = Item::items[offer.itemId];
-	if (it.id == 0 || it.wareId == 0) {
+	if (it.id == 0 || it.wareId == 0 || it.id == ITEM_STORE_COIN) {
 		g_logger().warn("[botAcceptMarketOffer] offer {} item {} not marketable", offerId, offer.itemId);
 		return false;
 	}
@@ -245,16 +208,13 @@ bool Game::botAcceptMarketOffer(uint32_t botGuid, uint32_t offerId, uint16_t amo
 			return false;
 		}
 
+		if (!deliverMarketItemsToInbox(realBuyer->getInbox(), it, amount, offer.tier)) {
+			return false;
+		}
+
 		// Bot receives the escrow money (debited from buyer at offer creation time)
 		bot->setBankBalance(bot->getBankBalance() + totalPrice);
 		g_metrics().addCounter("balance_increase", totalPrice, { { "player", bot->getName() }, { "context", "market_sale_bot" } });
-
-		// Items delivered to real buyer's inbox via the same primitive as the user-facing path
-		uint16_t processedAmount = amount;
-		uint64_t effectivePrice = offer.price * processedAmount;
-		botProcessItemInsertion(realBuyer, it.id, processedAmount, offer.tier, effectivePrice, offer.price);
-		amount = processedAmount;
-		totalPrice = effectivePrice;
 
 		if (realBuyer->isOffline()) {
 			g_saveManager().savePlayer(realBuyer);
@@ -274,6 +234,10 @@ bool Game::botAcceptMarketOffer(uint32_t botGuid, uint32_t offerId, uint16_t amo
 		}
 
 		// Debit bot — prefer bank
+		if (!deliverMarketItemsToInbox(bot->getInbox(), it, amount, offer.tier)) {
+			return false;
+		}
+
 		if (totalPrice <= bot->getBankBalance()) {
 			bot->setBankBalance(bot->getBankBalance() - totalPrice);
 		} else {
@@ -282,13 +246,6 @@ bool Game::botAcceptMarketOffer(uint32_t botGuid, uint32_t offerId, uint16_t amo
 			removeMoney(bot, remains);
 		}
 		g_metrics().addCounter("balance_decrease", totalPrice, { { "player", bot->getName() }, { "context", "market_purchase_bot" } });
-
-		// Items delivered to bot's inbox (will sit there harmlessly; bot never retrieves them)
-		uint16_t processedAmount = amount;
-		uint64_t effectivePrice = offer.price * processedAmount;
-		botProcessItemInsertion(bot, it.id, processedAmount, offer.tier, effectivePrice, offer.price);
-		amount = processedAmount;
-		totalPrice = effectivePrice;
 
 		// Credit real seller's bank
 		realSeller->setBankBalance(realSeller->getBankBalance() + totalPrice);

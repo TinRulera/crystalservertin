@@ -1575,7 +1575,7 @@ int GameFunctions::luaGameBotRecoverOrphanForReload(lua_State* L) {
 	// destroyed the old hibernationPool_. Used by executeReload to ensure all 200
 	// bots survive /cavebot reload.
 	uint32_t guid = Lua::getNumber<uint32_t>(L, 1);
-	auto player = Lua::getUserdataShared<Player>(L, 2, "Player");
+	auto player = Lua::getUserdataType(L, 2) == LuaData_t::Player ? Lua::getUserdataShared<Player>(L, 2) : nullptr;
 	if (!player) {
 		Lua::reportErrorFunc("Player is nullptr");
 		lua_pushboolean(L, false);

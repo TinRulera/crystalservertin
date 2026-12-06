@@ -257,6 +257,7 @@ static constexpr int32_t NOTIFY_DEPOT_BOX_RANGE = 1;
 
 class Player final : public Creature, public Cylinder, public Bankable {
 public:
+	bool isDead() const override;
 	struct ExivaRestrictions {
 		bool allowAll = false;
 		bool allowOwnGuild = true;
@@ -2171,7 +2172,6 @@ private:
 	void getPathSearchParams(const std::shared_ptr<Creature> &creature, FindPathParams &fpp) override;
 
 	void setDead(bool isDead);
-	bool isDead() const override;
 
 	void triggerMomentum();
 	void clearCooldowns();

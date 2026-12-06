@@ -119,8 +119,10 @@ if(UNIX)
             PRIVATE ${CMAKE_SOURCE_DIR}/src/pch.hpp
                     players/bot/bot_engine_impl.hpp
         )
-        target_compile_definitions(bot_engine PUBLIC USE_PRECOMPILED_HEADERS)
+    else()
+        target_compile_options(bot_engine PRIVATE "SHELL:-include ${CMAKE_SOURCE_DIR}/src/pch.hpp")
     endif()
+    target_compile_definitions(bot_engine PRIVATE USE_PRECOMPILED_HEADERS)
 
     # Compiler warnings matching main target
     if(CMAKE_COMPILER_IS_GNUCXX)

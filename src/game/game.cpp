@@ -10491,56 +10491,6 @@ namespace {
 		return true;
 	}
 
-	bool deliverMarketItemsToInbox(const std::shared_ptr<Cylinder> &inbox, const ItemType &it, uint16_t amount, uint8_t tier) {
-		if (!inbox || it.id == ITEM_STORE_COIN) {
-			return inbox != nullptr;
-		}
-
-		std::vector<std::shared_ptr<Item>> deliveredItems;
-		const auto rollback = [&]() {
-			for (const auto &deliveredItem : deliveredItems) {
-				g_game().internalRemoveItem(deliveredItem, -1, false, FLAG_NOLIMIT, true);
-			}
-			deliveredItems.clear();
-		};
-
-		if (it.stackable) {
-			uint16_t tmpAmount = amount;
-			while (tmpAmount > 0) {
-				const uint16_t stackCount = std::min<uint16_t>(it.stackSize, tmpAmount);
-				const auto &item = Item::CreateItem(it.id, stackCount);
-				if (tier > 0) {
-					item->setAttribute(ItemAttribute_t::TIER, tier);
-				}
-
-				if (g_game().internalAddItem(inbox, item, INDEX_WHEREEVER, FLAG_NOLIMIT) != RETURNVALUE_NOERROR) {
-					rollback();
-					return false;
-				}
-
-				deliveredItems.emplace_back(item);
-				tmpAmount -= stackCount;
-			}
-			return true;
-		}
-
-		const int32_t subType = it.charges != 0 ? it.charges : -1;
-		for (uint16_t i = 0; i < amount; ++i) {
-			const auto &item = Item::CreateItem(it.id, subType);
-			if (tier > 0) {
-				item->setAttribute(ItemAttribute_t::TIER, tier);
-			}
-
-			if (g_game().internalAddItem(inbox, item, INDEX_WHEREEVER, FLAG_NOLIMIT) != RETURNVALUE_NOERROR) {
-				rollback();
-				return false;
-			}
-
-			deliveredItems.emplace_back(item);
-		}
-
-		return true;
-	}
 
 	void refundMarketPurchase(const std::shared_ptr<Player> &player, uint64_t totalPrice) {
 		if (!player || totalPrice == 0) {
@@ -10551,6 +10501,57 @@ namespace {
 		g_metrics().addCounter("balance_increase", totalPrice, { { "player", player->getName() }, { "context", "market_refund" } });
 	}
 } // namespace
+
+bool Game::deliverMarketItemsToInbox(const std::shared_ptr<Cylinder> &inbox, const ItemType &it, uint16_t amount, uint8_t tier) {
+	if (!inbox || it.id == ITEM_STORE_COIN) {
+		return inbox != nullptr;
+	}
+
+	std::vector<std::shared_ptr<Item>> deliveredItems;
+	const auto rollback = [&]() {
+		for (const auto &deliveredItem : deliveredItems) {
+			g_game().internalRemoveItem(deliveredItem, -1, false, FLAG_NOLIMIT, true);
+		}
+		deliveredItems.clear();
+	};
+
+	if (it.stackable) {
+		uint16_t tmpAmount = amount;
+		while (tmpAmount > 0) {
+			const uint16_t stackCount = std::min<uint16_t>(it.stackSize, tmpAmount);
+			const auto &item = Item::CreateItem(it.id, stackCount);
+			if (tier > 0) {
+				item->setAttribute(ItemAttribute_t::TIER, tier);
+			}
+
+			if (g_game().internalAddItem(inbox, item, INDEX_WHEREEVER, FLAG_NOLIMIT) != RETURNVALUE_NOERROR) {
+				rollback();
+				return false;
+			}
+
+			deliveredItems.emplace_back(item);
+			tmpAmount -= stackCount;
+		}
+		return true;
+	}
+
+	const int32_t subType = it.charges != 0 ? it.charges : -1;
+	for (uint16_t i = 0; i < amount; ++i) {
+		const auto &item = Item::CreateItem(it.id, subType);
+		if (tier > 0) {
+			item->setAttribute(ItemAttribute_t::TIER, tier);
+		}
+
+		if (g_game().internalAddItem(inbox, item, INDEX_WHEREEVER, FLAG_NOLIMIT) != RETURNVALUE_NOERROR) {
+			rollback();
+			return false;
+		}
+
+		deliveredItems.emplace_back(item);
+	}
+
+	return true;
+}
 
 bool checkCanInitCreateMarketOffer(const std::shared_ptr<Player> &player, uint8_t type, const ItemType &it, uint16_t amount, uint64_t price, std::ostringstream &offerStatus) {
 	if (!player) {

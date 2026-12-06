@@ -821,6 +821,7 @@ public:
 	void refreshItem(const std::shared_ptr<Item> &item);
 
 private:
+	static bool deliverMarketItemsToInbox(const std::shared_ptr<Cylinder> &inbox, const ItemType &it, uint16_t amount, uint8_t tier);
 	std::unordered_map<uint8_t, std::string> m_worldTypesNames;
 
 	std::map<uint16_t, Achievement> m_achievements;
