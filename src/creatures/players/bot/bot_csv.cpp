@@ -22,9 +22,14 @@
 #include "creatures/players/bot/bot_engine_impl.hpp"
 
 #include <fcntl.h>
+#ifdef _WIN32
+#include <io.h>
+#include <share.h>
+#include <windows.h>
+#else
 #include <unistd.h>
-
 #pragma GCC diagnostic ignored "-Wunused-function"
+#endif
 
 // ----------------------------------------------------------------------------
 // Small helpers
@@ -50,7 +55,11 @@ std::string botCsvFormatTs(int64_t msEpoch) {
 	}
 	const time_t secs = static_cast<time_t>(msEpoch / 1000);
 	struct tm tmBuf { };
+	#ifdef _WIN32
+	localtime_s(&tmBuf, &secs);
+#else
 	localtime_r(&secs, &tmBuf);
+#endif
 	char buf[32];
 	std::strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S", &tmBuf);
 	return buf;
@@ -413,27 +422,52 @@ bool botCsvAtomicWrite(const std::string &path, const std::string &content, std:
 	// 1. write + fsync the temp file (same tmp-then-rename idiom as the z-graph cache
 	//    writer at bot_zgraph.cpp:1757-1761, plus fsync of file AND directory).
 	{
+		#ifdef _WIN32
+		const int fd = ::_open(tmp.c_str(), _O_WRONLY | _O_CREAT | _O_TRUNC | _O_BINARY, _S_IREAD | _S_IWRITE);
+#else
 		const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+#endif
 		if (fd < 0) {
 			errOut = fmt::format("open('{}') failed: {}", tmp, strerror(errno));
 			return false;
 		}
 		size_t off = 0;
 		while (off < content.size()) {
+			#ifdef _WIN32
+			const int w = ::_write(fd, content.data() + off, static_cast<unsigned int>(std::min<size_t>(content.size() - off, 1U << 20)));
+#else
 			const ssize_t w = ::write(fd, content.data() + off, content.size() - off);
+#endif
 			if (w <= 0) {
 				errOut = fmt::format("write('{}') failed: {}", tmp, strerror(errno));
-				::close(fd);
+				#ifdef _WIN32
+			::_close(fd);
+#else
+			::close(fd);
+#endif
 				return false;
 			}
 			off += static_cast<size_t>(w);
 		}
-		if (::fsync(fd) != 0) {
+		#ifdef _WIN32
+		const int syncResult = ::_commit(fd);
+#else
+		const int syncResult = ::fsync(fd);
+#endif
+		if (syncResult != 0) {
 			errOut = fmt::format("fsync('{}') failed: {}", tmp, strerror(errno));
+			#ifdef _WIN32
+			::_close(fd);
+#else
 			::close(fd);
+#endif
 			return false;
 		}
-		::close(fd);
+		#ifdef _WIN32
+			::_close(fd);
+#else
+			::close(fd);
+#endif
 	}
 
 	// 2. one .bak generation (gitignored — Step 0)
@@ -444,19 +478,27 @@ bool botCsvAtomicWrite(const std::string &path, const std::string &content, std:
 	}
 
 	// 3. atomic replace + directory fsync so the rename itself is durable
+	#ifdef _WIN32
+	if (!MoveFileExA(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+		ec = std::error_code(static_cast<int>(GetLastError()), std::system_category());
+	}
+#else
 	fs::rename(tmp, path, ec);
+#endif
 	if (ec) {
 		std::error_code ec2;
 		fs::remove(tmp, ec2);
 		errOut = fmt::format("rename('{}' -> '{}') failed: {}", tmp, path, ec.message());
 		return false;
 	}
+#ifndef _WIN32
 	const std::string dir = fs::path(path).parent_path().string();
 	const int dfd = ::open(dir.empty() ? "." : dir.c_str(), O_RDONLY | O_DIRECTORY);
 	if (dfd >= 0) {
 		::fsync(dfd);
 		::close(dfd);
 	}
+#endif
 	return true;
 }
 
