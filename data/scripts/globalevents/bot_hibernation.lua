@@ -119,7 +119,7 @@ function Hibernation.onThink(interval)
 		botStates = {}
 		if BotPlayers ~= nil then
 			for guid, p in pairs(BotPlayers) do
-				if p and not p:isRemoved() then
+				if BotActive and BotActive[guid] == true and p and not p:isRemoved() then
 					local pos = p:getPosition()
 					botStates[#botStates + 1] = {
 						guid = guid,
