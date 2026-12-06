@@ -2,6 +2,11 @@ local deathListEnabled = true
 
 local playerDeath = CreatureEvent("PlayerDeath")
 function playerDeath.onDeath(player, corpse, killer, mostDamageKiller, unjustified, mostDamageUnjustified)
+	-- Clean up cast broadcasting on death (skip bot players — no client/protocol)
+	if player:getAccountId() ~= 65000 and player:isCastBroadcasting() then
+		player:setCastBroadcasting(false)
+		db.query("DELETE FROM `cast_broadcasters` WHERE `player_id` = " .. player:getGuid())
+	end
 	if player:getStorageValue(Storage.Quest.U8_0.BarbarianArena.PitDoor) > 0 then
 		player:setStorageValue(Storage.Quest.U8_0.BarbarianArena.PitDoor, 0)
 	end

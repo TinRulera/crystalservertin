@@ -5,6 +5,7 @@ name: Linux build diagnostics
     - main
     - summer-update
     - ci/**
+    - tinrulera-bots-cast
   pull_request: null
   workflow_dispatch:
     inputs:

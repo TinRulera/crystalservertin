@@ -17,6 +17,7 @@
 
 #include "lua/functions/core/libs/db_functions.hpp"
 
+#include "database/botdatabasetasks.hpp"
 #include "database/databasemanager.hpp"
 #include "database/databasetasks.hpp"
 #include "lua/scripts/lua_environment.hpp"
@@ -28,6 +29,8 @@ void DBFunctions::init(lua_State* L) {
 	Lua::registerMethod(L, "db", "asyncQuery", DBFunctions::luaDatabaseAsyncExecute);
 	Lua::registerMethod(L, "db", "storeQuery", DBFunctions::luaDatabaseStoreQuery);
 	Lua::registerMethod(L, "db", "asyncStoreQuery", DBFunctions::luaDatabaseAsyncStoreQuery);
+	Lua::registerMethod(L, "db", "botAsyncQuery", DBFunctions::luaDatabaseBotAsyncExecute);
+	Lua::registerMethod(L, "db", "botAsyncStoreQuery", DBFunctions::luaDatabaseBotAsyncStoreQuery);
 	Lua::registerMethod(L, "db", "escapeString", DBFunctions::luaDatabaseEscapeString);
 	Lua::registerMethod(L, "db", "escapeBlob", DBFunctions::luaDatabaseEscapeBlob);
 	Lua::registerMethod(L, "db", "lastInsertId", DBFunctions::luaDatabaseLastInsertId);
@@ -39,7 +42,8 @@ int DBFunctions::luaDatabaseExecute(lua_State* L) {
 	return 1;
 }
 
-int DBFunctions::luaDatabaseAsyncExecute(lua_State* L) {
+template <typename Tasks>
+static int asyncExecute(lua_State* L, Tasks &tasks) {
 	std::function<void(DBResult_ptr, bool)> callback;
 	if (lua_gettop(L) > 1) {
 		int32_t ref = luaL_ref(L, LUA_REGISTRYINDEX);
@@ -64,8 +68,16 @@ int DBFunctions::luaDatabaseAsyncExecute(lua_State* L) {
 			luaL_unref(luaState, LUA_REGISTRYINDEX, ref);
 		};
 	}
-	g_databaseTasks().execute(Lua::getString(L, -1), callback);
+	tasks.execute(Lua::getString(L, -1), callback);
 	return 0;
+}
+
+int DBFunctions::luaDatabaseAsyncExecute(lua_State* L) {
+	return asyncExecute(L, g_databaseTasks());
+}
+
+int DBFunctions::luaDatabaseBotAsyncExecute(lua_State* L) {
+	return asyncExecute(L, g_botDatabaseTasks());
 }
 
 int DBFunctions::luaDatabaseStoreQuery(lua_State* L) {
@@ -77,7 +89,8 @@ int DBFunctions::luaDatabaseStoreQuery(lua_State* L) {
 	return 1;
 }
 
-int DBFunctions::luaDatabaseAsyncStoreQuery(lua_State* L) {
+template <typename Tasks>
+static int asyncStoreQuery(lua_State* L, Tasks &tasks) {
 	std::function<void(DBResult_ptr, bool)> callback;
 	if (lua_gettop(L) > 1) {
 		int32_t ref = luaL_ref(L, LUA_REGISTRYINDEX);
@@ -106,8 +119,16 @@ int DBFunctions::luaDatabaseAsyncStoreQuery(lua_State* L) {
 			luaL_unref(luaState, LUA_REGISTRYINDEX, ref);
 		};
 	}
-	g_databaseTasks().store(Lua::getString(L, -1), callback);
+	tasks.store(Lua::getString(L, -1), callback);
 	return 0;
+}
+
+int DBFunctions::luaDatabaseAsyncStoreQuery(lua_State* L) {
+	return asyncStoreQuery(L, g_databaseTasks());
+}
+
+int DBFunctions::luaDatabaseBotAsyncStoreQuery(lua_State* L) {
+	return asyncStoreQuery(L, g_botDatabaseTasks());
 }
 
 int DBFunctions::luaDatabaseEscapeString(lua_State* L) {

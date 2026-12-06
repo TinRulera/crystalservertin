@@ -1,3 +1,5 @@
+#include "creatures/players/bot/bot_engine.hpp"
+#include "creatures/players/bot/bot_engine_loader.hpp"
 ////////////////////////////////////////////////////////////////////////
 // Crystal Server - an opensource roleplaying game
 ////////////////////////////////////////////////////////////////////////
@@ -659,7 +661,13 @@ void ProtocolGame::AddItem(NetworkMessage &msg, const std::shared_ptr<Item> &ite
 
 void ProtocolGame::release() {
 	// dispatcher thread
-	if (player && player->client == shared_from_this()) {
+	if (m_isCastViewer && player) {
+		player->removeCastViewer(getThis());
+		player = nullptr;
+	} else if (player && player->client == shared_from_this()) {
+		if (player->isCastBroadcasting()) {
+			player->setCastBroadcasting(false);
+		}
 		player->client.reset();
 		player = nullptr;
 	}
@@ -887,6 +895,10 @@ void ProtocolGame::connect(const std::string &playerName, OperatingSystem_t oper
 }
 
 void ProtocolGame::logout(bool displayEffect, bool forced) {
+	if (m_isCastViewer) {
+		disconnect();
+		return;
+	}
 	if (!player) {
 		return;
 	}
@@ -977,7 +989,9 @@ void ProtocolGame::onRecvFirstMessage(NetworkMessage &msg) {
 	std::string accountDescriptor = sessionKey;
 	std::string password;
 
-	if (authType != "session") {
+	if (authType == "session" && (sessionKey == "@cast\n" || sessionKey == "@livestream\n")) {
+		accountDescriptor = sessionKey.substr(0, sessionKey.size() - 1);
+	} else if (authType != "session") {
 		size_t pos = sessionKey.find('\n');
 		if (pos == std::string::npos) {
 			ss << "You must enter your " << (oldProtocol ? "username" : "email") << ".";
@@ -1042,6 +1056,21 @@ void ProtocolGame::onRecvFirstMessage(NetworkMessage &msg) {
 		ss << "Your IP has been banned until " << formatDateShort(banInfo.expiresAt) << " by " << banInfo.bannedBy << ".\n\nReason specified:\n"
 		   << banInfo.reason;
 		disconnectClient(ss.str());
+		return;
+	}
+
+	// Public spectator sessions still pass the normal challenge, version and IP checks.
+	if (accountDescriptor == "@cast" || accountDescriptor == "@livestream") {
+		if (!g_configManager().getBoolean(CAST_ENABLED)) {
+			disconnectClient("Cast is disabled.");
+			return;
+		}
+		if (g_game().getGameState() != GAME_STATE_NORMAL) {
+			disconnectClient("Broadcasts are currently unavailable.");
+			return;
+		}
+		isOTC = operatingSystem >= CLIENTOS_OTCLIENT_LINUX;
+		g_dispatcher().addEvent([self = getThis(), characterName] { self->castViewerLogin(characterName); }, __FUNCTION__);
 		return;
 	}
 
@@ -1117,6 +1146,7 @@ void ProtocolGame::disconnectClient(const std::string &message, DisconnectClient
 
 void ProtocolGame::writeToOutputBuffer(NetworkMessage &msg) {
 	g_dispatcher().safeCall([self = getThis(), msg = std::move(msg)] {
+		++self->m_castPacketsSent;
 		self->getOutputBuffer(msg.getLength())->append(msg);
 	});
 }
@@ -1127,6 +1157,38 @@ void ProtocolGame::parsePacket(NetworkMessage &msg) {
 	}
 
 	uint8_t recvbyte = msg.getByte();
+
+	// Spectators may only disconnect, keep alive or speak in the dedicated cast channel.
+	if (m_isCastViewer) {
+		if (recvbyte == 0x14 || recvbyte == 0x0F) {
+			disconnect();
+		} else if (recvbyte == 0x1D) {
+			sendPingBack();
+		} else if (recvbyte == 0x1E) {
+			sendPing();
+		} else if (recvbyte == 0x96 && player && player->isCastBroadcasting()) {
+			const auto type = static_cast<SpeakClasses>(msg.getByte());
+			if (type != TALKTYPE_CHANNEL_Y && type != TALKTYPE_CHANNEL_R1) {
+				return;
+			}
+			const auto channel = msg.get<uint16_t>();
+			const auto message = msg.getString();
+			const auto now = OTSYS_TIME();
+			if (channel != CHANNEL_CAST || message.empty() || message.size() > 255 || now - m_lastLagmarkMs < 1000) {
+				return;
+			}
+			m_lastLagmarkMs = now;
+			const auto name = getCastViewerName();
+			if (player->client) {
+				player->client->sendChannelMessage(name, message, TALKTYPE_CHANNEL_Y, CHANNEL_CAST);
+			}
+			player->forwardToCastViewers([&name, &message](ProtocolGame* v) {
+				v->sendChannelMessage(name, message, TALKTYPE_CHANNEL_Y, CHANNEL_CAST);
+			});
+		}
+		return;
+	}
+
 
 	// Silence ping/pong: 0x1D = pingBack, 0x1E = ping [TRACKS CLIENT BYTES]
 	if (recvbyte != 0x1D && recvbyte != 0x1E) {
@@ -12406,4 +12468,189 @@ void ProtocolGame::sendExivaRestrictions(
 	}
 
 	writeToOutputBuffer(msg);
+}
+
+void ProtocolGame::sendCastViewerInit() {
+	if (!player) {
+		return;
+	}
+
+	const Position &pos = player->getPosition();
+
+	// 0x17 — Game world join packet (same as sendAddCreature for creature==player)
+	NetworkMessage msg;
+	msg.addByte(0x17);
+	msg.add<uint32_t>(player->getID());
+	msg.add<uint16_t>(SERVER_BEAT);
+	msg.addDouble(Creature::speedA, 3);
+	msg.addDouble(Creature::speedB, 3);
+	msg.addDouble(Creature::speedC, 3);
+
+	if (oldProtocol) {
+		msg.addByte(player->getAccountType() >= ACCOUNT_TYPE_NORMAL ? 0x01 : 0x00);
+	}
+
+	msg.addByte(0x00); // can change pvp framing option
+	msg.addByte(0x00); // expert mode button enabled
+	msg.addString(g_configManager().getString(STORE_IMAGES_URL));
+	msg.add<uint16_t>(static_cast<uint16_t>(g_configManager().getNumber(STORE_COIN_PACKET)));
+
+	if (!oldProtocol) {
+		msg.addByte(0x00);
+	}
+
+	writeToOutputBuffer(msg);
+
+	// Enable extended opcodes for OTClient
+	if (isOTC) {
+		NetworkMessage opcodeMessage;
+		opcodeMessage.addByte(0x32);
+		opcodeMessage.addByte(0x00);
+		opcodeMessage.add<uint16_t>(0x00);
+		writeToOutputBuffer(opcodeMessage);
+	}
+
+	// Essential visual state — all called on this-> (viewer's ProtocolGame), safe
+	sendAllowBugReport();
+	sendTibiaTime(g_game().getLightHour());
+	sendPendingStateEntered();
+	sendEnterWorld();
+	sendMapDescription(pos);
+	loggedIn = true;
+
+	// Inventory
+	for (int i = CONST_SLOT_FIRST; i <= CONST_SLOT_LAST; ++i) {
+		sendInventoryItem(static_cast<Slots_t>(i), player->getInventoryItem(static_cast<Slots_t>(i)));
+	}
+
+	// Player state
+	sendStats();
+	sendSkills();
+	sendBlessStatus();
+	sendBasicData();
+
+	// World light
+	sendWorldLight(g_game().getWorldLightInfo());
+	sendCreatureLight(player);
+
+	// Fight modes
+	sendFightModes();
+
+	// Sync open containers (so viewer sees caster's already-open backpacks)
+	const auto &openContainers = player->getOpenContainers();
+	for (const auto &[cid, openContainer] : openContainers) {
+		auto container = openContainer.container;
+		if (container) {
+			bool hasParent = (container->getParent() != nullptr);
+			sendContainer(cid, container, hasParent, openContainer.index);
+		}
+	}
+
+	// Open Cast Chat channel for viewer
+	sendChannel(CHANNEL_CAST, "Cast Chat", nullptr, nullptr);
+
+	g_logger().info("[Cast] Viewer init complete for {}", player->getName());
+}
+
+void ProtocolGame::castViewerLogin(const std::string &characterName) {
+	// OTCv8 features
+	if (otclientV8 > 0) {
+		sendFeatures();
+	}
+
+	// Extended opcodes for OTC
+	if (isOTC && otclientV8 == 0) {
+		sendOTCRFeatures();
+	}
+
+	auto foundPlayer = g_game().getPlayerByName(characterName);
+	bool wakeAttempted = false;
+	if (!foundPlayer && BotEngineLoader::getInstance().isLoaded()) {
+		// May be a hibernated bot — auto-wake on cast viewer connect (synchronous DB load).
+		// After wakeBot, the bot is back in g_game() with cast broadcasting re-enabled.
+		uint32_t hibernatedGuid = g_botEngine().getHibernatedBotGuidByName(characterName);
+		if (hibernatedGuid != 0) {
+			wakeAttempted = true;
+			g_botEngine().wakeBot(hibernatedGuid);
+			foundPlayer = g_game().getPlayerByName(characterName);
+		}
+	}
+	if (!foundPlayer) {
+		if (wakeAttempted) {
+			g_logger().warn("[Cast] castViewerLogin: wake failed for '{}' — bot not in g_game after wakeBot", characterName);
+			disconnectClient("Failed to wake bot for streaming. Please try again in a moment.");
+		} else {
+			disconnectClient("This player is not broadcasting.");
+		}
+		return;
+	}
+	if (foundPlayer->isRemoved() || foundPlayer->isDead() || !foundPlayer->isCastBroadcasting()) {
+		if (wakeAttempted) {
+			g_logger().warn("[Cast] castViewerLogin: wake succeeded but broadcasting=false for '{}'", characterName);
+		}
+		disconnectClient("This player is not broadcasting.");
+		return;
+	}
+
+	const auto maxViewers = g_configManager().getNumber(CAST_MAX_VIEWERS);
+	if (maxViewers > 0 && foundPlayer->getRealCastViewerCount() >= static_cast<uint32_t>(maxViewers)) {
+		disconnectClient("This broadcast is full.");
+		return;
+	}
+
+	const auto maxPerIp = g_configManager().getNumber(CAST_MAX_VIEWERS_PER_IP);
+	if (maxPerIp > 0) {
+		uint32_t count = 0;
+		const auto ip = getIP();
+		for (const auto &[id, broadcaster] : g_game().getPlayers()) {
+			if (!broadcaster) continue;
+			broadcaster->forwardToCastViewers([&](ProtocolGame* viewer) {
+				if (viewer->getIP() == ip) ++count;
+			});
+		}
+		if (count >= static_cast<uint32_t>(maxPerIp)) {
+			disconnectClient("Too many cast connections from your IP.");
+			return;
+		}
+	}
+
+	// Set up viewer state — share the same Player object
+	m_isCastViewer = true;
+	m_castViewerNumber = foundPlayer->getNextCastViewerNumber();
+	player = foundPlayer;
+
+	foundPlayer->addCastViewer(getThis());
+
+	OutputMessagePool::getInstance().addProtocolToAutosend(shared_from_this());
+
+	// Custom viewer init — avoids calling sendAddCreature which triggers
+	// player->sendXxx() calls that can crash for bot players with null client.
+	sendCastViewerInit();
+
+	acceptPackets = true;
+
+	// Notify caster and existing viewers about new viewer
+	std::string joinMsg = getCastViewerName() + " has joined the cast.";
+	if (foundPlayer->client) {
+		foundPlayer->client->sendChannelMessage("", joinMsg, TALKTYPE_CHANNEL_O, CHANNEL_CAST);
+	}
+	foundPlayer->forwardToCastViewers([&joinMsg](ProtocolGame* v) {
+		v->sendChannelMessage("", joinMsg, TALKTYPE_CHANNEL_O, CHANNEL_CAST);
+	});
+
+	g_logger().info("[Cast] {} connected to {} ({} viewers)",
+		getCastViewerName(), characterName, foundPlayer->getRealCastViewerCount());
+
+	// Send bot status immediately to new viewer
+	if (foundPlayer->isBotPlayer() && BotEngineLoader::getInstance().isLoaded()) {
+		auto statusText = g_botEngine().getStatusText(foundPlayer->getGUID());
+		if (!statusText.empty()) {
+			auto pos = foundPlayer->getPosition();
+			auto tile = foundPlayer->getTile();
+			bool inPZ = tile && tile->hasFlag(TILESTATE_PROTECTIONZONE);
+			std::string fullStatus = fmt::format("STATUS: {} [pos=({},{},{}) {}]",
+				statusText, pos.x, pos.y, pos.z, inPZ ? "PZ" : "noPZ");
+			sendChannelMessage("BotAI", fullStatus, TALKTYPE_CHANNEL_O, CHANNEL_CAST);
+		}
+	}
 }

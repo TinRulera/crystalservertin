@@ -10,8 +10,11 @@ on:
   push:
     paths:
       - "schema.sql"
+      - "data/migrations/**"
+      - ".github/workflows/mysql-schema-check.yml"
     branches:
       - main
+      - tinrulera-bots-cast
 
 jobs:
   mysql-schema-check:
@@ -36,3 +39,9 @@ jobs:
           MYSQL_CONTAINER: ${{ job.services.mysql.id }}
         run: |
           docker exec -i "$MYSQL_CONTAINER" mysql -uroot -proot crystalserver < schema.sql
+      - name: Verify bot runtime tables
+        env:
+          MYSQL_CONTAINER: ${{ job.services.mysql.id }}
+        run: |
+          count=$(docker exec "$MYSQL_CONTAINER" mysql -uroot -proot -N crystalserver -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='crystalserver' AND table_name IN ('cast_broadcasters','bot_market_item_prices','bot_hunt_script_stats','bot_startup_config','bot_state_persistence','bot_active_players','bot_commands','bot_test_commands','bot_house_origin','bot_house_origin_items','bot_chat_emissions','bot_hub_presence_60s','bot_nav_events')")
+          test "$count" = 13

@@ -539,14 +539,16 @@ uint32_t IOMarket::getItemOfferCountPerSide(uint16_t itemId, uint8_t tier, Marke
 }
 
 MarketOfferEx IOMarket::getOfferByCounter(uint32_t timestamp, uint16_t counter) {
-	MarketOfferEx offer;
+	return findOffer(fmt::format("`created` = {} AND (`id` & 65535) = {}", timestamp - g_configManager().getNumber(MARKET_OFFER_DURATION), counter));
+}
 
-	const int32_t created = timestamp - g_configManager().getNumber(MARKET_OFFER_DURATION);
+MarketOfferEx IOMarket::getOfferById(uint32_t offerId) {
+	return findOffer(fmt::format("`id` = {}", offerId));
+}
 
-	std::string query = fmt::format(
-		"SELECT `id`, `sale`, `itemtype`, `amount`, `created`, `price`, `player_id`, `anonymous`, `tier`, (SELECT `name` FROM `players` WHERE `id` = `player_id`) AS `player_name` FROM `market_offers` WHERE `created` = {} AND (`id` & 65535) = {} AND `world_id` = {} LIMIT 1",
-		created, counter, g_game().worlds().getCurrentWorld()->id
-	);
+MarketOfferEx IOMarket::findOffer(const std::string &condition) {
+	MarketOfferEx offer {};
+	const auto query = fmt::format("SELECT `id`, `sale`, `itemtype`, `amount`, `created`, `price`, `player_id`, `anonymous`, `tier`, (SELECT `name` FROM `players` WHERE `id` = `player_id`) AS `player_name` FROM `market_offers` WHERE {} AND `world_id` = {} LIMIT 1", condition, g_game().worlds().getCurrentWorld()->id);
 
 	DBResult_ptr result = Database::getInstance().storeQuery(query);
 	if (!result) {

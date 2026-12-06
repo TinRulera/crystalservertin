@@ -87,8 +87,10 @@ class Dispatcher {
 public:
 	explicit Dispatcher(ThreadPool &threadPool) :
 		threadPool(threadPool) {
-		threads.reserve(threadPool.get_thread_count() + 1);
-		for (uint_fast16_t i = 0; i < threads.capacity(); ++i) {
+		// Each pool worker, the main thread and the bot database worker can post events.
+		const auto slotCount = threadPool.get_thread_count() + 2;
+		threads.reserve(slotCount);
+		for (size_t i = 0; i < slotCount; ++i) {
 			threads.emplace_back(std::make_unique<ThreadTask>());
 		}
 

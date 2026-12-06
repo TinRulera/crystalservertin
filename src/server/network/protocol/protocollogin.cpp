@@ -24,6 +24,9 @@
 #include "io/iologindata.hpp"
 #include "creatures/players/management/ban.hpp"
 #include "game/game.hpp"
+#include "creatures/players/player.hpp"
+#include "creatures/players/bot/bot_engine.hpp"
+#include "creatures/players/bot/bot_engine_loader.hpp"
 #include "core.hpp"
 #include "enums/account_errors.hpp"
 #include "game/worlds/gameworlds.hpp"
@@ -47,6 +50,60 @@ void ProtocolLogin::getCharacterList(const std::string &accountDescriptor, const
 		return;
 	} else if (!oldProtocol) {
 		disconnectClient(fmt::format("Only protocol version {}.{} or outdated 11.00 is allowed.", CLIENT_VERSION_UPPER, CLIENT_VERSION_LOWER));
+		return;
+	}
+
+	if (accountDescriptor == "@cast" || accountDescriptor == "@livestream") {
+		if (!g_configManager().getBoolean(CAST_ENABLED)) {
+			disconnectClient("Cast is disabled.");
+			return;
+		}
+		if (g_game().getGameState() != GAME_STATE_NORMAL) {
+			disconnectClient("Broadcasts are currently unavailable.");
+			return;
+		}
+		const auto &worlds = g_game().worlds().getWorlds();
+		if (worlds.empty()) {
+			disconnectClient("No game world available.");
+			return;
+		}
+		std::vector<std::string> broadcasters;
+		for (const auto &[id, player] : g_game().getPlayers()) {
+			if (player && player->isCastBroadcasting() && !player->isRemoved() && !player->isDead()) {
+				broadcasters.push_back(player->getName());
+			}
+		}
+		if (BotEngineLoader::getInstance().isLoaded()) {
+			for (const auto &name : g_botEngine().getActiveBotNames()) {
+				broadcasters.push_back(name);
+			}
+		}
+		std::sort(broadcasters.begin(), broadcasters.end());
+		broadcasters.erase(std::unique(broadcasters.begin(), broadcasters.end()), broadcasters.end());
+		if (broadcasters.size() > 255) {
+			broadcasters.resize(255);
+		}
+		auto output = OutputMessagePool::getOutputMessage();
+		output->addByte(0x28);
+		output->addString("@cast\n");
+		output->addByte(0x64);
+		output->addByte(1);
+		const auto &world = *worlds.begin();
+		output->addByte(world->id);
+		output->addString(world->name);
+		output->addString(world->ip);
+		output->add<uint16_t>(world->port);
+		output->addByte(0);
+		output->addByte(static_cast<uint8_t>(broadcasters.size()));
+		for (const auto &name : broadcasters) {
+			output->addByte(world->id);
+			output->addString(name);
+		}
+		output->addByte(0);
+		output->addByte(0);
+		output->add<uint32_t>(0);
+		send(output);
+		disconnect();
 		return;
 	}
 
@@ -185,7 +242,7 @@ void ProtocolLogin::onRecvFirstMessage(NetworkMessage &msg) {
 	}
 
 	std::string password = msg.getString();
-	if (password.empty()) {
+	if (password.empty() && accountDescriptor != "@cast" && accountDescriptor != "@livestream") {
 		disconnectClient("Invalid password.");
 		return;
 	}

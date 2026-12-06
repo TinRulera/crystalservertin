@@ -87,6 +87,10 @@ bindOnlyGlobalAddress = false
 loginProtocolPort = 7171
 gameProtocolPort = 7172
 statusProtocolPort = 97172
+-- Maximum spectators per broadcast
+castEnabled = true
+castMaxViewers = 50
+castMaxViewersPerIp = 3
 maxPlayers = 0
 serverName = "Crystal"
 serverMotd = "Welcome to the Crystal Server!"
@@ -762,3 +766,9 @@ OTCRFeatures = {
     disableFeature = {
     }
 }
+
+-- Bot population (enable gradually after validating routes and database)
+botPlayersOnline = 0
+botPlayersShowAsOnline = false
+botTelemetryEnabled = false
+botGangTargetPlayers = false

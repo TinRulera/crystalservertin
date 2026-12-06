@@ -1,3 +1,4 @@
+#include "creatures/players/bot/bot_engine_loader.hpp"
 ////////////////////////////////////////////////////////////////////////
 // Crystal Server - an opensource roleplaying game
 ////////////////////////////////////////////////////////////////////////
@@ -88,6 +89,9 @@ int CrystalServer::run() {
 #endif
 				rsa.start();
 				initializeDatabase();
+				if (!BotEngineLoader::getInstance().load()) {
+					logger.warn("Bot engine unavailable; bot features will remain disabled.");
+				}
 				loadModules();
 				g_game().worlds().load();
 				loadThisWorld();
@@ -117,6 +121,9 @@ int CrystalServer::run() {
 #endif
 
 				g_game().start(&serviceManager);
+				if (BotEngineLoader::getInstance().isLoaded()) {
+					g_game().restartBotTickLoop();
+				}
 
 				if (g_configManager().getBoolean(TOGGLE_MAINTAIN_MODE)) {
 					g_game().setGameState(GAME_STATE_CLOSED);

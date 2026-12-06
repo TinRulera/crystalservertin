@@ -48,6 +48,85 @@ bool ConfigManager::load() {
 	// Parse config
 	// Info that must be loaded one time (unless we reset the modules involved)
 	if (!loaded) {
+		loadBoolConfig(L, BOT_DENSITY_CAP_ENABLED, "botDensityCapEnabled", true);
+		loadIntConfig(L, BOT_DENSITY_ANCHOR_CLUSTER_RADIUS, "botDensityAnchorClusterRadius", 50);
+		loadFloatConfig(L, BOT_DENSITY_CAP_INNER_LIMIT_PCT, "botDensityCapInnerLimitPct", 0.6);
+		loadIntConfig(L, BOT_DENSITY_CAP_INNER_RADIUS, "botDensityCapInnerRadius", 7);
+		loadFloatConfig(L, BOT_DENSITY_CAP_MID_LIMIT_PCT, "botDensityCapMidLimitPct", 2.0);
+		loadIntConfig(L, BOT_DENSITY_CAP_MID_RADIUS, "botDensityCapMidRadius", 50);
+		loadFloatConfig(L, BOT_DENSITY_CAP_OUTER_LIMIT_PCT, "botDensityCapOuterLimitPct", 3.0);
+		loadIntConfig(L, BOT_DENSITY_CAP_OUTER_RADIUS, "botDensityCapOuterRadius", 100);
+		loadIntConfig(L, BOT_PLAYERS_ONLINE, "botPlayersOnline", 0);
+		loadBoolConfig(L, BOT_PROX_WEIGHT_ENABLED,  "botProxWeightEnabled",  true);
+		loadBoolConfig(L, BOT_PROX_WEIGHT_AWAKE,    "botProxWeightAwake",    false);
+		loadIntConfig(L, BOT_PROX_BASELINE_WEIGHT,  "botProxBaselineWeight",   1);
+		loadIntConfig(L, BOT_PROX_NEAR_TILES,       "botProxNearTiles",      100);
+		loadIntConfig(L, BOT_PROX_MID_TILES,        "botProxMidTiles",       350);
+		loadIntConfig(L, BOT_PROX_BONUS_NEAR,       "botProxBonusNear",       18);
+		loadIntConfig(L, BOT_PROX_BONUS_MID,        "botProxBonusMid",         6);
+		loadIntConfig(L, BOT_PROX_SAMPLE_CAP,       "botProxSampleCap",        8);
+		loadIntConfig(L, BOT_PROX_TRAVEL_CAT_BONUS, "botProxTravelCatBonus",  25);
+		loadIntConfig(L, BOT_DWELL_REROLL_MIN_SEC,  "botDwellRerollMinSec",    60);
+		loadIntConfig(L, BOT_DWELL_REROLL_MAX_SEC,  "botDwellRerollMaxSec",   300);
+		loadIntConfig(L, BOT_DWELL_POI_MIN_SEC,     "botDwellPoiMinSec",      180);
+		loadIntConfig(L, BOT_DWELL_POI_MAX_SEC,     "botDwellPoiMaxSec",      900);
+		loadIntConfig(L, BOT_DWELL_NPC_MIN_SEC,     "botDwellNpcMinSec",       15);
+		loadIntConfig(L, BOT_DWELL_NPC_MAX_SEC,     "botDwellNpcMaxSec",       60);
+		loadIntConfig(L, BOT_DWELL_POST_TRAVEL_SEC, "botDwellPostTravelSec",   60);
+		loadIntConfig(L, BOT_HUNT_TIME_MIN_SEC,    "botHuntTimeMinSec",    1200);
+		loadIntConfig(L, BOT_HUNT_TIME_MAX_SEC,    "botHuntTimeMaxSec",    2400);
+		loadIntConfig(L, BOT_ADV_STONE_DWELL_IDLE_MIN_SEC,  "botAdvStoneDwellIdleMinSec",   60);
+		loadIntConfig(L, BOT_ADV_STONE_DWELL_IDLE_MAX_SEC,  "botAdvStoneDwellIdleMaxSec",  300);
+		loadIntConfig(L, BOT_ADV_STONE_DWELL_CHEST_MIN_SEC, "botAdvStoneDwellChestMinSec", 300);
+		loadIntConfig(L, BOT_ADV_STONE_DWELL_CHEST_MAX_SEC, "botAdvStoneDwellChestMaxSec", 1200);
+		loadIntConfig(L, BOT_ADV_STONE_DWELL_DUMMY_MIN_SEC, "botAdvStoneDwellDummyMinSec", 180);
+		loadIntConfig(L, BOT_ADV_STONE_DWELL_DUMMY_MAX_SEC, "botAdvStoneDwellDummyMaxSec", 1800);
+		loadFloatConfig(L, BOT_ADV_STONE_CHEST_DUMMY_CAP_PCT, "botAdvStoneChestDummyCapPct", 2.5);
+		loadIntConfig(L, BOT_MOUNT_CHANCE_PCT, "botMountChancePct", 60);
+		loadIntConfig(L, BOT_POI_CROWD_CAP_COUNT,  "botPoiCrowdCapCount",  3);
+		loadIntConfig(L, BOT_POI_CROWD_CAP_RADIUS, "botPoiCrowdCapRadius", 2);
+		loadIntConfig(L, BOT_TURN_IN_PLACE_CHANCE_PCT,    "botTurnInPlaceChancePct",    20);
+		loadIntConfig(L, BOT_TURN_IN_PLACE_INTERVAL_TICKS, "botTurnInPlaceIntervalTicks", 25);
+		loadIntConfig(L, BOT_WALK_PAUSE_CHANCE_PCT,    "botWalkPauseChancePct",     2);
+		loadIntConfig(L, BOT_WALK_PAUSE_MIN_MS,        "botWalkPauseMinMs",       400);
+		loadIntConfig(L, BOT_WALK_PAUSE_MAX_MS,        "botWalkPauseMaxMs",      5000);
+		loadIntConfig(L, BOT_WALK_PAUSE_MAX_PER_ROUTE, "botWalkPauseMaxPerRoute",   3);
+		loadIntConfig(L, BOT_WALK_PAUSE_OBSERVED_CHANCE_PCT,    "botWalkPauseObservedChancePct",      12);
+		loadIntConfig(L, BOT_WALK_PAUSE_OBSERVED_MIN_MS,        "botWalkPauseObservedMinMs",         500);
+		loadIntConfig(L, BOT_WALK_PAUSE_OBSERVED_MAX_MS,        "botWalkPauseObservedMaxMs",       20000);
+		loadIntConfig(L, BOT_WALK_PAUSE_OBSERVED_MAX_PER_ROUTE, "botWalkPauseObservedMaxPerRoute",     8);
+		loadIntConfig(L, BOT_FIDGET_CHANCE_PCT,        "botFidgetChancePct",        38);
+		loadIntConfig(L, BOT_FIDGET_INTERVAL_MIN_SEC,  "botFidgetIntervalMinSec",   60);
+		loadIntConfig(L, BOT_FIDGET_INTERVAL_MAX_SEC,  "botFidgetIntervalMaxSec",  300);
+		loadIntConfig(L, BOT_FIDGET_MAX_ITEM_VALUE_GP, "botFidgetMaxItemValueGp", 1000);
+		loadBoolConfig(L, BOT_GANG_ENABLE,           "botGangEnable",           true);
+		loadBoolConfig(L, BOT_GANG_REQUIRE_OBSERVER, "botGangRequireObserver",  true);
+		loadBoolConfig(L, BOT_GANG_TARGET_PLAYERS,   "botGangTargetPlayers",    true);
+		loadIntConfig(L, BOT_GANG_MIN_SIZE,          "botGangMinSize",             2);
+		loadIntConfig(L, BOT_GANG_MAX_SIZE,          "botGangMaxSize",             4);
+		loadIntConfig(L, BOT_GANG_RECRUIT_RADIUS,    "botGangRecruitRadius",       5);
+		loadIntConfig(L, BOT_GANG_VICTIM_BAND,       "botGangVictimBand",          3);
+		loadIntConfig(L, BOT_GANG_STAGE_WINDOW_MS,   "botGangStageWindowMs",    2500);
+		loadIntConfig(L, BOT_GANG_SCAN_COOLDOWN_MS,  "botGangScanCooldownMs",   4000);
+		loadIntConfig(L, BOT_GANG_ODDS_VS_PLAYER,    "botGangOddsVsPlayer",       33);
+		loadIntConfig(L, BOT_GANG_ODDS_VS_BOT,       "botGangOddsVsBot",         200);
+		loadIntConfig(L, BOT_GANG_WALL_CHANCE_PCT,   "botGangWallChancePct",      80);
+		loadIntConfig(L, BOT_GANG_PARALYZE_CHANCE_PCT, "botGangParalyzeChancePct", 60);
+		loadIntConfig(L, BOT_GANG_VICTIM_COOLDOWN_SEC, "botGangVictimCooldownSec", 86400);
+		loadBoolConfig(L, BOT_PZROAM_ENABLE,            "botPzRoamEnable",        true);
+		loadIntConfig(L, BOT_PZROAM_INTERVAL_MIN_SEC,   "botPzRoamIntervalMinSec",  20);
+		loadIntConfig(L, BOT_PZROAM_INTERVAL_MAX_SEC,   "botPzRoamIntervalMaxSec",  60);
+		loadIntConfig(L, BOT_PZROAM_STAY_PCT,           "botPzRoamStayPct",         40);
+		loadIntConfig(L, BOT_CHAT_COOLDOWN_MIN_MS, "botChatCooldownMinMs",  30000);
+		loadIntConfig(L, BOT_CHAT_COOLDOWN_MAX_MS, "botChatCooldownMaxMs", 300000);
+		loadIntConfig(L, BOT_WORLD_CHAT_INTERVAL_MIN_MS, "botWorldChatIntervalMinMs", 1200000);
+		loadIntConfig(L, BOT_WORLD_CHAT_INTERVAL_MAX_MS, "botWorldChatIntervalMaxMs", 2400000);
+		loadIntConfig(L, BOT_ADVERTISING_INTERVAL_MIN_MS, "botAdvertisingIntervalMinMs", 300000);
+		loadIntConfig(L, BOT_ADVERTISING_INTERVAL_MAX_MS, "botAdvertisingIntervalMaxMs", 600000);
+		loadIntConfig(L, BOT_CHAT_ANTI_REPEAT_RING_SIZE, "botChatAntiRepeatRingSize", 8);
+		loadIntConfig(L, BOT_CHAT_MASTER_CHANCE_PCT, "botChatMasterChancePct", 100);
+		loadStringConfig(L, CAST_OPERATOR_PASSWORD, "castOperatorPassword", "");
+
 		loadBoolConfig(L, BIND_ONLY_GLOBAL_ADDRESS, "bindOnlyGlobalAddress", false);
 		loadBoolConfig(L, DISABLE_LEGACY_RAIDS, "disableLegacyRaids", false);
 		loadBoolConfig(L, MYSQL_DB_BACKUP, "mysqlDatabaseBackup", false);
@@ -87,6 +166,30 @@ bool ConfigManager::load() {
 	}
 
 	loadBoolConfig(L, ADVANCED_PARTY_PROTECTION, "advancedPartyProtection", true);
+	loadBoolConfig(L, BOT_PLAYERS_SHOW_AS_ONLINE, "botPlayersShowAsOnline", false);
+	loadBoolConfig(L, BOT_PERSONALITY_REROLL_ON_RESTART, "botPersonalityRerollOnRestart", true);
+	loadBoolConfig(L, BOT_CHAT_VERBOSE_LOG,             "botChatVerboseLog",              false);
+	loadBoolConfig(L, BOT_HIBERNATED_CHAT_ENABLED,      "botHibernatedChatEnabled",       true);
+	loadBoolConfig(L, BOT_TELEMETRY_ENABLED,            "botTelemetryEnabled",            false);
+	loadBoolConfig(L, CAST_ENABLED, "castEnabled", false);
+	loadIntConfig(L, CAST_MAX_VIEWERS, "castMaxViewers", 50);
+	loadIntConfig(L, CAST_MAX_VIEWERS_PER_IP, "castMaxViewersPerIp", 3);
+#define BOT_CFG_LOAD_INT(enumKey, luaKey, defaultValue)  loadIntConfig(L, enumKey, luaKey, defaultValue);
+#define BOT_CFG_LOAD_BOOL(enumKey, luaKey, defaultValue) loadBoolConfig(L, enumKey, luaKey, defaultValue);
+#define BOT_CFG_LOAD_STR(enumKey, luaKey, defaultValue)  loadStringConfig(L, enumKey, luaKey, defaultValue);
+	BOT_NAV_REALISM_CONFIG_KEYS(BOT_CFG_LOAD_INT, BOT_CFG_LOAD_BOOL, BOT_CFG_LOAD_STR)
+	BOT_ACTIVITY_CONFIG_KEYS(BOT_CFG_LOAD_INT, BOT_CFG_LOAD_BOOL, BOT_CFG_LOAD_STR)
+	BOT_MARKET_CONFIG_KEYS(BOT_CFG_LOAD_INT, BOT_CFG_LOAD_BOOL, BOT_CFG_LOAD_STR)
+	BOT_PARTY_TRAIL_CONFIG_KEYS(BOT_CFG_LOAD_INT, BOT_CFG_LOAD_BOOL, BOT_CFG_LOAD_STR)
+	BOT_AMBIENT_ROAM_CONFIG_KEYS(BOT_CFG_LOAD_INT, BOT_CFG_LOAD_BOOL, BOT_CFG_LOAD_STR)
+	BOT_CORPSE_LOOT_CONFIG_KEYS(BOT_CFG_LOAD_INT, BOT_CFG_LOAD_BOOL, BOT_CFG_LOAD_STR)
+	BOT_ACTIVITY_PCT_CONFIG_KEYS(BOT_CFG_LOAD_INT, BOT_CFG_LOAD_BOOL, BOT_CFG_LOAD_STR)
+	BOT_LURE_KITE_CONFIG_KEYS(BOT_CFG_LOAD_INT, BOT_CFG_LOAD_BOOL, BOT_CFG_LOAD_STR)
+	BOT_SHRINE_CONFIG_KEYS(BOT_CFG_LOAD_INT, BOT_CFG_LOAD_BOOL, BOT_CFG_LOAD_STR)
+#undef BOT_CFG_LOAD_INT
+#undef BOT_CFG_LOAD_BOOL
+#undef BOT_CFG_LOAD_STR
+
 	loadBoolConfig(L, AIMBOT_HOTKEY_ENABLED, "hotkeyAimbotEnabled", true);
 	loadBoolConfig(L, ALLOW_CHANGEOUTFIT, "allowChangeOutfit", true);
 	loadBoolConfig(L, ALLOW_LURE_CREATURES, "allowLureCreatures", true);

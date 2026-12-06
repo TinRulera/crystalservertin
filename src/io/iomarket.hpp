@@ -46,6 +46,7 @@ public:
 	static uint32_t getPlayerOfferCount(uint32_t playerId);
 	static uint32_t getPlayerOfferCountPerSide(uint32_t playerId, MarketAction_t action);
 	static uint32_t getItemOfferCountPerSide(uint16_t itemId, uint8_t tier, MarketAction_t action);
+	static MarketOfferEx getOfferById(uint32_t offerId);
 	static MarketOfferEx getOfferByCounter(uint32_t timestamp, uint16_t counter);
 
 	static void createOffer(uint32_t playerId, MarketAction_t action, uint32_t itemId, uint16_t amount, uint64_t price, uint8_t tier, bool anonymous);
@@ -68,6 +69,7 @@ public:
 	static uint8_t getTierFromDatabaseTable(const std::string &string);
 
 private:
+	static MarketOfferEx findOffer(const std::string &condition);
 	// [uint16_t = item id, [uint8_t = item tier, MarketStatistics = structure of the statistics]]
 	StatisticsMap purchaseStatistics;
 	StatisticsMap saleStatistics;

@@ -128,6 +128,13 @@ public:
 		return version;
 	}
 
+	void castViewerLogin(const std::string &characterName);
+	void sendCastViewerInit();
+	size_t getKnownCreatureCount() const { return knownCreatureSet.size(); }
+	uint64_t getCastPacketsSent() const { return m_castPacketsSent; }
+	uint32_t getCastViewerNumber() const { return m_castViewerNumber; }
+	std::string getCastViewerName() const { return "Viewer-" + std::to_string(m_castViewerNumber); }
+
 private:
 	ProtocolGame_ptr getThis() {
 		return std::static_pointer_cast<ProtocolGame>(shared_from_this());
@@ -666,6 +673,11 @@ private:
 
 	void sendDisableLoginMusic();
 
+	bool m_isCastViewer = false;
+	uint32_t m_castViewerNumber = 0;
+	uint64_t m_castPacketsSent = 0;
+	// Last /lagmark from this viewer — used to debounce a viewer spamming the cmd
+	int64_t m_lastLagmarkMs = 0;
 	uint8_t m_playerDeathTime = 0;
 	uint32_t m_lastForgeOpenTime = 0;
 

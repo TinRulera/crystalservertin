@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS `server_config` (
         ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8;
 
-INSERT INTO `server_config` (`config`, `value`, `world_id`) VALUES ('db_version', '69', 1), ('motd_hash', '', 1), ('motd_num', '0', 1), ('players_record', '0', 1);
+INSERT INTO `server_config` (`config`, `value`, `world_id`) VALUES ('db_version', '75', 1), ('motd_hash', '', 1), ('motd_num', '0', 1), ('players_record', '0', 1);
 
 -- Table structure `accounts`
 CREATE TABLE IF NOT EXISTS `accounts` (
@@ -780,6 +780,7 @@ CREATE TABLE IF NOT EXISTS `player_kills` (
     `time` bigint(20) UNSIGNED NOT NULL DEFAULT '0',
     `target` int(11) NOT NULL,
     `unavenged` tinyint(1) NOT NULL DEFAULT '0',
+    `weight` smallint(5) UNSIGNED NOT NULL DEFAULT '100',
     CONSTRAINT `player_kills_players_fk`
         FOREIGN KEY (`player_id`) REFERENCES `players` (`id`)
         ON DELETE CASCADE
@@ -1073,3 +1074,94 @@ INSERT INTO `players`
 (5, 'Knight Sample', 1, 1, 8, 4, 185, 185, 4200, 113, 115, 95, 39, 131, 0, 90, 90, 0, 8, '', 470, 1, 10, 0, 10, 0, 10, 0, 10, 0, 1),
 (6, 'Monk Sample', 1, 1, 8, 9, 185, 185, 4200, 113, 115, 95, 39, 1824, 0, 90, 90, 0, 8, '', 470, 1, 10, 0, 10, 0, 10, 0, 10, 0, 1),
 (7, 'GOD', 6, 1, 2, 0, 155, 155, 100, 113, 115, 95, 39, 75, 0, 60, 60, 0, 8, '', 410, 1, 10, 0, 10, 0, 10, 0, 10, 0, 1);
+
+CREATE TABLE IF NOT EXISTS `cast_broadcasters` (
+  `player_id` INT NOT NULL,
+  `player_name` VARCHAR(255) NOT NULL,
+  `started_at` TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT `cast_broadcasters_pk` PRIMARY KEY (`player_id`),
+  CONSTRAINT `cast_broadcasters_players_fk`
+    FOREIGN KEY (`player_id`) REFERENCES `players` (`id`)
+    ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8;
+
+CREATE TABLE IF NOT EXISTS `bot_market_item_prices` (
+  `item_id` INT UNSIGNED NOT NULL,
+  `name` VARCHAR(128) NULL,
+  `npc_buy` BIGINT UNSIGNED NULL,
+  `npc_sell` BIGINT UNSIGNED NULL,
+  `market_max` BIGINT UNSIGNED NULL,
+  `market_low` BIGINT UNSIGNED NULL,
+  `market_high` BIGINT UNSIGNED NULL,
+  `marketable` TINYINT(1) NOT NULL DEFAULT 0,
+  `weight` INT UNSIGNED NULL,
+  `category` VARCHAR(64) NULL,
+  `upgrade_class` TINYINT UNSIGNED NULL DEFAULT 0,
+  `source` ENUM('protobuf','npc_lua','external','heuristic') NULL,
+  `last_updated` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`item_id`),
+  INDEX `idx_marketable` (`marketable`),
+  INDEX `idx_market` (`market_max`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8;
+
+CREATE TABLE IF NOT EXISTS `bot_hunt_script_stats` (
+  `script_id` INT UNSIGNED NOT NULL PRIMARY KEY,
+  `successful_hunts` INT UNSIGNED NOT NULL DEFAULT 0,
+  `total_kills` INT UNSIGNED NOT NULL DEFAULT 0,
+  `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3;
+
+CREATE TABLE IF NOT EXISTS `bot_startup_config` (`config_key` VARCHAR(128) NOT NULL PRIMARY KEY, `config_value` TEXT NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS `bot_state_persistence` (`guid` INT UNSIGNED NOT NULL PRIMARY KEY, `name` VARCHAR(255) NOT NULL, `ai_state` TINYINT UNSIGNED NOT NULL DEFAULT 0, `hunt_script_id` INT UNSIGNED NULL, `hunt_phase` INT UNSIGNED NULL, `waypoint_idx` INT UNSIGNED NULL, `kill_count` INT UNSIGNED NULL, `travel_dest_town_id` INT UNSIGNED NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Bot active registry and command queue
+CREATE TABLE IF NOT EXISTS `bot_active_players` (`player_id` INT UNSIGNED NOT NULL PRIMARY KEY) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `bot_commands` (`id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, `bot_name` VARCHAR(255) NOT NULL, `command` TEXT NOT NULL, `processed` TINYINT(1) NOT NULL DEFAULT 0, `result` MEDIUMTEXT NULL, `executed_at` BIGINT UNSIGNED NULL, INDEX `idx_pending` (`processed`,`id`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Bot auxiliary tables
+CREATE TABLE IF NOT EXISTS `bot_chat_emissions` (
+			`id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+			`ts` INT UNSIGNED NOT NULL,
+			`bot_guid` INT UNSIGNED NOT NULL,
+			`category` VARCHAR(32) NOT NULL,
+			`phrase_idx` SMALLINT UNSIGNED NOT NULL,
+			`channel_id` SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+			`text_hash` BIGINT UNSIGNED NOT NULL DEFAULT 0,
+			KEY `ts_idx` (`ts`), KEY `bot_idx` (`bot_guid`), KEY `category_idx` (`category`)
+		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `bot_hub_presence_60s` (
+			`id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+			`ts` INT UNSIGNED NOT NULL,
+			`hub_name` VARCHAR(64) NOT NULL,
+			`hub_x` SMALLINT UNSIGNED NOT NULL,
+			`hub_y` SMALLINT UNSIGNED NOT NULL,
+			`hub_z` TINYINT UNSIGNED NOT NULL,
+			`bot_count_within_2` SMALLINT UNSIGNED NOT NULL,
+			KEY `ts_idx` (`ts`), KEY `hub_idx` (`hub_name`)
+		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `bot_house_origin` (
+		`house_id` INT NOT NULL,
+		`bot_guid` INT NOT NULL,
+		`created_at` INT NOT NULL DEFAULT 0,
+		PRIMARY KEY (`house_id`)
+	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3;
+
+CREATE TABLE IF NOT EXISTS `bot_house_origin_items` (
+		`id` INT NOT NULL AUTO_INCREMENT,
+		`house_id` INT NOT NULL,
+		`pos_x` INT NOT NULL,
+		`pos_y` INT NOT NULL,
+		`pos_z` INT NOT NULL,
+		`item_id` INT NOT NULL,
+		`count` INT NOT NULL DEFAULT 1,
+		`seq` INT NOT NULL DEFAULT 0,
+		PRIMARY KEY (`id`),
+		KEY `house_id_index` (`house_id`)
+	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3;
+
+CREATE TABLE IF NOT EXISTS `bot_test_commands` (`id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, `command` VARCHAR(255) NOT NULL, `executed` TINYINT(1) NOT NULL DEFAULT 0, `executed_at` BIGINT UNSIGNED NULL, KEY `idx_pending` (`executed`,`id`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `bot_nav_events` (`id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, `event_type` VARCHAR(64) NOT NULL, `hunt_script_id` INT UNSIGNED NOT NULL DEFAULT 0, `route_town_id` INT NOT NULL DEFAULT 0, `route_type` VARCHAR(64) NOT NULL DEFAULT '', `hunt_script_name` VARCHAR(128) NOT NULL DEFAULT '', `town_name` VARCHAR(64) NOT NULL DEFAULT '', `event_count` BIGINT UNSIGNED NOT NULL DEFAULT 0, `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, UNIQUE KEY `idx_event` (`event_type`,`hunt_script_id`,`route_town_id`,`route_type`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

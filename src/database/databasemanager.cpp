@@ -127,14 +127,15 @@ void DatabaseManager::updateDatabase() {
 
 			if (luaL_dofile(L, scriptPath.c_str()) != 0) {
 				g_logger().error("DatabaseManager::updateDatabase - Version: {}] {}", fileVersion, lua_tostring(L, -1));
-				continue;
+				LuaScriptInterface::resetScriptEnv();
+				break;
 			}
 
 			lua_getglobal(L, "onUpdateDatabase");
 			if (lua_pcall(L, 0, 1, 0) != 0) {
 				LuaScriptInterface::resetScriptEnv();
 				g_logger().warn("[DatabaseManager::updateDatabase - Version: {}] {}", fileVersion, lua_tostring(L, -1));
-				continue;
+				break;
 			}
 
 			currentVersion = fileVersion;

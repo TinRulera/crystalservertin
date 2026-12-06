@@ -107,6 +107,11 @@ struct ImprovedRespawnZone {
 
 class Game {
 public:
+	void restartBotTickLoop();
+	bool botCreateMarketOffer(uint32_t botGuid, uint8_t action, uint16_t itemId, uint16_t amount, uint64_t price, uint8_t tier, bool anonymous);
+	bool botAcceptMarketOffer(uint32_t botGuid, uint32_t offerId, uint16_t amount);
+	bool botCancelMarketOffer(uint32_t botGuid, uint32_t offerId);
+
 	Game();
 	~Game();
 

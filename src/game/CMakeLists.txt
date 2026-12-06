@@ -1,6 +1,7 @@
 target_sources(${PROJECT_NAME}_lib PRIVATE
     functions/game_reload.cpp
     game.cpp
+    game_bot_market.cpp
     bank/bank.cpp
     movement/position.cpp
     movement/teleport.cpp

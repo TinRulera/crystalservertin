@@ -1,3 +1,5 @@
+#include "creatures/players/bot/bot_engine_loader.hpp"
+#include "creatures/players/bot/bot_engine.hpp"
 ////////////////////////////////////////////////////////////////////////
 // Crystal Server - an opensource roleplaying game
 ////////////////////////////////////////////////////////////////////////
@@ -13282,4 +13284,20 @@ void Game::refreshItem(const std::shared_ptr<Item> &item) {
 		}
 		return;
 	}
+}
+
+void Game::restartBotTickLoop() {
+	static uint64_t botTickEventId = 0;
+	if (botTickEventId != 0) {
+		g_dispatcher().stopEvent(botTickEventId);
+		g_logger().info("[BotEngine] Stopped previous tick loop (eventId={})", botTickEventId);
+	}
+	botTickEventId = g_dispatcher().cycleEvent(
+		100, [] {
+			if (BotEngineLoader::getInstance().isLoaded()) {
+				g_botEngine().tick();
+			}
+		}, "BotEngine::tick"
+	);
+	g_logger().info("[BotEngine] Tick loop started (eventId={})", botTickEventId);
 }

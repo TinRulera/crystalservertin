@@ -65,6 +65,9 @@ void PlayerFunctions::init(lua_State* L) {
 	Lua::registerMethod(L, "Player", "resetOldCharms", PlayerFunctions::luaPlayerResetOldCharms);
 	Lua::registerMethod(L, "Player", "isPlayer", PlayerFunctions::luaPlayerIsPlayer);
 
+	Lua::registerMethod(L, "Player", "isCastBroadcasting", PlayerFunctions::luaPlayerIsCastBroadcasting);
+	Lua::registerMethod(L, "Player", "setCastBroadcasting", PlayerFunctions::luaPlayerSetCastBroadcasting);
+	Lua::registerMethod(L, "Player", "getCastViewerCount", PlayerFunctions::luaPlayerGetCastViewerCount);
 	Lua::registerMethod(L, "Player", "getGuid", PlayerFunctions::luaPlayerGetGuid);
 	Lua::registerMethod(L, "Player", "getSpellAimPosition", PlayerFunctions::luaPlayerGetSpellAimPosition);
 	Lua::registerMethod(L, "Player", "getIp", PlayerFunctions::luaPlayerGetIp);
@@ -347,6 +350,7 @@ void PlayerFunctions::init(lua_State* L) {
 	Lua::registerMethod(L, "Player", "save", PlayerFunctions::luaPlayerSave);
 	Lua::registerMethod(L, "Player", "popupFYI", PlayerFunctions::luaPlayerPopupFYI);
 
+	Lua::registerMethod(L, "Player", "isBotPlayer", PlayerFunctions::luaPlayerIsBotPlayer);
 	Lua::registerMethod(L, "Player", "isPzLocked", PlayerFunctions::luaPlayerIsPzLocked);
 	Lua::registerMethod(L, "Player", "addInFightTicks", PlayerFunctions::luaPlayerAddInFightTicks);
 
@@ -4042,6 +4046,17 @@ int PlayerFunctions::luaPlayerPopupFYI(lua_State* L) {
 	return 1;
 }
 
+int PlayerFunctions::luaPlayerIsBotPlayer(lua_State* L) {
+	// player:isBotPlayer()
+	const auto &player = Lua::getUserdataShared<Player>(L, 1, "Player");
+	if (player) {
+		Lua::pushBoolean(L, player->isBotPlayer());
+	} else {
+		lua_pushnil(L);
+	}
+	return 1;
+}
+
 int PlayerFunctions::luaPlayerIsPzLocked(lua_State* L) {
 	// player:isPzLocked()
 	const auto &player = Lua::getUserdataShared<Player>(L, 1);
@@ -6637,6 +6652,41 @@ int PlayerFunctions::luaPlayerSetWeeklyDeliveryUnknowns(lua_State* L) {
 		} else {
 			Lua::pushBoolean(L, false);
 		}
+	} else {
+		lua_pushnil(L);
+	}
+	return 1;
+}
+
+int PlayerFunctions::luaPlayerIsCastBroadcasting(lua_State* L) {
+	// player:isCastBroadcasting()
+	const auto &player = Lua::getUserdataShared<Player>(L, 1, "Player");
+	if (player) {
+		Lua::pushBoolean(L, player->isCastBroadcasting());
+	} else {
+		lua_pushnil(L);
+	}
+	return 1;
+}
+
+int PlayerFunctions::luaPlayerSetCastBroadcasting(lua_State* L) {
+	// player:setCastBroadcasting(value)
+	const auto &player = Lua::getUserdataShared<Player>(L, 1, "Player");
+	if (player) {
+		bool enable = Lua::getBoolean(L, 2);
+		player->setCastBroadcasting(enable);
+		Lua::pushBoolean(L, true);
+	} else {
+		lua_pushnil(L);
+	}
+	return 1;
+}
+
+int PlayerFunctions::luaPlayerGetCastViewerCount(lua_State* L) {
+	// player:getCastViewerCount()
+	const auto &player = Lua::getUserdataShared<Player>(L, 1, "Player");
+	if (player) {
+		lua_pushnumber(L, player->getCastViewerCount());
 	} else {
 		lua_pushnil(L);
 	}

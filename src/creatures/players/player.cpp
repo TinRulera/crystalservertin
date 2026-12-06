@@ -2110,12 +2110,14 @@ void Player::sendChangeSpeed(const std::shared_ptr<Creature> &creature, uint16_t
 	if (client) {
 		client->sendChangeSpeed(creature, newSpeed);
 	}
+	forwardToCastViewers([creature, newSpeed](ProtocolGame* v) { v->sendChangeSpeed(creature, newSpeed); });
 }
 
 void Player::sendCreatureHealth(const std::shared_ptr<Creature> &creature) const {
 	if (client) {
 		client->sendCreatureHealth(creature);
 	}
+	forwardToCastViewers([creature](ProtocolGame* v) { v->sendCreatureHealth(creature); });
 }
 
 void Player::sendPartyCreatureUpdate(const std::shared_ptr<Creature> &creature) const {
@@ -2170,6 +2172,7 @@ void Player::sendDistanceShoot(const Position &from, const Position &to, uint16_
 	if (client) {
 		client->sendDistanceShoot(from, to, type, source);
 	}
+	forwardToCastViewers([from, to, type, source](ProtocolGame* v) { v->sendDistanceShoot(from, to, type, source); });
 }
 
 void Player::sendHouseWindow(const std::shared_ptr<House> &house, uint32_t listId) const {
@@ -2287,15 +2290,20 @@ void Player::sendMagicEffect(const Position &pos, uint16_t type, SourceEffect_t 
 	if (client) {
 		client->sendMagicEffect(pos, type, source);
 	}
+	forwardToCastViewers([pos, type, source](ProtocolGame* v) { v->sendMagicEffect(pos, type, source); });
 }
 
 void Player::removeMagicEffect(const Position &pos, uint16_t type) const {
 	if (client) {
 		client->removeMagicEffect(pos, type);
 	}
+	forwardToCastViewers([pos, type](ProtocolGame* v) { v->removeMagicEffect(pos, type); });
 }
 
 void Player::sendPing() {
+	if (isBotPlayer()) {
+		return;
+	}
 	const int64_t timeNow = OTSYS_TIME();
 
 	bool hasLostConnection = false;
@@ -2340,24 +2348,28 @@ void Player::sendStats() {
 		client->sendStats();
 		lastStatsTrainingTime = getOfflineTrainingTime() / 60 / 1000;
 	}
+	forwardToCastViewers([](ProtocolGame* v) { v->sendStats(); });
 }
 
 void Player::sendBasicData() const {
 	if (client) {
 		client->sendBasicData();
 	}
+	forwardToCastViewers([](ProtocolGame* v) { v->sendBasicData(); });
 }
 
 void Player::sendBlessStatus() const {
 	if (client) {
 		client->sendBlessStatus();
 	}
+	forwardToCastViewers([](ProtocolGame* v) { v->sendBlessStatus(); });
 }
 
 void Player::sendSkills() const {
 	if (client) {
 		client->sendSkills();
 	}
+	forwardToCastViewers([](ProtocolGame* v) { v->sendSkills(); });
 }
 
 void Player::sendTextMessage(MessageClasses mclass, const std::string &message) const {
@@ -2509,12 +2521,14 @@ void Player::sendWorldLight(LightInfo lightInfo) const {
 	if (client) {
 		client->sendWorldLight(lightInfo);
 	}
+	forwardToCastViewers([lightInfo](ProtocolGame* v) { v->sendWorldLight(lightInfo); });
 }
 
 void Player::sendTibiaTime(int32_t time) const {
 	if (client) {
 		client->sendTibiaTime(time);
 	}
+	forwardToCastViewers([time](ProtocolGame* v) { v->sendTibiaTime(time); });
 }
 
 void Player::sendChannelsDialog() const {
@@ -7102,19 +7116,21 @@ size_t Player::getMaxDepotItems() const {
 // tile
 // send methods
 void Player::sendAddTileItem(const std::shared_ptr<Tile> &itemTile, const Position &pos, const std::shared_ptr<Item> &item) {
-	if (client) {
+	if (client || !castViewers.empty()) {
 		int32_t stackpos = itemTile->getStackposOfItem(static_self_cast<Player>(), item);
 		if (stackpos != -1) {
-			client->sendAddTileItem(pos, stackpos, item);
+			if (client) { client->sendAddTileItem(pos, stackpos, item); }
+		forwardToCastViewers([pos, stackpos, item](ProtocolGame* v) { v->sendAddTileItem(pos, stackpos, item); });
 		}
 	}
 }
 
 void Player::sendUpdateTileItem(const std::shared_ptr<Tile> &updateTile, const Position &pos, const std::shared_ptr<Item> &item) {
-	if (client) {
+	if (client || !castViewers.empty()) {
 		int32_t stackpos = updateTile->getStackposOfItem(static_self_cast<Player>(), item);
 		if (stackpos != -1) {
-			client->sendUpdateTileItem(pos, stackpos, item);
+			if (client) { client->sendUpdateTileItem(pos, stackpos, item); }
+		forwardToCastViewers([pos, stackpos, item](ProtocolGame* v) { v->sendUpdateTileItem(pos, stackpos, item); });
 		}
 	}
 }
@@ -7123,6 +7139,7 @@ void Player::sendRemoveTileThing(const Position &pos, int32_t stackpos) const {
 	if (stackpos != -1 && client) {
 		client->sendRemoveTileThing(pos, stackpos);
 	}
+	forwardToCastViewers([pos, stackpos](ProtocolGame* v) { if (stackpos != -1) v->sendRemoveTileThing(pos, stackpos); });
 }
 
 void Player::sendUpdateTileCreature(const std::shared_ptr<Creature> &creature) {
@@ -7287,6 +7304,7 @@ void Player::sendCreatureSkull(const std::shared_ptr<Creature> &creature) const 
 	if (client) {
 		client->sendCreatureSkull(creature);
 	}
+	forwardToCastViewers([creature](ProtocolGame* v) { v->sendCreatureSkull(creature); });
 }
 
 void Player::checkSkullTicks(int64_t ticks) {
@@ -8399,6 +8417,7 @@ void Player::sendCloseContainer(uint8_t cid) const {
 	if (client) {
 		client->sendCloseContainer(cid);
 	}
+	forwardToCastViewers([cid](ProtocolGame* v) { v->sendCloseContainer(cid); });
 }
 
 void Player::sendChannel(uint16_t channelId, const std::string &channelName, const UsersMap* channelUsers, const InvitedMap* invitedUsers) const {
@@ -8555,6 +8574,7 @@ void Player::sendFightModes() const {
 	if (client) {
 		client->sendFightModes();
 	}
+	forwardToCastViewers([](ProtocolGame* v) { v->sendFightModes(); });
 }
 
 void Player::sendNetworkMessage(NetworkMessage &message) const {
@@ -8694,7 +8714,7 @@ void Player::onThink(uint32_t interval) {
 	const auto &playerTile = getTile();
 	const bool vipStaysOnline = isVip() && g_configManager().getBoolean(VIP_STAY_ONLINE);
 	idleTime += interval;
-	if (playerTile && !playerTile->hasFlag(TILESTATE_NOLOGOUT) && !isAccessPlayer() && !isExerciseTraining() && !vipStaysOnline) {
+	if (!isBotPlayer() && playerTile && !playerTile->hasFlag(TILESTATE_NOLOGOUT) && !isAccessPlayer() && !isExerciseTraining() && !vipStaysOnline) {
 		const int32_t kickAfterMinutes = g_configManager().getNumber(KICK_AFTER_MINUTES);
 		if (idleTime > (kickAfterMinutes * 60000) + 60000) {
 			removePlayer(true);
@@ -8882,12 +8902,14 @@ void Player::sendUpdateTile(const std::shared_ptr<Tile> &updateTile, const Posit
 	if (client) {
 		client->sendUpdateTile(updateTile, pos);
 	}
+	forwardToCastViewers([updateTile, pos](ProtocolGame* v) { v->sendUpdateTile(updateTile, pos); });
 }
 
 void Player::sendChannelMessage(const std::string &author, const std::string &text, SpeakClasses type, uint16_t channel) const {
 	if (client) {
 		client->sendChannelMessage(author, text, type, channel);
 	}
+	if (channel == CHANNEL_CAST) forwardToCastViewers([&author, &text, type, channel](ProtocolGame* v) { v->sendChannelMessage(author, text, type, channel); });
 }
 
 void Player::sendChannelEvent(uint16_t channelId, const std::string &playerName, ChannelEvent_t channelEvent) const {
@@ -8906,8 +8928,12 @@ void Player::sendCreatureAppear(const std::shared_ptr<Creature> &creature, const
 		return;
 	}
 
+	const auto stackpos = tile->getStackposOfCreature(static_self_cast<Player>(), creature);
 	if (client) {
-		client->sendAddCreature(creature, pos, tile->getStackposOfCreature(static_self_cast<Player>(), creature), isLogin);
+		client->sendAddCreature(creature, pos, stackpos, isLogin);
+	}
+	if (creature.get() != this) {
+		forwardToCastViewers([creature, pos, stackpos, isLogin](ProtocolGame* v) { v->sendAddCreature(creature, pos, stackpos, isLogin); });
 	}
 }
 
@@ -8915,6 +8941,7 @@ void Player::sendCreatureMove(const std::shared_ptr<Creature> &creature, const P
 	if (client) {
 		client->sendMoveCreature(creature, newPos, newStackPos, oldPos, oldStackPos, teleport);
 	}
+	forwardToCastViewers([creature, newPos, newStackPos, oldPos, oldStackPos, teleport](ProtocolGame* v) { v->sendMoveCreature(creature, newPos, newStackPos, oldPos, oldStackPos, teleport); });
 }
 
 void Player::sendCreatureTurn(const std::shared_ptr<Creature> &creature) {
@@ -8927,10 +8954,11 @@ void Player::sendCreatureTurn(const std::shared_ptr<Creature> &creature) {
 		return;
 	}
 
-	if (client && canSeeCreature(creature)) {
+	if ((client || !castViewers.empty()) && canSeeCreature(creature)) {
 		int32_t stackpos = tile->getStackposOfCreature(static_self_cast<Player>(), creature);
 		if (stackpos != -1) {
-			client->sendCreatureTurn(creature, stackpos);
+			if (client) { client->sendCreatureTurn(creature, stackpos); }
+		forwardToCastViewers([creature, stackpos](ProtocolGame* v) { v->sendCreatureTurn(creature, stackpos); });
 		}
 	}
 }
@@ -8957,28 +8985,33 @@ void Player::sendCreatureSquare(const std::shared_ptr<Creature> &creature, Squar
 	if (client) {
 		client->sendCreatureSquare(creature, markType, weaponType);
 	}
+	forwardToCastViewers([creature, markType, weaponType](ProtocolGame* v) { v->sendCreatureSquare(creature, markType, weaponType); });
 }
 
 void Player::sendCreatureChangeOutfit(const std::shared_ptr<Creature> &creature, const Outfit_t &outfit) const {
 	if (client) {
 		client->sendCreatureOutfit(creature, outfit);
 	}
+	forwardToCastViewers([creature, outfit](ProtocolGame* v) { v->sendCreatureOutfit(creature, outfit); });
 }
 
 void Player::sendCreatureChangeVisible(const std::shared_ptr<Creature> &creature, bool visible) {
-	if (!client || !creature) {
+	if ((!client && castViewers.empty()) || !creature) {
 		return;
 	}
 
 	if (creature->getPlayer()) {
 		if (visible) {
-			client->sendCreatureOutfit(creature, creature->getCurrentOutfit());
+			if (client) { client->sendCreatureOutfit(creature, creature->getCurrentOutfit()); }
+		forwardToCastViewers([&](ProtocolGame* v) { v->sendCreatureOutfit(creature, creature->getCurrentOutfit()); });
 		} else {
 			static Outfit_t outfit;
-			client->sendCreatureOutfit(creature, outfit);
+			if (client) { client->sendCreatureOutfit(creature, outfit); }
+		forwardToCastViewers([&](ProtocolGame* v) { v->sendCreatureOutfit(creature, outfit); });
 		}
 	} else if (canSeeInvisibility()) {
-		client->sendCreatureOutfit(creature, creature->getCurrentOutfit());
+		if (client) { client->sendCreatureOutfit(creature, creature->getCurrentOutfit()); }
+		forwardToCastViewers([&](ProtocolGame* v) { v->sendCreatureOutfit(creature, creature->getCurrentOutfit()); });
 	} else {
 		auto tile = creature->getTile();
 		if (!tile) {
@@ -8990,9 +9023,11 @@ void Player::sendCreatureChangeVisible(const std::shared_ptr<Creature> &creature
 		}
 
 		if (visible) {
-			client->sendAddCreature(creature, creature->getPosition(), stackpos, false);
+			if (client) { client->sendAddCreature(creature, creature->getPosition(), stackpos, false); }
+		forwardToCastViewers([&](ProtocolGame* v) { v->sendAddCreature(creature, creature->getPosition(), stackpos, false); });
 		} else {
-			client->sendRemoveTileThing(creature->getPosition(), stackpos);
+			if (client) { client->sendRemoveTileThing(creature->getPosition(), stackpos); }
+		forwardToCastViewers([&](ProtocolGame* v) { v->sendRemoveTileThing(creature->getPosition(), stackpos); });
 		}
 	}
 }
@@ -9001,30 +9036,35 @@ void Player::sendCreatureLight(const std::shared_ptr<Creature> &creature) const 
 	if (client) {
 		client->sendCreatureLight(creature);
 	}
+	forwardToCastViewers([creature](ProtocolGame* v) { v->sendCreatureLight(creature); });
 }
 
 void Player::sendCreatureIcon(const std::shared_ptr<Creature> &creature) const {
 	if (client && !client->oldProtocol) {
 		client->sendCreatureIcon(creature);
 	}
+	forwardToCastViewers([creature](ProtocolGame* v) { if (!v->oldProtocol) v->sendCreatureIcon(creature); });
 }
 
 void Player::sendUpdateCreature(const std::shared_ptr<Creature> &creature) const {
 	if (client) {
 		client->sendUpdateCreature(creature);
 	}
+	forwardToCastViewers([creature](ProtocolGame* v) { v->sendUpdateCreature(creature); });
 }
 
 void Player::sendCreatureWalkthrough(const std::shared_ptr<Creature> &creature, bool walkthrough) const {
 	if (client) {
 		client->sendCreatureWalkthrough(creature, walkthrough);
 	}
+	forwardToCastViewers([creature, walkthrough](ProtocolGame* v) { v->sendCreatureWalkthrough(creature, walkthrough); });
 }
 
 void Player::sendCreatureShield(const std::shared_ptr<Creature> &creature) const {
 	if (client) {
 		client->sendCreatureShield(creature);
 	}
+	forwardToCastViewers([creature](ProtocolGame* v) { v->sendCreatureShield(creature); });
 }
 
 void Player::sendCreatureType(const std::shared_ptr<Creature> &creature, uint8_t creatureType) const {
@@ -9037,18 +9077,21 @@ void Player::sendSpellCooldown(uint16_t spellId, uint32_t time) const {
 	if (client) {
 		client->sendSpellCooldown(spellId, time);
 	}
+	forwardToCastViewers([spellId, time](ProtocolGame* v) { v->sendSpellCooldown(spellId, time); });
 }
 
 void Player::sendSpellGroupCooldown(SpellGroup_t groupId, uint32_t time) const {
 	if (client) {
 		client->sendSpellGroupCooldown(groupId, time);
 	}
+	forwardToCastViewers([groupId, time](ProtocolGame* v) { v->sendSpellGroupCooldown(groupId, time); });
 }
 
 void Player::sendUseItemCooldown(uint32_t time) const {
 	if (client) {
 		client->sendUseItemCooldown(time);
 	}
+	forwardToCastViewers([time](ProtocolGame* v) { v->sendUseItemCooldown(time); });
 }
 
 void Player::reloadCreature(const std::shared_ptr<Creature> &creature) const {
@@ -9101,7 +9144,7 @@ void Player::closeAllExternalContainers() {
 // container
 
 void Player::sendAddContainerItem(const std::shared_ptr<Container> &container, std::shared_ptr<Item> item) {
-	if (!client) {
+	if (!client && castViewers.empty()) {
 		return;
 	}
 
@@ -9127,12 +9170,13 @@ void Player::sendAddContainerItem(const std::shared_ptr<Container> &container, s
 		} else if (containerInfo.index >= container->capacity()) {
 			item = container->getItemByIndex(containerInfo.index - 1);
 		}
-		client->sendAddContainerItem(containerId, slot, item);
+		if (client) { client->sendAddContainerItem(containerId, slot, item); }
+		forwardToCastViewers([containerId, slot, item](ProtocolGame* v) { v->sendAddContainerItem(containerId, slot, item); });
 	}
 }
 
 void Player::sendUpdateContainerItem(const std::shared_ptr<Container> &container, uint16_t slot, const std::shared_ptr<Item> &newItem) {
-	if (!client) {
+	if (!client && castViewers.empty()) {
 		return;
 	}
 
@@ -9150,12 +9194,13 @@ void Player::sendUpdateContainerItem(const std::shared_ptr<Container> &container
 			continue;
 		}
 
-		client->sendUpdateContainerItem(containerId, slot, newItem);
+		if (client) { client->sendUpdateContainerItem(containerId, slot, newItem); }
+		forwardToCastViewers([containerId, slot, newItem](ProtocolGame* v) { v->sendUpdateContainerItem(containerId, slot, newItem); });
 	}
 }
 
 void Player::sendRemoveContainerItem(const std::shared_ptr<Container> &container, uint16_t slot) {
-	if (!client) {
+	if (!client && castViewers.empty()) {
 		return;
 	}
 
@@ -9174,7 +9219,8 @@ void Player::sendRemoveContainerItem(const std::shared_ptr<Container> &container
 			sendContainer(containerId, container, false, firstIndex);
 		}
 
-		client->sendRemoveContainerItem(containerId, std::max<uint16_t>(slot, firstIndex), container->getItemByIndex(container->capacity() + firstIndex));
+		if (client) { client->sendRemoveContainerItem(containerId, std::max<uint16_t>(slot, firstIndex), container->getItemByIndex(container->capacity() + firstIndex)); }
+		forwardToCastViewers([containerId, slot, firstIndex, container](ProtocolGame* v) { v->sendRemoveContainerItem(containerId, std::max<uint16_t>(slot, firstIndex), container->getItemByIndex(container->capacity() + firstIndex)); });
 	}
 }
 
@@ -9182,6 +9228,7 @@ void Player::sendContainer(uint8_t cid, const std::shared_ptr<Container> &contai
 	if (client) {
 		client->sendContainer(cid, container, hasParent, firstIndex);
 	}
+	forwardToCastViewers([cid, container, hasParent, firstIndex](ProtocolGame* v) { v->sendContainer(cid, container, hasParent, firstIndex); });
 }
 
 void Player::sendExivaRestrictions() {
@@ -9219,12 +9266,14 @@ void Player::sendInventoryItem(Slots_t slot, const std::shared_ptr<Item> &item) 
 	if (client) {
 		client->sendInventoryItem(slot, item);
 	}
+	forwardToCastViewers([slot, item](ProtocolGame* v) { v->sendInventoryItem(slot, item); });
 }
 
 void Player::sendInventoryIds() const {
 	if (client) {
 		client->sendInventoryIds();
 	}
+	forwardToCastViewers([](ProtocolGame* v) { v->sendInventoryIds(); });
 }
 
 std::vector<std::shared_ptr<Condition>> Player::getMuteConditions() const {
@@ -14077,4 +14126,105 @@ Player::ExivaRestrictions &Player::getExivaRestrictions() {
 
 const Player::ExivaRestrictions &Player::getExivaRestrictions() const {
 	return exivaRestrictions;
+}
+
+void Player::setCastBroadcasting(bool v) {
+	castBroadcasting = v;
+	if (v) {
+		// Open Cast Chat channel for the caster
+		if (client) {
+			client->sendChannel(CHANNEL_CAST, "Cast Chat", nullptr, nullptr);
+		}
+		// Bots have no client, so openPlayerContainers() never runs — their openContainers
+		// map stays empty, and viewers connecting see no inventory window. Pre-register the
+		// main backpack at broadcast-enable time so sendCastViewerInit's openContainers loop
+		// finds it. Pure map mutation, no packets emitted here. Idempotent: getContainerID
+		// returns >=0 on re-entry (wake from hibernation reuses the pooled Player object).
+		// equipBot (bot_engine.cpp) wipes and replaces the backpack on every activation;
+		// the wipe block there refreshes openContainers[0] itself when isCastBroadcasting,
+		// so the stale shared_ptr is replaced before the next viewer sendCastViewerInit.
+		if (isBotPlayer()) {
+			const auto &bp = getBackpack();
+			if (bp && getContainerID(bp) < 0) {
+				addContainer(0, bp);
+			}
+		}
+	} else {
+		disconnectAllCastViewers();
+		castNextViewerNumber = 0;
+	}
+}
+
+void Player::addCastViewer(const std::shared_ptr<ProtocolGame> &viewer) {
+	castViewers.emplace_back(viewer);
+}
+
+void Player::removeCastViewer(const std::shared_ptr<ProtocolGame> &viewer) {
+	castViewers.erase(
+		std::remove_if(castViewers.begin(), castViewers.end(),
+			[&viewer](const std::weak_ptr<ProtocolGame> &wp) {
+				auto sp = wp.lock();
+				return !sp || sp == viewer;
+			}),
+		castViewers.end()
+	);
+}
+
+void Player::disconnectAllCastViewers() {
+	for (auto &wp : castViewers) {
+		if (auto viewer = wp.lock()) {
+			viewer->disconnectClient("The broadcast has ended.");
+		}
+	}
+	castViewers.clear();
+}
+
+// Genuine human viewers only -- live weak_ptrs in castViewers. Callers that mean "an actual
+// person is watching this character" (verboseLog auto-toggle, roam cast narration, the cast
+// capacity check and the join/leave log lines) must use THIS, not getCastViewerCount().
+uint32_t Player::getRealCastViewerCount() const {
+	uint32_t count = 0;
+	for (const auto &wp : castViewers) {
+		if (wp.lock()) {
+			count++;
+		}
+	}
+	return count;
+}
+
+// Observer semantics: real viewers plus perf-harness synthetic ones. Every "is this bot
+// observed?" gate in the bot engine and in bot_hibernation.lua funnels through here, which is
+// exactly why the synthetic count is folded in at this level -- one accessor, no gate missed.
+uint32_t Player::getCastViewerCount() const {
+	return getRealCastViewerCount() + syntheticCastViewers;
+}
+
+void Player::castDiagnosticCheck() {
+	if (!castBroadcasting || castViewers.empty() || !client) {
+		return;
+	}
+
+	auto casterKnown = client->getKnownCreatureCount();
+	auto casterPos = getPosition();
+	auto casterPackets = client->getCastPacketsSent();
+
+	for (const auto &wp : castViewers) {
+		auto viewer = wp.lock();
+		if (!viewer) {
+			continue;
+		}
+
+		auto viewerKnown = viewer->getKnownCreatureCount();
+		auto viewerPackets = viewer->getCastPacketsSent();
+
+		g_logger().info("[CastDiag] {} -> viewer: casterPkts={} viewerPkts={} casterCreatures={} viewerCreatures={} pos=({},{},{})",
+			getName(), casterPackets, viewerPackets,
+			casterKnown, viewerKnown,
+			casterPos.x, casterPos.y, casterPos.z);
+
+		if (viewerPackets > 100 && std::abs(static_cast<int>(casterKnown) - static_cast<int>(viewerKnown)) > 5) {
+			g_logger().warn("[CastDiag] DESYNC WARNING: {} creature count diverged! caster={} viewer={}",
+				getName(), casterKnown, viewerKnown);
+		}
+	}
 }

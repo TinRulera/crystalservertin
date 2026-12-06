@@ -1045,9 +1045,11 @@ void IOLoginDataLoad::loadPlayerInitializeSystem(const std::shared_ptr<Player> &
 	player->wheel()->initializePlayerData();
 
 	player->achiev()->loadUnlockedAchievements();
-	player->badge()->checkAndUpdateNewBadges();
-	player->title()->checkAndUpdateNewTitles();
-	player->cyclopedia()->loadSummaryData();
+	if (!player->isBotPlayer()) {
+		player->badge()->checkAndUpdateNewBadges();
+		player->title()->checkAndUpdateNewTitles();
+		player->cyclopedia()->loadSummaryData();
+	}
 
 	player->initializePrey();
 	player->initializeTaskHunting();

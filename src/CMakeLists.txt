@@ -17,10 +17,20 @@ endif()
 
 setup_target(${PROJECT_NAME})
 set_output_directory(${PROJECT_NAME})
-target_link_libraries(${PROJECT_NAME} PRIVATE ${PROJECT_NAME}_lib)
+target_link_libraries(${PROJECT_NAME} PRIVATE ${PROJECT_NAME}_lib ${CMAKE_DL_LIBS})
+
 
 # Configurar IPO e Linkagem Incremental para o executável
 configure_linking(${PROJECT_NAME})
+
+if(UNIX AND TARGET bot_engine)
+    set_target_properties(${PROJECT_NAME} PROPERTIES ENABLE_EXPORTS ON)
+    target_link_libraries(${PROJECT_NAME}_lib PUBLIC ${CMAKE_DL_LIBS})
+    add_dependencies(${PROJECT_NAME} bot_engine)
+    add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_FILE:bot_engine> $<TARGET_FILE_DIR:${PROJECT_NAME}>)
+endif()
 
 # Compiler warnings and options
 if (UNIX)

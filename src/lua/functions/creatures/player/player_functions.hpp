@@ -40,6 +40,10 @@ class PlayerFunctions {
 	static int luaPlayerResetOldCharms(lua_State* L);
 	static int luaPlayerIsPlayer(lua_State* L);
 
+	static int luaPlayerIsCastBroadcasting(lua_State* L);
+	static int luaPlayerSetCastBroadcasting(lua_State* L);
+	static int luaPlayerGetCastViewerCount(lua_State* L);
+
 	static int luaPlayerGetGuid(lua_State* L);
 	static int luaPlayerGetSpellAimPosition(lua_State* L);
 	static int luaPlayerGetIp(lua_State* L);
@@ -331,6 +335,7 @@ class PlayerFunctions {
 	static int luaPlayerSave(lua_State* L);
 	static int luaPlayerPopupFYI(lua_State* L);
 
+	static int luaPlayerIsBotPlayer(lua_State* L);
 	static int luaPlayerIsPzLocked(lua_State* L);
 	static int luaPlayerAddInFightTicks(lua_State* L);
 	static int luaPlayerIsOffline(lua_State* L);
