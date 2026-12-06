@@ -37,7 +37,56 @@ target_sources(${PROJECT_NAME}_lib PRIVATE
     players/proficiencies/proficiencies.cpp
 )
 
-if(UNIX)
+if(WIN32)
+    # Link the engine into the host on Windows to share game state and avoid DLL ABI issues.
+    target_sources(${PROJECT_NAME}_lib PRIVATE
+        players/bot/bot_engine.cpp   # lifecycle: registration, hibernation, persistence
+        players/bot/bot_tick.cpp     # main tick, per-bot dispatch, virtual sim, floor changes
+        players/bot/bot_combat.cpp   # combat, spells/AoE/runes, PvP realism, gang-PK
+        players/bot/bot_debug.cpp    # debug stream: grid, event log, heartbeat, status text
+        players/bot/bot_data.cpp     # DB/config loaders + static data: hunts, POIs, routes, equipment
+        players/bot/bot_nav.cpp      # A* pool, pathcore adapter, nav + door helpers
+        players/bot/bot_poi.cpp      # point-of-interest selection
+        players/bot/bot_waypoint.cpp # unified waypoint following
+        players/bot/bot_hunt.cpp     # hunt phase machine
+        players/bot/bot_travel.cpp   # boat/carpet travel
+        players/bot/bot_party.cpp    # party + autonomous party hunt
+        players/bot/bot_chat.cpp     # chat subsystem
+        players/bot/bot_liveness.cpp # hibernation/wake liveness
+        players/bot/bot_command.cpp  # /cavebot admin + debug commands
+        players/bot/bot_zgraph.cpp   # TRUE MULTI-FLOOR: portal graph + z-route planner
+        players/bot/bot_supply.cpp   # potions, food, rune crafting, fishing
+        players/bot/bot_house.cpp    # house visits: idle, hireling, locker, dummy training
+        players/bot/bot_shrine.cpp   # reward / imbuing shrine idle
+        players/bot/bot_roam.cpp     # ambient roam: off-screen staging + nearby wander
+        players/bot/bot_csv.cpp      # BOT_CSV: tolerant CSV reader/writer + authored-data dump
+        players/bot/bot_csvedit.cpp  # BOT_CSV: in-game CSV editors + file-reading viewers
+    )
+    set_source_files_properties(
+        players/bot/bot_engine.cpp
+        players/bot/bot_tick.cpp
+        players/bot/bot_combat.cpp
+        players/bot/bot_debug.cpp
+        players/bot/bot_data.cpp
+        players/bot/bot_nav.cpp
+        players/bot/bot_poi.cpp
+        players/bot/bot_waypoint.cpp
+        players/bot/bot_hunt.cpp
+        players/bot/bot_travel.cpp
+        players/bot/bot_party.cpp
+        players/bot/bot_chat.cpp
+        players/bot/bot_liveness.cpp
+        players/bot/bot_command.cpp
+        players/bot/bot_zgraph.cpp
+        players/bot/bot_supply.cpp
+        players/bot/bot_house.cpp
+        players/bot/bot_shrine.cpp
+        players/bot/bot_roam.cpp
+        players/bot/bot_csv.cpp
+        players/bot/bot_csvedit.cpp
+        PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON
+    )
+elseif(UNIX)
     # BOT_NAV_REALISM Phase 11/12 (module split): the engine spans several translation
     # units that all link into this SINGLE shared library, so /cavebot reload is
     # unchanged. Shared includes/types/class declaration live in bot_engine_impl.hpp.
