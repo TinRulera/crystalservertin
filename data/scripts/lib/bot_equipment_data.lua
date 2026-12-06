@@ -11,10 +11,7 @@ function BotEquipmentData.loadAll()
 	local startTime = os.clock()
 	BotEquipmentData.loadouts = {}
 
-	local resultId = db.storeQuery(
-		"SELECT `level`, `vocation`, `slot_head`, `slot_armor`, `slot_legs`, " ..
-		"`slot_feet`, `slot_right`, `slot_left` FROM `bot_equipment`"
-	)
+	local resultId = db.storeQuery("SELECT `level`, `vocation`, `slot_head`, `slot_armor`, `slot_legs`, " .. "`slot_feet`, `slot_right`, `slot_left` FROM `bot_equipment`")
 	if not resultId then
 		logger.warn("[BotEquipmentData] No equipment data found in bot_equipment table")
 		return
@@ -30,12 +27,12 @@ function BotEquipmentData.loadAll()
 		end
 
 		BotEquipmentData.loadouts[level][voc] = {
-			slot_head  = Result.getNumber(resultId, "slot_head"),
+			slot_head = Result.getNumber(resultId, "slot_head"),
 			slot_armor = Result.getNumber(resultId, "slot_armor"),
-			slot_legs  = Result.getNumber(resultId, "slot_legs"),
-			slot_feet  = Result.getNumber(resultId, "slot_feet"),
+			slot_legs = Result.getNumber(resultId, "slot_legs"),
+			slot_feet = Result.getNumber(resultId, "slot_feet"),
 			slot_right = Result.getNumber(resultId, "slot_right"),
-			slot_left  = Result.getNumber(resultId, "slot_left"),
+			slot_left = Result.getNumber(resultId, "slot_left"),
 		}
 		count = count + 1
 	until not Result.next(resultId)
@@ -48,6 +45,8 @@ end
 function BotEquipmentData.getLoadout(level, baseVoc)
 	level = math.min(level, 500)
 	local byVoc = BotEquipmentData.loadouts[level]
-	if byVoc then return byVoc[baseVoc] end
+	if byVoc then
+		return byVoc[baseVoc]
+	end
 	return nil
 end

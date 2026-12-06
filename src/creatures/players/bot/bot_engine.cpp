@@ -23,7 +23,6 @@
 
 #include "creatures/players/bot/bot_engine_impl.hpp"
 
-
 // PARTY_HUNT lifecycle coupling (2026-06-14): mirror of s_inPartyCascade for the HIBERNATE
 // side. hibernateBot blocks an independent (non-leader) party member from hibernating on its
 // own — a support's lifecycle must follow its leader (leader hibernate → whole-team cascade;
@@ -38,9 +37,6 @@ static int64_t s_lastDensityPeriodicLogMs = 0;
 // Per-bot route progress tracking: tracks {last-advanced waypoint index, timestamp of last advance}
 // Used for 5-minute stuck safety valve — if no waypoint progress, bot is suspended
 
-
-
-
 // ---- BOT_NAV_REALISM Phase 8 increment 3: teleport-fallback KPI ----
 // Every bot teleport is a moment the bot does something a real player cannot. Counting them by the
 // enclosing function (via __func__, so a manual tag can never drift out of date) establishes the
@@ -48,36 +44,22 @@ static int64_t s_lastDensityPeriodicLogMs = 0;
 // Pure instrumentation — behavior unchanged. The comma operator preserves internalTeleport's
 // return value, so call sites that check it are unaffected.
 
-
-
-
 // BOT_NAV_REALISM Phase 8 telemetry: multi-hop city routes served + summed leg count (the 5-min
 // summary reports the mean). Each multi-hop route served is one teleport fallback avoided.
 // Declared here (not next to the graph helpers further down) because tick() reads them.
 
-
-
-
-
-
 // ---- LEAVING phase / TRAVEL_TO timers live in bot_engine_impl.hpp (shared by modules) ----
 
-static constexpr int64_t LEAVING_WP_STUCK_MS = 30000;    // 30s max per waypoint
+static constexpr int64_t LEAVING_WP_STUCK_MS = 30000; // 30s max per waypoint
 
 // ---- Party system state (stored outside BotState to avoid ABI change) ----
 
-
 // ---- Autonomous party hunt system ----
 // Party hunt roles
-static constexpr uint8_t PARTY_ROLE_NONE       = 0;
+static constexpr uint8_t PARTY_ROLE_NONE = 0;
 
-
-static constexpr int32_t PARTY_HUNT_MAX_DEATHS = 3;            // dissolve after 3 party deaths with 0 kills
-[[maybe_unused]] static constexpr int32_t PARTY_HUNT_AOE_MIN_IMPROVEMENT = 30;  // P8: retired (cast-in-place); kept for reference
-
-
-
-
+static constexpr int32_t PARTY_HUNT_MAX_DEATHS = 3; // dissolve after 3 party deaths with 0 kills
+[[maybe_unused]] static constexpr int32_t PARTY_HUNT_AOE_MIN_IMPROVEMENT = 30; // P8: retired (cast-in-place); kept for reference
 
 // Personality mid-walk pause display info (outside BotState to avoid ABI change).
 // guid → {startMs, durationMs}. Lifecycle is anchored to bot.pendingWalkPauseEventId:
@@ -85,7 +67,7 @@ static constexpr int32_t PARTY_HUNT_MAX_DEATHS = 3;            // dissolve after
 // display gate in buildStatusDetail checks pendingWalkPauseEventId != 0 first, so a
 // residual leaked entry (bounded ≤1/guid) can never render a phantom pause.
 
-static int64_t s_lastProxPeriodicLogMs = 0;  // 60s [PROXBIAS] summary timer
+static int64_t s_lastProxPeriodicLogMs = 0; // 60s [PROXBIAS] summary timer
 
 // ---- Keep-distance retreat cooldown ----
 
@@ -94,13 +76,14 @@ static int64_t s_lastProxPeriodicLogMs = 0;  // 60s [PROXBIAS] summary timer
 
 static constexpr uint16_t PICKAXE_ITEM_ID = 3456;
 
-
 // ============================================================================
 // Bot registration and lifecycle
 // ============================================================================
 
-void BotEngine::registerBot(const std::shared_ptr<Player>& player) {
-	if (!player) return;
+void BotEngine::registerBot(const std::shared_ptr<Player> &player) {
+	if (!player) {
+		return;
+	}
 
 	// PERF STRESS HARNESS backstop. A probe flag lives on the Player and survives /cavebot
 	// reload, but s_probeBots does not -- a fresh engine would have no record of the flag and
@@ -133,7 +116,7 @@ void BotEngine::registerBot(const std::shared_ptr<Player>& player) {
 	// epoch mix-in. Seed is in-memory only; never persisted.
 	static const int64_t s_serverStartEpoch = OTSYS_TIME();
 	const uint64_t mixed = (static_cast<uint64_t>(guid) * 0x9E3779B97F4A7C15ULL)
-	                       ^ static_cast<uint64_t>(s_serverStartEpoch);
+		^ static_cast<uint64_t>(s_serverStartEpoch);
 	bot.personalitySeed = static_cast<uint16_t>((mixed >> 16) ^ (mixed >> 32));
 
 	// BOT_LIVENESS_PACK Phase C.8 — STAGGER FIX (hotfix after 100% CPU at boot):
@@ -143,10 +126,10 @@ void BotEngine::registerBot(const std::shared_ptr<Player>& player) {
 	// offset across the full interval window so the first emit per bot is
 	// uniformly distributed in time, not bursting at boot.
 	const int64_t now0 = OTSYS_TIME();
-	bot.nextWorldChatTime   = now0 + uniform_random(0, static_cast<int32_t>(g_configManager().getNumber(BOT_WORLD_CHAT_INTERVAL_MAX_MS)));
+	bot.nextWorldChatTime = now0 + uniform_random(0, static_cast<int32_t>(g_configManager().getNumber(BOT_WORLD_CHAT_INTERVAL_MAX_MS)));
 	bot.nextAdvertisingTime = now0 + uniform_random(0, static_cast<int32_t>(g_configManager().getNumber(BOT_ADVERTISING_INTERVAL_MAX_MS)));
 	bot.fidgetStationarySince = 0;
-	bot.fidgetRolledThisStop  = false;
+	bot.fidgetRolledThisStop = false;
 	bot.fidgetDroppedThisWake = false;
 	bot.nextTurnInPlaceTime = now0 + uniform_random(0, 30000);
 
@@ -156,7 +139,7 @@ void BotEngine::registerBot(const std::shared_ptr<Player>& player) {
 	// emit because tryEmitChat -> g_chat().talkToChannel -> ChatChannel::talk()
 	// fails the membership check (returns silently). Net: fewer broadcasters +
 	// fewer recipients, same per-bot semantics for the chatty subset.
-	if (bot.chattyness() >= 12) {  // 12..15 of 0..15 = ~25%
+	if (bot.chattyness() >= 12) { // 12..15 of 0..15 = ~25%
 		g_chat().addUserToChannel(player, /*World Chat*/ 3);
 		g_chat().addUserToChannel(player, /*Advertising*/ 5);
 	}
@@ -176,19 +159,21 @@ void BotEngine::registerBot(const std::shared_ptr<Player>& player) {
 
 	bots_[index].currentPos = player->getPosition();
 
-	g_logger().info("[BotEngine] Registered bot '{}' (guid={}, voc={})",
-		player->getName(), guid, bots_[index].vocationId);
+	g_logger().info("[BotEngine] Registered bot '{}' (guid={}, voc={})", player->getName(), guid, bots_[index].vocationId);
 
 	// Surface "loaded in engine" to the PHP @cast list (out-of-process via MySQL).
 	// Independent of hibernation state and the botPlayersShowAsOnline config flag —
 	// see data-otservbr-global/migrations/60.lua for the table contract.
 	g_botDatabaseTasks().execute(fmt::format(
-		"INSERT IGNORE INTO `bot_active_players` (`player_id`) VALUES ({})", guid));
+		"INSERT IGNORE INTO `bot_active_players` (`player_id`) VALUES ({})", guid
+	));
 }
 
 void BotEngine::unregisterBot(uint32_t guid) {
 	auto it = guidToIndex_.find(guid);
-	if (it == guidToIndex_.end()) return;
+	if (it == guidToIndex_.end()) {
+		return;
+	}
 
 	// BOT_LURE_KITE hygiene. Correctness does NOT depend on this — both features
 	// re-validate their own gate every tick and self-clear (beginHuntPhase is
@@ -230,14 +215,17 @@ void BotEngine::unregisterBot(uint32_t guid) {
 	// Mirror to bot_active_players (see registerBot). Async so /cavebot reload
 	// unregistering 200 bots doesn't stall the dispatcher on sync DB writes.
 	g_botDatabaseTasks().execute(fmt::format(
-		"DELETE FROM `bot_active_players` WHERE `player_id` = {}", guid));
+		"DELETE FROM `bot_active_players` WHERE `player_id` = {}", guid
+	));
 }
 
 // Shared helper: load Player from DB by name and place in world. Used by both
 // activateBot (true-offline reload path) and wakeBot (hibernation wake path).
 // On success, bot.playerRef is updated and the new Player is returned.
 std::shared_ptr<Player> BotEngine::materializePlayerFromDb(BotState &bot) {
-	if (bot.name.empty()) return nullptr;
+	if (bot.name.empty()) {
+		return nullptr;
+	}
 
 	auto newPlayer = std::make_shared<Player>(nullptr);
 	// Same reason as Game.loadBotPlayer: flag before the load so the badge/title/cyclopedia
@@ -256,20 +244,22 @@ std::shared_ptr<Player> BotEngine::materializePlayerFromDb(BotState &bot) {
 
 	static constexpr Position INACTIVE_POS { 31970, 32283, 7 };
 	Position loginPos = newPlayer->getLoginPosition();
-	bool hasRealLoginPos = loginPos.x > 0 && loginPos.y > 0 &&
-	    !(loginPos.x == INACTIVE_POS.x && loginPos.y == INACTIVE_POS.y);
+	bool hasRealLoginPos = loginPos.x > 0 && loginPos.y > 0 && !(loginPos.x == INACTIVE_POS.x && loginPos.y == INACTIVE_POS.y);
 	bool placed = false;
 	if (hasRealLoginPos) {
 		placed = g_game().internalPlaceCreature(newPlayer, loginPos, false, true);
 	}
 	if (!placed) {
-		if (!g_game().map.getTile(INACTIVE_POS))
+		if (!g_game().map.getTile(INACTIVE_POS)) {
 			g_game().map.getOrCreateTile(INACTIVE_POS, true);
+		}
 		placed = g_game().internalPlaceCreature(newPlayer, INACTIVE_POS, false, true);
 	}
 	if (!placed) {
 		auto town = newPlayer->getTown();
-		if (town) placed = g_game().internalPlaceCreature(newPlayer, town->getTemplePosition(), false, true);
+		if (town) {
+			placed = g_game().internalPlaceCreature(newPlayer, town->getTemplePosition(), false, true);
+		}
 	}
 	if (!placed) {
 		g_logger().warn("[BotEngine] materializePlayerFromDb: could not place '{}' in world", bot.name);
@@ -291,16 +281,19 @@ bool BotEngine::activateBot(uint32_t guid) {
 		const int64_t now = OTSYS_TIME();
 		if (lastPoisonLogMs_ == 0 || now - lastPoisonLogMs_ >= 60000) {
 			lastPoisonLogMs_ = now;
-			g_logger().error("[BOT_CSV] REFUSING bot {}: authored data failed to load ({})",
-				"activation", dataPoisonReason_);
+			g_logger().error("[BOT_CSV] REFUSING bot {}: authored data failed to load ({})", "activation", dataPoisonReason_);
 		}
 		return false;
 	}
 	auto it = guidToIndex_.find(guid);
-	if (it == guidToIndex_.end()) return false;
+	if (it == guidToIndex_.end()) {
+		return false;
+	}
 
-	auto& bot = bots_[it->second];
-	if (bot.active) return false;
+	auto &bot = bots_[it->second];
+	if (bot.active) {
+		return false;
+	}
 
 	// If bot was truly removed from world (true-offline deactivation), reload it from DB.
 	// Also re-materialize if the Player still exists but is flagged removed — this catches
@@ -312,20 +305,23 @@ bool BotEngine::activateBot(uint32_t guid) {
 	auto player = bot.getPlayer();
 	if (!player || player->isRemoved()) {
 		player = materializePlayerFromDb(bot);
-		if (!player) return false;
+		if (!player) {
+			return false;
+		}
 	}
 
 	bot.active = true;
 	bot.state = BotAIState::IDLE;
-	bot.tickCounter = botInitialTickPhase(bot.guid);  // guid-phased (Phase 1) — not 0
-	bot.cachedLevel = static_cast<uint32_t>(player->getLevel());  // refresh for v2 virtual reroll
+	bot.tickCounter = botInitialTickPhase(bot.guid); // guid-phased (Phase 1) — not 0
+	bot.cachedLevel = static_cast<uint32_t>(player->getLevel()); // refresh for v2 virtual reroll
 	// Share of bots eligible for quest scripts. Deterministic per guid so a bot keeps its
 	// role across reconnects. Was hardcoded (guid % 20 == 0); the %100 form is what makes an
 	// arbitrary percentage expressible, and at the default 5 it selects a same-sized but
 	// different subset — quest-bot identity is recomputed here and persisted nowhere.
 	{
 		const int32_t questPct = std::clamp(
-			static_cast<int32_t>(g_configManager().getNumber(BOT_QUEST_BOT_PCT)), 0, 100);
+			static_cast<int32_t>(g_configManager().getNumber(BOT_QUEST_BOT_PCT)), 0, 100
+		);
 		bot.isQuestBot = (static_cast<int32_t>(bot.guid % 100) < questPct);
 	}
 
@@ -433,11 +429,12 @@ bool BotEngine::activateBot(uint32_t guid) {
 	// via DatabaseTasks so /cavebot reload (200 activates in succession) doesn't stall the
 	// dispatcher on serial DB writes. In-game cast routing is in-memory above.
 	player->setCastBroadcasting(true);
-	auto& db = Database::getInstance();
+	auto &db = Database::getInstance();
 	g_botDatabaseTasks().execute(fmt::format(
 		"INSERT INTO `cast_broadcasters` (`player_id`, `player_name`) VALUES ({}, {}) "
 		"ON DUPLICATE KEY UPDATE `player_name` = {}",
-		guid, db.escapeString(player->getName()), db.escapeString(player->getName())));
+		guid, db.escapeString(player->getName()), db.escapeString(player->getName())
+	));
 
 	// Initialize reroll timer (short delay before first autonomous activity)
 	bot.nextRerollTime = OTSYS_TIME() + uniform_random(5, 15) * 1000;
@@ -446,29 +443,35 @@ bool BotEngine::activateBot(uint32_t guid) {
 	// Restore saved AI state if available (e.g. bot was deactivated mid-hunt by scheduler)
 	auto stateResult = db.storeQuery(fmt::format(
 		"SELECT `ai_state`, `hunt_script_id`, `hunt_phase`, `waypoint_idx`, `kill_count`, "
-		"`travel_dest_town_id` FROM `bot_state_persistence` WHERE `guid`={}", guid));
+		"`travel_dest_town_id` FROM `bot_state_persistence` WHERE `guid`={}",
+		guid
+	));
 	if (stateResult) {
 		restoreSingleBotState(bot, stateResult);
 		g_botDatabaseTasks().execute(fmt::format("DELETE FROM `bot_state_persistence` WHERE `guid`={}", guid));
 		bot.activatedAt = 0; // already has a task — no 1-min fallback needed
-		g_logger().info("[BotEngine] Activated bot '{}' (guid={}, town={}, pos=({},{},{}) — state restored)",
-			player->getName(), guid, bot.townId, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
+		g_logger().info("[BotEngine] Activated bot '{}' (guid={}, town={}, pos=({},{},{}) — state restored)", player->getName(), guid, bot.townId, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
 	} else {
 		// No saved state — start 1-min fallback timer in case bot is in a bad position
 		bot.activatedAt = OTSYS_TIME();
-		g_logger().info("[BotEngine] Activated bot '{}' (guid={}, town={}, pos=({},{},{}))",
-			player->getName(), guid, bot.townId, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
+		g_logger().info("[BotEngine] Activated bot '{}' (guid={}, town={}, pos=({},{},{}))", player->getName(), guid, bot.townId, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
 	}
 	return true;
 }
 
 bool BotEngine::deactivateBot(uint32_t guid) {
 	auto it = guidToIndex_.find(guid);
-	if (it == guidToIndex_.end()) return false;
+	if (it == guidToIndex_.end()) {
+		return false;
+	}
 
-	auto& bot = bots_[it->second];
-	if (!bot.active) return false;
-	if (bot.state != BotAIState::IDLE && bot.state != BotAIState::DWELLING) return false;
+	auto &bot = bots_[it->second];
+	if (!bot.active) {
+		return false;
+	}
+	if (bot.state != BotAIState::IDLE && bot.state != BotAIState::DWELLING) {
+		return false;
+	}
 
 	// BOT_PARTY_LEAK_FIX: last exit before the Player handle goes. deactivateBot had NO party
 	// handling at all, so a bot carrying a stale Canary party (engine state already zero, so the
@@ -491,7 +494,7 @@ bool BotEngine::deactivateBot(uint32_t guid) {
 	}
 	s_inviteDebugKeepAlive.erase(guid);
 
-	auto& db = Database::getInstance();
+	auto &db = Database::getInstance();
 
 	auto player = bot.getPlayer();
 	if (player) {
@@ -499,7 +502,8 @@ bool BotEngine::deactivateBot(uint32_t guid) {
 		auto pos = player->getPosition();
 		g_botDatabaseTasks().execute(fmt::format(
 			"UPDATE `players` SET `posx`={}, `posy`={}, `posz`={} WHERE `id`={}",
-			pos.x, pos.y, pos.z, guid));
+			pos.x, pos.y, pos.z, guid
+		));
 
 		// True offline: remove bot from game world (like a player disconnect)
 		player->setCastBroadcasting(false);
@@ -526,7 +530,7 @@ bool BotEngine::deactivateBot(uint32_t guid) {
 	s_leavingWpTimer.erase(guid);
 	s_huntTravelStart.erase(guid);
 	s_walkTargetTimer.erase(guid);
-	s_roam.erase(guid);        // BOT_AMBIENT_ROAM: session + its reserve slot
+	s_roam.erase(guid); // BOT_AMBIENT_ROAM: session + its reserve slot
 	s_roamLedger.erase(guid);
 	clearPlannerWalk(guid);
 	clearFishingRun(guid);
@@ -568,10 +572,14 @@ bool BotEngine::deactivateBot(uint32_t guid) {
 
 bool BotEngine::hibernateBot(uint32_t guid) {
 	auto it = guidToIndex_.find(guid);
-	if (it == guidToIndex_.end()) return false;
+	if (it == guidToIndex_.end()) {
+		return false;
+	}
 
 	auto &bot = bots_[it->second];
-	if (bot.hibernated) return false;
+	if (bot.hibernated) {
+		return false;
+	}
 	endIceFishSession(bot, "hibernated");
 	clearLootState(bot.guid);
 	// BOT_LURE_KITE: a hibernated bot has no Player and its virtual twin models neither
@@ -594,15 +602,16 @@ bool BotEngine::hibernateBot(uint32_t guid) {
 		~HibTimer() {
 			int64_t dt = botMonoMs() - start;
 			if (dt > 5) {
-				g_logger().warn("[HIB_SLOW] guid={} name={} duration={}ms",
-					guid, name, dt);
+				g_logger().warn("[HIB_SLOW] guid={} name={} duration={}ms", guid, name, dt);
 			}
 		}
 	};
-	HibTimer jitter_h{botMonoMs(), guid, bot.name};
+	HibTimer jitter_h { botMonoMs(), guid, bot.name };
 	// Race guard: don't hibernate during death Phase 1 (dyingBots_ holds a strong ref;
 	// removeCreature on a despawned creature would corrupt the death state machine).
-	if (dyingBots_.count(guid) > 0) return false;
+	if (dyingBots_.count(guid) > 0) {
+		return false;
+	}
 
 	auto player = bot.getPlayer();
 
@@ -616,8 +625,7 @@ bool BotEngine::hibernateBot(uint32_t guid) {
 		int64_t now = OTSYS_TIME();
 		auto &lastLog = s_lastViewerSkipLog[guid];
 		if (now - lastLog > 60000) {
-			g_logger().info("[BotEngine] hibernateBot: skipping '{}' — has {} cast viewer(s)",
-				bot.name, player->getCastViewerCount());
+			g_logger().info("[BotEngine] hibernateBot: skipping '{}' — has {} cast viewer(s)", bot.name, player->getCastViewerCount());
 			lastLog = now;
 		}
 		return false;
@@ -636,11 +644,10 @@ bool BotEngine::hibernateBot(uint32_t guid) {
 	    || (s_partyLeaderId.count(guid) > 0 && s_botToPartyHunt.count(guid) == 0)) {
 		static std::unordered_map<uint32_t, int64_t> s_lastHumanPartySkipLog;
 		int64_t nowMs = OTSYS_TIME();
-		auto& lastLog = s_lastHumanPartySkipLog[guid];
+		auto &lastLog = s_lastHumanPartySkipLog[guid];
 		if (nowMs - lastLog > 60000) {
 			lastLog = nowMs;
-			g_logger().info("[BotEngine] hibernateBot: skipping '{}' — human-led party member (assembling={})",
-				bot.name, s_rvMember.count(guid) > 0);
+			g_logger().info("[BotEngine] hibernateBot: skipping '{}' — human-led party member (assembling={})", bot.name, s_rvMember.count(guid) > 0);
 		}
 		return false;
 	}
@@ -661,8 +668,7 @@ bool BotEngine::hibernateBot(uint32_t guid) {
 		bot.state = BotAIState::IDLE;
 		if (deactivateBot(guid)) {
 			s_reclaimToInactive.erase(guid);
-			g_logger().info("[BotEngine] reclaim-to-inactive: '{}' deactivated (was never logged in before its party)",
-				bot.name);
+			g_logger().info("[BotEngine] reclaim-to-inactive: '{}' deactivated (was never logged in before its party)", bot.name);
 			return true;
 		}
 		// Never leave the bot in limbo — a refusal here degrades to ordinary hibernation and
@@ -687,7 +693,7 @@ bool BotEngine::hibernateBot(uint32_t guid) {
 		// distance below tells how far. Rate-limited 60s/guid so a stuck member can't spam.
 		static std::unordered_map<uint32_t, int64_t> s_lastPartyHibSuppressLog;
 		int64_t nowMs = OTSYS_TIME();
-		auto& lastLog = s_lastPartyHibSuppressLog[guid];
+		auto &lastLog = s_lastPartyHibSuppressLog[guid];
 		if (nowMs - lastLog > 60000) {
 			lastLog = nowMs;
 			int32_t leaderDist = -1;
@@ -695,14 +701,14 @@ bool BotEngine::hibernateBot(uint32_t guid) {
 			if (lgIt != s_partyHuntLeaderGuid.end()) {
 				auto lbIt = guidToIndex_.find(lgIt->second);
 				if (lbIt != guidToIndex_.end()) {
-					const auto& lb = bots_[lbIt->second];
+					const auto &lb = bots_[lbIt->second];
 					leaderDist = std::max(
 						std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(lb.currentPos.x)),
-						std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(lb.currentPos.y)));
+						std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(lb.currentPos.y))
+					);
 				}
 			}
-			g_logger().info("[BotEngine] PARTY_HUNT cohesion: suppressed independent hibernate of support '{}' (party #{}, distToLeader={}) — drift if recurring",
-				bot.name, bot.partyHuntId, leaderDist);
+			g_logger().info("[BotEngine] PARTY_HUNT cohesion: suppressed independent hibernate of support '{}' (party #{}, distToLeader={}) — drift if recurring", bot.name, bot.partyHuntId, leaderDist);
 		}
 		return false;
 	}
@@ -722,9 +728,12 @@ bool BotEngine::hibernateBot(uint32_t guid) {
 		// left the world.
 		for (auto aIt = s_partyAssembly.begin(); aIt != s_partyAssembly.end();) {
 			if (aIt->second.kind == RvKind::BOT_LED_HUNT && aIt->second.partyHuntId == bot.partyHuntId) {
-				for (const auto& m : aIt->second.members) s_rvMember.erase(m.guid);
+				for (const auto &m : aIt->second.members) {
+					s_rvMember.erase(m.guid);
+				}
 				g_logger().info("[BotEngine] [PARTYRV] assembly #{} kind=bot finalized-as-virtual "
-					"(leader '{}' hibernating mid-assembly)", aIt->first, bot.name);
+				                "(leader '{}' hibernating mid-assembly)",
+				                aIt->first, bot.name);
 				s_prv.asmFinalizedVirtual++;
 				aIt = s_partyAssembly.erase(aIt);
 			} else {
@@ -746,11 +755,17 @@ bool BotEngine::hibernateBot(uint32_t guid) {
 		// recursive hibernateBot(memberGuid) calls actually hibernate the members. Unwinds the
 		// flag on any return/throw (same pattern as the wake-side CascadeGuard).
 		struct HibernateCascadeGuard {
-			HibernateCascadeGuard() { s_inPartyHibernateCascade = true; }
-			~HibernateCascadeGuard() { s_inPartyHibernateCascade = false; }
+			HibernateCascadeGuard() {
+				s_inPartyHibernateCascade = true;
+			}
+			~HibernateCascadeGuard() {
+				s_inPartyHibernateCascade = false;
+			}
 		} _hibCascadeGuard;
 		for (uint32_t memberGuid : members) {
-			if (memberGuid != guid) hibernateBot(memberGuid);
+			if (memberGuid != guid) {
+				hibernateBot(memberGuid);
+			}
 		}
 	}
 
@@ -842,10 +857,9 @@ bool BotEngine::hibernateBot(uint32_t guid) {
 		g_game().removeCreature(player, false);
 		g_game().removePlayer(player);
 		player->setOnline(false);
-		bot.playerRef = std::weak_ptr<Player>();  // weak_ptr stays valid via pool's strong ref
+		bot.playerRef = std::weak_ptr<Player>(); // weak_ptr stays valid via pool's strong ref
 
-		g_logger().info("[BotEngine] Hibernated bot '{}' at ({},{},{}) (pool size={})",
-			bot.name, pos.x, pos.y, pos.z, hibernationPool_.size());
+		g_logger().info("[BotEngine] Hibernated bot '{}' at ({},{},{}) (pool size={})", bot.name, pos.x, pos.y, pos.z, hibernationPool_.size());
 	} else {
 		g_logger().info("[BotEngine] Hibernated bot '{}' (no player ref)", bot.name);
 	}
@@ -871,16 +885,19 @@ bool BotEngine::wakeBot(uint32_t guid) {
 		const int64_t now = OTSYS_TIME();
 		if (lastPoisonLogMs_ == 0 || now - lastPoisonLogMs_ >= 60000) {
 			lastPoisonLogMs_ = now;
-			g_logger().error("[BOT_CSV] REFUSING bot {}: authored data failed to load ({})",
-				"wake", dataPoisonReason_);
+			g_logger().error("[BOT_CSV] REFUSING bot {}: authored data failed to load ({})", "wake", dataPoisonReason_);
 		}
 		return false;
 	}
 	auto it = guidToIndex_.find(guid);
-	if (it == guidToIndex_.end()) return false;
+	if (it == guidToIndex_.end()) {
+		return false;
+	}
 
 	auto &bot = bots_[it->second];
-	if (!bot.hibernated) return false;
+	if (!bot.hibernated) {
+		return false;
+	}
 
 	// BOT_LIVENESS (2026-06-13): consume the wake-path flag (read + reset to the default
 	// true) at the top so nested cascade wakes don't inherit a stale value by accident —
@@ -912,19 +929,20 @@ bool BotEngine::wakeBot(uint32_t guid) {
 		int64_t start;
 		uint32_t guid;
 		std::string name;
-		const char* cause;  // mutated to "db_load" inside slow path
+		const char* cause; // mutated to "db_load" inside slow path
 		~WakeTimer() {
 			int64_t dt = botMonoMs() - start;
 			if (dt > 5) {
-				g_logger().warn("[WAKE_SLOW] guid={} name={} duration={}ms cause={}",
-					guid, name, dt, cause);
+				g_logger().warn("[WAKE_SLOW] guid={} name={} duration={}ms cause={}", guid, name, dt, cause);
 			}
 			s_wakeBurstAccumMs += dt;
 			s_wakeBurstCount++;
-			if (dt > s_wakeBurstMaxSingleMs) s_wakeBurstMaxSingleMs = dt;
+			if (dt > s_wakeBurstMaxSingleMs) {
+				s_wakeBurstMaxSingleMs = dt;
+			}
 		}
 	};
-	WakeTimer jitter_t{botMonoMs(), guid, bot.name, "pool_hit"};
+	WakeTimer jitter_t { botMonoMs(), guid, bot.name, "pool_hit" };
 
 	// Capture virtual position BEFORE materialize — the v2 simulator may have advanced
 	// bot.currentPos far beyond what's in the DB (5-min position-save throttle), e.g.
@@ -1036,7 +1054,7 @@ bool BotEngine::wakeBot(uint32_t guid) {
 			// stairs. Cheap: isUnsafeWakeTile short-circuits on the common safe case.
 			if (isUnsafeWakeTile(bot, placeAt)) {
 				Position repaired = safePlacementTail(bot, placeAt, burstReservedTiles_,
-					/*allowWideRings=*/true, /*allowTempleFallback=*/true, "wakeBot");
+				                                      /*allowWideRings=*/true, /*allowTempleFallback=*/true, "wakeBot");
 				if (repaired.x > 0) {
 					s_tpSafeWakeRepairs++;
 					placeAt = repaired;
@@ -1058,8 +1076,7 @@ bool BotEngine::wakeBot(uint32_t guid) {
 					// All teleport attempts failed — bot stranded at staging. Next hibernate
 					// cycle will collect it; players never see the staging tile. Log so
 					// repeated strands are visible in journalctl.
-					g_logger().warn("[BotEngine] wakeBot: '{}' stranded at staging after teleport failures (destPos={},{},{} ret={})",
-						bot.name, placeAt.x, placeAt.y, placeAt.z, static_cast<int>(tpRet));
+					g_logger().warn("[BotEngine] wakeBot: '{}' stranded at staging after teleport failures (destPos={},{},{} ret={})", bot.name, placeAt.x, placeAt.y, placeAt.z, static_cast<int>(tpRet));
 				}
 			}
 		}
@@ -1091,8 +1108,7 @@ bool BotEngine::wakeBot(uint32_t guid) {
 			bot.hasFleeTarget = false;
 			bot.fleeDirectional = false;
 
-			g_logger().info("[BotEngine] wakeBot: pool-hit '{}' at ({},{},{}) — no DB load (pool size={})",
-				bot.name, placeAt.x, placeAt.y, placeAt.z, hibernationPool_.size());
+			g_logger().info("[BotEngine] wakeBot: pool-hit '{}' at ({},{},{}) — no DB load (pool size={})", bot.name, placeAt.x, placeAt.y, placeAt.z, hibernationPool_.size());
 		}
 	}
 
@@ -1128,10 +1144,7 @@ bool BotEngine::wakeBot(uint32_t guid) {
 		};
 		player->setDirection(kWakeDirs[uniform_random(0, 3)]);
 		if (player->getPosition() != safePos && safePos.x > 0) {
-			g_logger().info("[BotEngine] wakeBot: syncing '{}' from DB pos ({},{},{}) to safe pos ({},{},{})",
-				bot.name,
-				player->getPosition().x, player->getPosition().y, player->getPosition().z,
-				safePos.x, safePos.y, safePos.z);
+			g_logger().info("[BotEngine] wakeBot: syncing '{}' from DB pos ({},{},{}) to safe pos ({},{},{})", bot.name, player->getPosition().x, player->getPosition().y, player->getPosition().z, safePos.x, safePos.y, safePos.z);
 			BOT_TELEPORT(player, safePos, true);
 		}
 
@@ -1187,7 +1200,7 @@ bool BotEngine::wakeBot(uint32_t guid) {
 	// BOT_LIVENESS_PACK: refresh the idle litter-drop budget so each awake session gets
 	// one fresh drop opportunity (the once-per-wake cap resets on un-hibernate).
 	bot.fidgetStationarySince = 0;
-	bot.fidgetRolledThisStop  = false;
+	bot.fidgetRolledThisStop = false;
 	bot.fidgetDroppedThisWake = false;
 
 	// Mount roll for the woken bot. Placed after both the pool-hit and the DB-materialize
@@ -1203,12 +1216,17 @@ bool BotEngine::wakeBot(uint32_t guid) {
 	// against invariant drift so a woken bot can never silently resume a player-claimed hunt.
 	if (bot.huntScriptId > 0) {
 		std::string sg;
-		for (const auto& s : huntScripts_) {
-			if (s.id == bot.huntScriptId) { sg = s.spawnGroup; break; }
+		for (const auto &s : huntScripts_) {
+			if (s.id == bot.huntScriptId) {
+				sg = s.spawnGroup;
+				break;
+			}
 		}
 		if (isScriptPlayerClaimed(bot.huntScriptId, sg)) {
 			activeHunts_.erase(bot.huntScriptId);
-			if (!sg.empty()) activeSpawnGroups_.erase(sg);
+			if (!sg.empty()) {
+				activeSpawnGroups_.erase(sg);
+			}
 			bot.huntScriptId = 0;
 			bot.state = BotAIState::IDLE;
 			castLog(bot, "WAKE: hunt script player-claimed, resetting to IDLE");
@@ -1217,7 +1235,7 @@ bool BotEngine::wakeBot(uint32_t guid) {
 
 	bot.currentPos = player->getPosition();
 	bot.lastPos = bot.currentPos;
-	bot.cachedLevel = static_cast<uint32_t>(player->getLevel());  // refresh on wake (level may have grown)
+	bot.cachedLevel = static_cast<uint32_t>(player->getLevel()); // refresh on wake (level may have grown)
 	// Don't reset tickCounter — preserves heal cadence alignment
 
 	// BOT_LIVENESS (2026-06-13): login sparkle for proximity wakes that landed ON a
@@ -1268,9 +1286,7 @@ bool BotEngine::wakeBot(uint32_t guid) {
 	if (visibleBurstWake) {
 		// Confirms from journalctl which bots actually took the fast tier -- the acceptance check
 		// is "did the statues stop", and this is how that is verified without guessing.
-		g_logger().info("[WAKE_FAST] bot='{}' guid={} at=({},{},{}) eye=({},{},{}) quiet={}",
-			bot.name, guid, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
-			s_burstCenter.x, s_burstCenter.y, s_burstCenter.z, bot.wakeQuietTicks);
+		g_logger().info("[WAKE_FAST] bot='{}' guid={} at=({},{},{}) eye=({},{},{}) quiet={}", bot.name, guid, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, s_burstCenter.x, s_burstCenter.y, s_burstCenter.z, bot.wakeQuietTicks);
 	}
 	if (recentWakeStagger_ < WAKE_STAGGER_CAP) {
 		recentWakeStagger_++; // kept for legacy diagnostic / non-burst single-wake paths
@@ -1284,18 +1300,15 @@ bool BotEngine::wakeBot(uint32_t guid) {
 	g_botDatabaseTasks().execute(fmt::format(
 		"INSERT INTO `cast_broadcasters` (`player_id`, `player_name`) VALUES ({}, {}) "
 		"ON DUPLICATE KEY UPDATE `player_name` = {}",
-		guid, db.escapeString(bot.name), db.escapeString(bot.name)));
+		guid, db.escapeString(bot.name), db.escapeString(bot.name)
+	));
 
 	// [WAKE_VIS] closed-loop telemetry: path=prox (walk-by/cast, off-screen+sparkle
 	// eligible) vs burst (teleport/explicit, unchanged); visible=did it land on a
 	// viewer's screen (true ⇒ sparkled; false on a proximity wake ⇒ walked in off-screen
 	// or genuinely off-screen); anchors=current anchor count. Lets journalctl confirm the
 	// fix (proximity wakes near a viewer should be mostly visible=false or visible=true+spark).
-	g_logger().info("[BotEngine] Woke bot '{}' at ({},{},{}) state={} huntPhase={} [WAKE_VIS path={} visible={} sparkle={} anchors={}]",
-		bot.name, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
-		static_cast<int>(bot.state), static_cast<int>(bot.huntPhase),
-		proximityWake ? "prox" : "burst", wokeVisible ? 1 : 0,
-		(proximityWake && wokeVisible) ? 1 : 0, currentAnchorPts_.size());
+	g_logger().info("[BotEngine] Woke bot '{}' at ({},{},{}) state={} huntPhase={} [WAKE_VIS path={} visible={} sparkle={} anchors={}]", bot.name, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, static_cast<int>(bot.state), static_cast<int>(bot.huntPhase), proximityWake ? "prox" : "burst", wokeVisible ? 1 : 0, (proximityWake && wokeVisible) ? 1 : 0, currentAnchorPts_.size());
 
 	// Cascade: any party member woken → wake the whole team and materialize the Canary
 	// Party retroactively. The thread_local guard ensures Party::create runs once at the
@@ -1313,8 +1326,12 @@ bool BotEngine::wakeBot(uint32_t guid) {
 			// — and once leaked, every subsequent wake bypasses shouldGateWake's density
 			// cap silently until server restart. RAII makes the unwind safe.
 			struct CascadeGuard {
-				CascadeGuard() { s_inPartyCascade = true; }
-				~CascadeGuard() { s_inPartyCascade = false; }
+				CascadeGuard() {
+					s_inPartyCascade = true;
+				}
+				~CascadeGuard() {
+					s_inPartyCascade = false;
+				}
 			} _cascadeGuard;
 
 			// Snapshot member guids (s_partyHuntMembers may be mutated by recursive wakes).
@@ -1326,9 +1343,13 @@ bool BotEngine::wakeBot(uint32_t guid) {
 
 			// Wake every OTHER hibernated member (recursive — inPartyCascade prevents nested cascade).
 			for (uint32_t memberGuid : members) {
-				if (memberGuid == guid) continue;
+				if (memberGuid == guid) {
+					continue;
+				}
 				auto it = guidToIndex_.find(memberGuid);
-				if (it == guidToIndex_.end()) continue;
+				if (it == guidToIndex_.end()) {
+					continue;
+				}
 				if (bots_[it->second].hibernated) {
 					// Propagate the initiating wake's path to cascade members so a
 					// teleport-burst party stays "burst" (no sparkle storm) and a
@@ -1351,7 +1372,9 @@ std::vector<uint32_t> BotEngine::getHibernatedBotGuids() const {
 	std::vector<uint32_t> out;
 	out.reserve(bots_.size());
 	for (const auto &bot : bots_) {
-		if (bot.hibernated) out.push_back(bot.guid);
+		if (bot.hibernated) {
+			out.push_back(bot.guid);
+		}
 	}
 	return out;
 }
@@ -1378,11 +1401,15 @@ uint32_t BotEngine::hibernateAllEligibleBots() {
 	std::vector<uint32_t> guids;
 	guids.reserve(bots_.size());
 	for (const auto &bot : bots_) {
-		if (bot.active && !bot.hibernated) guids.push_back(bot.guid);
+		if (bot.active && !bot.hibernated) {
+			guids.push_back(bot.guid);
+		}
 	}
 	uint32_t count = 0;
 	for (uint32_t guid : guids) {
-		if (hibernateBot(guid)) ++count;
+		if (hibernateBot(guid)) {
+			++count;
+		}
 	}
 	return count;
 }
@@ -1394,7 +1421,9 @@ uint32_t BotEngine::wakeAllHibernatedBots() {
 	std::vector<uint32_t> guids;
 	guids.reserve(bots_.size());
 	for (const auto &bot : bots_) {
-		if (bot.hibernated) guids.push_back(bot.guid);
+		if (bot.hibernated) {
+			guids.push_back(bot.guid);
+		}
 	}
 	uint32_t count = 0;
 	for (uint32_t guid : guids) {
@@ -1403,8 +1432,10 @@ uint32_t BotEngine::wakeAllHibernatedBots() {
 		// bots within midRadius of an anchor" — silently invalidating before/after
 		// CPU benchmark runs that rely on hibernate_all/wake_all symmetry.
 		s_forceWakeGuid = guid;
-		s_proximityWake = false;  // EXPLICIT admin/benchmark bulk wake — no off-screen/sparkle
-		if (wakeBot(guid)) ++count;
+		s_proximityWake = false; // EXPLICIT admin/benchmark bulk wake — no off-screen/sparkle
+		if (wakeBot(guid)) {
+			++count;
+		}
 	}
 	return count;
 }
@@ -1421,9 +1452,9 @@ void BotEngine::refreshAnchorsIfStale(int64_t maxAgeMs) {
 	}
 
 	const int32_t clusterRadius = static_cast<int32_t>(g_configManager().getNumber(BOT_DENSITY_ANCHOR_CLUSTER_RADIUS));
-	const int32_t innerRadius   = static_cast<int32_t>(g_configManager().getNumber(BOT_DENSITY_CAP_INNER_RADIUS));
-	const int32_t midRadius     = static_cast<int32_t>(g_configManager().getNumber(BOT_DENSITY_CAP_MID_RADIUS));
-	const int32_t outerRadius   = static_cast<int32_t>(g_configManager().getNumber(BOT_DENSITY_CAP_OUTER_RADIUS));
+	const int32_t innerRadius = static_cast<int32_t>(g_configManager().getNumber(BOT_DENSITY_CAP_INNER_RADIUS));
+	const int32_t midRadius = static_cast<int32_t>(g_configManager().getNumber(BOT_DENSITY_CAP_MID_RADIUS));
+	const int32_t outerRadius = static_cast<int32_t>(g_configManager().getNumber(BOT_DENSITY_CAP_OUTER_RADIUS));
 
 	// Snapshot previous-cluster centroids so we can log [DENSITY] cluster_dissolve for
 	// any cluster that vanishes this refresh. Same packed-centroid key as the rate-limiter.
@@ -1439,21 +1470,29 @@ void BotEngine::refreshAnchorsIfStale(int64_t maxAgeMs) {
 	// produced a fix that compiled, deployed and was inert three separate times.
 	huntRepelPts_.clear();
 
-	struct AnchorPos { Position p; bool roamOk; bool keepout; };
+	struct AnchorPos {
+		Position p;
+		bool roamOk;
+		bool keepout;
+	};
 	std::vector<AnchorPos> anchors;
 	anchors.reserve(8);
-	for (const auto& [id, player] : g_game().getPlayers()) {
-		if (!player) continue;
+	for (const auto &[id, player] : g_game().getPlayers()) {
+		if (!player) {
+			continue;
+		}
 		const bool isBot = player->isBotPlayer();
-		if (isBot && player->getCastViewerCount() == 0) continue;  // bot without cast viewer → not an anchor
+		if (isBot && player->getCastViewerCount() == 0) {
+			continue; // bot without cast viewer → not an anchor
+		}
 
 		// BOT_AMBIENT_ROAM suppression. An anchor can be a perfectly good camera and still be
 		// somewhere we must not send wanderers: nobody mid-hunt wants ambient strangers arriving in
 		// the spawn they are working. The anchor still counts for visibility and for the density
 		// cap — only roam's own targeting skips it.
 		bool roamOk = true;
-		bool keepout = false;   // roamOk is about who an injection is RAISED FOR; this is about
-		                        // where any roamer may stand. See roamSuppressedPts_.
+		bool keepout = false; // roamOk is about who an injection is RAISED FOR; this is about
+		                      // where any roamer may stand. See roamSuppressedPts_.
 		if (isBot) {
 			// A cast-watched bot actually working its spawn: PATROLLING is the phase where the bot
 			// is in among the monsters, and the only one that suppresses.
@@ -1480,14 +1519,14 @@ void BotEngine::refreshAnchorsIfStale(int64_t maxAgeMs) {
 			}
 		} else if (isPlayerHuntEngaged(player->getGUID()) && !isInTownArea(player->getPosition())) {
 			roamOk = false;
-			keepout = true;   // a claimed spawn, and the claimant said so explicitly
+			keepout = true; // a claimed spawn, and the claimant said so explicitly
 			// Same test, second consumer: this player also repels HUNT ASSIGNMENT (see
 			// isScriptHuntRepelled). Recorded here because the condition is already computed and
 			// caching it per refresh is what keeps the selector's cost flat.
 			huntRepelPts_.push_back(player->getPosition());
 			huntRepelPtsPeak_ = std::max(huntRepelPtsPeak_, static_cast<uint32_t>(huntRepelPts_.size()));
 		}
-		anchors.push_back({player->getPosition(), roamOk, keepout});
+		anchors.push_back({ player->getPosition(), roamOk, keepout });
 	}
 
 	// BOT_AMBIENT_ROAM headless testing: the synthetic anchor joins the REAL anchor list here
@@ -1496,7 +1535,7 @@ void BotEngine::refreshAnchorsIfStale(int64_t maxAgeMs) {
 	// a player would, so a headless run exercises the same code a live one does instead of a
 	// parallel path that could drift from it.
 	if (roamDebugAnchor_.x > 0) {
-		anchors.push_back({roamDebugAnchor_, true, false});
+		anchors.push_back({ roamDebugAnchor_, true, false });
 	}
 
 	// Keep the raw anchor list for shouldGateWake's outerLimitPct=0 band rule
@@ -1505,7 +1544,7 @@ void BotEngine::refreshAnchorsIfStale(int64_t maxAgeMs) {
 	currentAnchorPts_.clear();
 	roamAnchorPts_.clear();
 	roamSuppressedPts_.clear();
-	for (const auto& a : anchors) {
+	for (const auto &a : anchors) {
 		currentAnchorPts_.push_back(a.p);
 		if (a.roamOk) {
 			roamAnchorPts_.push_back(a.p);
@@ -1526,18 +1565,26 @@ void BotEngine::refreshAnchorsIfStale(int64_t maxAgeMs) {
 	std::vector<int32_t> parent(anchors.size());
 	std::iota(parent.begin(), parent.end(), 0);
 	auto find = [&](int32_t x) {
-		while (parent[x] != x) { parent[x] = parent[parent[x]]; x = parent[x]; }
+		while (parent[x] != x) {
+			parent[x] = parent[parent[x]];
+			x = parent[x];
+		}
 		return x;
 	};
 	auto unite = [&](int32_t a, int32_t b) {
-		a = find(a); b = find(b);
-		if (a != b) parent[b] = a;
+		a = find(a);
+		b = find(b);
+		if (a != b) {
+			parent[b] = a;
+		}
 	};
 	for (size_t i = 0; i < anchors.size(); ++i) {
 		for (size_t j = i + 1; j < anchors.size(); ++j) {
 			const int32_t dx = std::abs(static_cast<int32_t>(anchors[i].p.x) - static_cast<int32_t>(anchors[j].p.x));
 			const int32_t dy = std::abs(static_cast<int32_t>(anchors[i].p.y) - static_cast<int32_t>(anchors[j].p.y));
-			if (dx <= clusterRadius && dy <= clusterRadius) unite(static_cast<int32_t>(i), static_cast<int32_t>(j));
+			if (dx <= clusterRadius && dy <= clusterRadius) {
+				unite(static_cast<int32_t>(i), static_cast<int32_t>(j));
+			}
 		}
 	}
 
@@ -1546,7 +1593,7 @@ void BotEngine::refreshAnchorsIfStale(int64_t maxAgeMs) {
 	for (size_t i = 0; i < anchors.size(); ++i) {
 		clusterMembers[find(static_cast<int32_t>(i))].push_back(static_cast<int32_t>(i));
 	}
-	for (auto& [root, members] : clusterMembers) {
+	for (auto &[root, members] : clusterMembers) {
 		int64_t sx = 0, sy = 0, sz = 0;
 		for (int32_t idx : members) {
 			sx += anchors[idx].p.x;
@@ -1573,12 +1620,12 @@ void BotEngine::refreshAnchorsIfStale(int64_t maxAgeMs) {
 		cluster.roamAnchor = roamAnchorOfCluster;
 		cluster.centroid = Position(static_cast<uint16_t>(sx / n), static_cast<uint16_t>(sy / n), static_cast<uint8_t>(sz / n));
 		cluster.anchorCount = static_cast<uint32_t>(n);
-		cluster.counts = {0, 0, 0};
+		cluster.counts = { 0, 0, 0 };
 		// Seed peakCounts from a surviving previous cluster at the same centroid (within
 		// clusterRadius), so the 60s periodic summary tracks peaks across refreshes
 		// instead of resetting every 100ms.
-		cluster.peakCounts = {0, 0, 0};
-		for (const auto& prev : prevAnchors) {
+		cluster.peakCounts = { 0, 0, 0 };
+		for (const auto &prev : prevAnchors) {
 			const int32_t dx = std::abs(static_cast<int32_t>(prev.centroid.x) - static_cast<int32_t>(cluster.centroid.x));
 			const int32_t dy = std::abs(static_cast<int32_t>(prev.centroid.y) - static_cast<int32_t>(cluster.centroid.y));
 			if (dx <= clusterRadius && dy <= clusterRadius) {
@@ -1595,47 +1642,68 @@ void BotEngine::refreshAnchorsIfStale(int64_t maxAgeMs) {
 	// the density count — they legitimately cluster on a few tiles and would
 	// otherwise crowd out the cap for other island bots (idle/dwelling), making
 	// the cluster appear over-capacity when it's not really.
-	for (const auto& bot : bots_) {
-		if (bot.hibernated || !bot.active) continue;  // only awake bots count against caps
+	for (const auto &bot : bots_) {
+		if (bot.hibernated || !bot.active) {
+			continue; // only awake bots count against caps
+		}
 		if (isOnAdvStoneIsland(bot.currentPos)
-		    && (bot.advStoneDwellMode == 1 || bot.advStoneDwellMode == 2)) continue;
-		for (auto& cluster : currentAnchors_) {
+		    && (bot.advStoneDwellMode == 1 || bot.advStoneDwellMode == 2)) {
+			continue;
+		}
+		for (auto &cluster : currentAnchors_) {
 			const int32_t dx = std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(cluster.centroid.x));
 			const int32_t dy = std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(cluster.centroid.y));
 			const int32_t cheb = std::max(dx, dy);
-			if (cheb > outerRadius) continue;
+			if (cheb > outerRadius) {
+				continue;
+			}
 			// BOT_AMBIENT_ROAM: a ledgered bot is counted in BOTH arrays. The organic arm of the
 			// cap subtracts roamCounts, so roamers occupy their own reserve instead of eating the
 			// budget ordinary proximity wakes draw from. Membership comes from the LEDGER, not the
 			// live session, because a bot whose session ended but which is still awake beside the
 			// player is still one of the extra bodies the reserve paid for.
 			const bool ledgered = s_roamLedger.count(bot.guid) != 0;
-			cluster.counts[2]++;  // bot in outer ring
-			if (ledgered) cluster.roamCounts[2]++;
-			if (cheb <= midRadius)   { cluster.counts[1]++; if (ledgered) cluster.roamCounts[1]++; }
-			if (cheb <= innerRadius) { cluster.counts[0]++; if (ledgered) cluster.roamCounts[0]++; }
+			cluster.counts[2]++; // bot in outer ring
+			if (ledgered) {
+				cluster.roamCounts[2]++;
+			}
+			if (cheb <= midRadius) {
+				cluster.counts[1]++;
+				if (ledgered) {
+					cluster.roamCounts[1]++;
+				}
+			}
+			if (cheb <= innerRadius) {
+				cluster.counts[0]++;
+				if (ledgered) {
+					cluster.roamCounts[0]++;
+				}
+			}
 		}
 	}
 
 	// Update peaks (after counting) so periodic [DENSITY] reflects observed peak.
-	for (auto& cluster : currentAnchors_) {
+	for (auto &cluster : currentAnchors_) {
 		for (int i = 0; i < 3; ++i) {
-			if (cluster.counts[i] > cluster.peakCounts[i]) cluster.peakCounts[i] = cluster.counts[i];
+			if (cluster.counts[i] > cluster.peakCounts[i]) {
+				cluster.peakCounts[i] = cluster.counts[i];
+			}
 		}
 	}
 
 	// Log [DENSITY] cluster_dissolve for any previous cluster with no surviving match.
-	for (const auto& prev : prevAnchors) {
+	for (const auto &prev : prevAnchors) {
 		bool survived = false;
-		for (const auto& cur : currentAnchors_) {
+		for (const auto &cur : currentAnchors_) {
 			const int32_t dx = std::abs(static_cast<int32_t>(prev.centroid.x) - static_cast<int32_t>(cur.centroid.x));
 			const int32_t dy = std::abs(static_cast<int32_t>(prev.centroid.y) - static_cast<int32_t>(cur.centroid.y));
-			if (dx <= clusterRadius && dy <= clusterRadius) { survived = true; break; }
+			if (dx <= clusterRadius && dy <= clusterRadius) {
+				survived = true;
+				break;
+			}
 		}
 		if (!survived) {
-			g_logger().info("[DENSITY] cluster_dissolve centroid=({},{},{}) prev_counts=[{},{},{}] prev_anchors={}",
-				prev.centroid.x, prev.centroid.y, prev.centroid.z,
-				prev.counts[0], prev.counts[1], prev.counts[2], prev.anchorCount);
+			g_logger().info("[DENSITY] cluster_dissolve centroid=({},{},{}) prev_counts=[{},{},{}] prev_anchors={}", prev.centroid.x, prev.centroid.y, prev.centroid.z, prev.counts[0], prev.counts[1], prev.counts[2], prev.anchorCount);
 		}
 	}
 
@@ -1649,18 +1717,20 @@ void BotEngine::refreshAnchorsIfStale(int64_t maxAgeMs) {
 		s_lastProxPeriodicLogMs = now;
 		const uint64_t selTot = s_proxSelNear + s_proxSelMid + s_proxSelFar;
 		if (selTot > 0 || s_proxHuntNearEligible > 0 || s_proxHuntNearReserved > 0) {
-			g_logger().info("[PROXBIAS] summary sel_near={} sel_mid={} sel_far={} hunt_near_eligible={} hunt_near_reserved={} anchors={}",
-				s_proxSelNear, s_proxSelMid, s_proxSelFar,
-				s_proxHuntNearEligible, s_proxHuntNearReserved, currentAnchorPts_.size());
+			g_logger().info("[PROXBIAS] summary sel_near={} sel_mid={} sel_far={} hunt_near_eligible={} hunt_near_reserved={} anchors={}", s_proxSelNear, s_proxSelMid, s_proxSelFar, s_proxHuntNearEligible, s_proxHuntNearReserved, currentAnchorPts_.size());
 			std::unordered_map<uint32_t, uint32_t> townHib;
-			for (const auto& b : bots_) {
-				if (b.hibernated) townHib[b.townId]++;
+			for (const auto &b : bots_) {
+				if (b.hibernated) {
+					townHib[b.townId]++;
+				}
 			}
 			std::vector<std::pair<uint32_t, uint32_t>> sorted(townHib.begin(), townHib.end());
-			std::sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
+			std::sort(sorted.begin(), sorted.end(), [](const auto &a, const auto &b) { return a.second > b.second; });
 			std::string hist;
 			for (size_t i = 0; i < sorted.size() && i < 8; ++i) {
-				if (!hist.empty()) hist += " ";
+				if (!hist.empty()) {
+					hist += " ";
+				}
 				hist += fmt::format("t{}={}", sorted[i].first, sorted[i].second);
 			}
 			g_logger().info("[PROXBIAS] hib_by_town(top8) {}", hist);
@@ -1672,12 +1742,8 @@ void BotEngine::refreshAnchorsIfStale(int64_t maxAgeMs) {
 	// Periodic [DENSITY] summary every 60s. Logs current snapshot + peak-since-last-log.
 	if (now - s_lastDensityPeriodicLogMs > 60000) {
 		s_lastDensityPeriodicLogMs = now;
-		for (auto& cluster : currentAnchors_) {
-			g_logger().info("[DENSITY] periodic centroid=({},{},{}) anchors={} counts_now=[{},{},{}] counts_peak=[{},{},{}]",
-				cluster.centroid.x, cluster.centroid.y, cluster.centroid.z,
-				cluster.anchorCount,
-				cluster.counts[0], cluster.counts[1], cluster.counts[2],
-				cluster.peakCounts[0], cluster.peakCounts[1], cluster.peakCounts[2]);
+		for (auto &cluster : currentAnchors_) {
+			g_logger().info("[DENSITY] periodic centroid=({},{},{}) anchors={} counts_now=[{},{},{}] counts_peak=[{},{},{}]", cluster.centroid.x, cluster.centroid.y, cluster.centroid.z, cluster.anchorCount, cluster.counts[0], cluster.counts[1], cluster.counts[2], cluster.peakCounts[0], cluster.peakCounts[1], cluster.peakCounts[2]);
 			// Reset peak after logging so next interval tracks its own peak.
 			cluster.peakCounts = cluster.counts;
 		}
@@ -1732,7 +1798,7 @@ size_t BotEngine::getHibernatedBotCount() const {
 // not asked for an empty city — the quiet they want starts when they head out. findNearestTown
 // cannot answer this alone: it returns the closest town at ANY distance, so the radius must be an
 // explicit test rather than a lookup.
-bool BotEngine::isInTownArea(const Position& p) const {
+bool BotEngine::isInTownArea(const Position &p) const {
 	// Horizontal proximity alone is not enough: sewers and under-temple complexes sit directly
 	// beneath the temple, and roam is cross-floor, so a purely 2D test would call a player hunting
 	// in the sewers "in town" and keep sending wanderers down to them.
@@ -1755,16 +1821,19 @@ bool BotEngine::isInTownArea(const Position& p) const {
 	}
 
 	// 2. Near a town temple, on a floor compatible with that town's street level.
-	const auto& walkZ = getCityWalkZ();
-	for (const auto& [id, town] : g_game().map.towns.getTowns()) {
-		if (id == 0 || !town) continue;
+	const auto &walkZ = getCityWalkZ();
+	for (const auto &[id, town] : g_game().map.towns.getTowns()) {
+		if (id == 0 || !town) {
+			continue;
+		}
 		const auto tp = town->getTemplePosition();
-		const int32_t d = std::max(std::abs(static_cast<int32_t>(p.x) - static_cast<int32_t>(tp.x)),
-		                           std::abs(static_cast<int32_t>(p.y) - static_cast<int32_t>(tp.y)));
-		if (d > ROAM_TOWN_RADIUS) continue;
+		const int32_t d = std::max(std::abs(static_cast<int32_t>(p.x) - static_cast<int32_t>(tp.x)), std::abs(static_cast<int32_t>(p.y) - static_cast<int32_t>(tp.y)));
+		if (d > ROAM_TOWN_RADIUS) {
+			continue;
+		}
 		auto wit = walkZ.find(id);
 		const int32_t cityZ = (wit != walkZ.end()) ? static_cast<int32_t>(wit->second)
-		                                          : static_cast<int32_t>(tp.z);
+												   : static_cast<int32_t>(tp.z);
 		const int32_t dz = static_cast<int32_t>(p.z) - cityZ;
 		// ASYMMETRIC on purpose. A symmetric ±1 reopens the case this z test exists to close:
 		// surface-town sewers sit at exactly cityZ+1, and town sewers are claimable spawns (the
@@ -1779,7 +1848,9 @@ bool BotEngine::isInTownArea(const Position& p) const {
 		// the user-visible complaint (wanderers arriving at the spawn you claimed), while
 		// over-suppression is invisible (a flagged player upstairs gets slightly less ambient
 		// traffic). Prefer the invisible error.
-		if (dz == 0 || dz == -1) return true;
+		if (dz == 0 || dz == -1) {
+			return true;
+		}
 		if (dz == 1) {
 			// (the PZ case is already handled by rule 1 above)
 			continue;
@@ -1797,17 +1868,20 @@ bool BotEngine::isInTownArea(const Position& p) const {
 	//    and a lone quest NPC parked in a dungeon should not turn that dungeon into a town. Last
 	//    because it is the most expensive, and it only ever runs for a hunt-flagged player.
 	int32_t npcsNear = 0;
-	for (const auto& [name, instances] : npcAnchors_) {
-		for (const auto& a : instances) {
-			if (a.npcPos.z != p.z) continue;
-			const int32_t d = std::max(std::abs(static_cast<int32_t>(p.x) - static_cast<int32_t>(a.npcPos.x)),
-			                           std::abs(static_cast<int32_t>(p.y) - static_cast<int32_t>(a.npcPos.y)));
+	for (const auto &[name, instances] : npcAnchors_) {
+		for (const auto &a : instances) {
+			if (a.npcPos.z != p.z) {
+				continue;
+			}
+			const int32_t d = std::max(std::abs(static_cast<int32_t>(p.x) - static_cast<int32_t>(a.npcPos.x)), std::abs(static_cast<int32_t>(p.y) - static_cast<int32_t>(a.npcPos.y)));
 			// TWO of them, not one. The anchor table is built from every NPC in the world, so a
 			// single instance is satisfied by a dungeon hermit or a fortress trader — which would
 			// make this rule do the exact thing its own comment says it must not. Djinn fortresses
 			// and Nargor are the sharp cases: NPCs and monsters sharing a room. Marapur has three
 			// on z5, so the worked example still passes.
-			if (d <= ROAM_TOWN_NPC_RADIUS && ++npcsNear >= 2) return true;
+			if (d <= ROAM_TOWN_NPC_RADIUS && ++npcsNear >= 2) {
+				return true;
+			}
 		}
 	}
 	return false;
@@ -1825,26 +1899,37 @@ bool BotEngine::isInTownArea(const Position& p) const {
 //
 // Sampled the same way the proximity weighting samples, so cost is bounded by proxSampleCap rather
 // than patrol length — and free entirely when nobody is flagged.
-bool BotEngine::isScriptHuntRepelled(const HuntScript& s) const {
-	if (huntRepelPts_.empty()) return false;
+bool BotEngine::isScriptHuntRepelled(const HuntScript &s) const {
+	if (huntRepelPts_.empty()) {
+		return false;
+	}
 	huntRepelEvaluated_++;
-	const auto& wps = s.patrolWaypoints;
+	const auto &wps = s.patrolWaypoints;
 	const size_t n = wps.size();
-	if (n == 0) return false;
+	if (n == 0) {
+		return false;
+	}
 	const size_t cap = static_cast<size_t>(std::max(2, livenessCfg_.proxSampleCap));
 	const size_t stride = (n <= cap) ? 1 : (n - 1) / (cap - 1);
-	auto nearAny = [&](const Position& wp) {
-		for (const auto& r : huntRepelPts_) {
-			const int32_t d = std::max(std::abs(static_cast<int32_t>(wp.x) - static_cast<int32_t>(r.x)),
-			                           std::abs(static_cast<int32_t>(wp.y) - static_cast<int32_t>(r.y)));
-			if (d <= HUNT_REPEL_TILES) return true;
+	auto nearAny = [&](const Position &wp) {
+		for (const auto &r : huntRepelPts_) {
+			const int32_t d = std::max(std::abs(static_cast<int32_t>(wp.x) - static_cast<int32_t>(r.x)), std::abs(static_cast<int32_t>(wp.y) - static_cast<int32_t>(r.y)));
+			if (d <= HUNT_REPEL_TILES) {
+				return true;
+			}
 		}
 		return false;
 	};
 	for (size_t i = 0; i < n; i += stride) {
-		if (nearAny(wps[i].pos)) { huntRepelRejected_++; return true; }
+		if (nearAny(wps[i].pos)) {
+			huntRepelRejected_++;
+			return true;
+		}
 	}
-	if (nearAny(wps[n - 1].pos)) { huntRepelRejected_++; return true; }  // last, as the sampler does
+	if (nearAny(wps[n - 1].pos)) {
+		huntRepelRejected_++;
+		return true;
+	} // last, as the sampler does
 	return false;
 }
 
@@ -1864,7 +1949,7 @@ bool BotEngine::isScriptHuntRepelled(const HuntScript& s) const {
 // touching huntPhase (doSelfDefense sets state; exitCombat restores HUNTING). Testing the
 // reservation keeps the spawn protected across that window instead of opening it for the duration
 // of a fight.
-bool BotEngine::isBotSpawnEngaged(const BotState& b, const HuntScript** outScript) const {
+bool BotEngine::isBotSpawnEngaged(const BotState &b, const HuntScript** outScript) const {
 	// Resolve the script id of whichever bot is actually running the hunt, then answer once at the
 	// bottom. Written this way so the leader derivation below has exactly one exit that fills
 	// outScript — an early `return true` per branch is how the two answers drift apart.
@@ -1874,17 +1959,22 @@ bool BotEngine::isBotSpawnEngaged(const BotState& b, const HuntScript** outScrip
 	} else if (b.state == BotAIState::PARTY) {
 		workedId = partyLeaderWorkedScriptId(b);
 	}
-	if (workedId == 0) return false;
+	if (workedId == 0) {
+		return false;
+	}
 	if (outScript) {
-		for (const auto& s : huntScripts_) {
-			if (s.id == workedId) { *outScript = &s; break; }
+		for (const auto &s : huntScripts_) {
+			if (s.id == workedId) {
+				*outScript = &s;
+				break;
+			}
 		}
 	}
 	return true;
 }
 
 // The leader half of isBotSpawnEngaged, split out only so that function has one exit.
-uint32_t BotEngine::partyLeaderWorkedScriptId(const BotState& b) const {
+uint32_t BotEngine::partyLeaderWorkedScriptId(const BotState &b) const {
 	// partyLeaderGuid is the direct link; the session map is the fallback for a member whose field
 	// was cleared by a teardown that has not finished.
 	uint32_t leaderGuid = b.partyLeaderGuid;
@@ -1895,11 +1985,17 @@ uint32_t BotEngine::partyLeaderWorkedScriptId(const BotState& b) const {
 			}
 		}
 	}
-	if (leaderGuid == 0 || leaderGuid == b.guid) return 0;  // human-led party, or self-reference
+	if (leaderGuid == 0 || leaderGuid == b.guid) {
+		return 0; // human-led party, or self-reference
+	}
 	auto it = guidToIndex_.find(leaderGuid);
-	if (it == guidToIndex_.end()) return 0;
-	const BotState& leader = bots_[it->second];
-	if (leader.huntScriptId > 0 && leader.huntPhase == HuntPhase::PATROLLING) return leader.huntScriptId;
+	if (it == guidToIndex_.end()) {
+		return 0;
+	}
+	const BotState &leader = bots_[it->second];
+	if (leader.huntScriptId > 0 && leader.huntPhase == HuntPhase::PATROLLING) {
+		return leader.huntScriptId;
+	}
 	return 0;
 }
 
@@ -1915,7 +2011,7 @@ void BotEngine::markPlayerHuntEngaged(uint32_t guid) {
 	playerHuntEngaged_[guid] = OTSYS_TIME() + PLAYER_CLAIM_DURATION_MS;
 }
 
-bool BotEngine::isScriptPlayerClaimed(uint32_t scriptId, const std::string& spawnGroup) {
+bool BotEngine::isScriptPlayerClaimed(uint32_t scriptId, const std::string &spawnGroup) {
 	int64_t now = OTSYS_TIME();
 	auto it = playerClaims_.find(scriptId);
 	if (it != playerClaims_.end()) {
@@ -1944,24 +2040,37 @@ bool BotEngine::isScriptPlayerClaimed(uint32_t scriptId, const std::string& spaw
 // pos to any patrol waypoint of an enabled "hunt" script, hard-gated to the same z. Fills
 // the best + runner-up (for ambiguity detection). Returns nullptr if nothing is in range
 // of the caller's threshold check (bestDist is set so the caller can apply PLAYER_CLAIM_MAX_DIST).
-const HuntScript* BotEngine::detectClaimableScript(const Position& pos, int32_t& bestDist, const HuntScript*& runnerUp, int32_t& runnerUpDist) {
+const HuntScript* BotEngine::detectClaimableScript(const Position &pos, int32_t &bestDist, const HuntScript*&runnerUp, int32_t &runnerUpDist) {
 	const HuntScript* best = nullptr;
 	bestDist = INT32_MAX;
 	runnerUp = nullptr;
 	runnerUpDist = INT32_MAX;
-	for (const auto& s : huntScripts_) {
-		if (!s.enabled) continue;
-		if (s.patrolWaypoints.empty()) continue;
-		if (s.scriptCategory != "hunt") continue;
+	for (const auto &s : huntScripts_) {
+		if (!s.enabled) {
+			continue;
+		}
+		if (s.patrolWaypoints.empty()) {
+			continue;
+		}
+		if (s.scriptCategory != "hunt") {
+			continue;
+		}
 		int32_t sd = INT32_MAX;
-		for (const auto& wp : s.patrolWaypoints) {
-			if (wp.pos.z != pos.z) continue; // hard same-floor gate
+		for (const auto &wp : s.patrolWaypoints) {
+			if (wp.pos.z != pos.z) {
+				continue; // hard same-floor gate
+			}
 			int32_t d = std::max(
 				std::abs(static_cast<int32_t>(pos.x) - static_cast<int32_t>(wp.pos.x)),
-				std::abs(static_cast<int32_t>(pos.y) - static_cast<int32_t>(wp.pos.y)));
-			if (d < sd) sd = d;
+				std::abs(static_cast<int32_t>(pos.y) - static_cast<int32_t>(wp.pos.y))
+			);
+			if (d < sd) {
+				sd = d;
+			}
 		}
-		if (sd == INT32_MAX) continue; // no patrol waypoint on the player's floor
+		if (sd == INT32_MAX) {
+			continue; // no patrol waypoint on the player's floor
+		}
 		if (sd < bestDist) {
 			runnerUp = best;
 			runnerUpDist = bestDist;
@@ -1979,13 +2088,15 @@ const HuntScript* BotEngine::detectClaimableScript(const Position& pos, int32_t&
 // temple + IDLE. Mirrors the partyhunt force-clear template (1-bot-per-spawn reservation).
 // Returns true if a reservation existed (kickedName set to the kicked bot, "" if the holder
 // could not be resolved and the reservation was just released directly).
-bool BotEngine::kickSpawnHolder(const HuntScript& script, const std::string& reason, std::string& kickedName) {
+bool BotEngine::kickSpawnHolder(const HuntScript &script, const std::string &reason, std::string &kickedName) {
 	kickedName.clear();
 
 	auto evict = [&](uint32_t holderGuid) -> bool {
 		auto holderIt = guidToIndex_.find(holderGuid);
-		if (holderIt == guidToIndex_.end()) return false;
-		auto& holderBot = bots_[holderIt->second];
+		if (holderIt == guidToIndex_.end()) {
+			return false;
+		}
+		auto &holderBot = bots_[holderIt->second];
 		auto hp = holderBot.getPlayer();
 		kickedName = hp ? hp->getName() : holderBot.name;
 		abortHunt(holderBot, reason); // releases activeHunts_/activeSpawnGroups_, dissolves party if leader
@@ -2005,9 +2116,11 @@ bool BotEngine::kickSpawnHolder(const HuntScript& script, const std::string& rea
 	auto ahIt = activeHunts_.find(script.id);
 	if (ahIt != activeHunts_.end()) {
 		ahHolder = ahIt->second; // capture before abortHunt invalidates the map entry
-		if (!evict(ahHolder)) {  // holder bot not resolvable — release the reservation directly
+		if (!evict(ahHolder)) { // holder bot not resolvable — release the reservation directly
 			activeHunts_.erase(script.id);
-			if (!script.spawnGroup.empty()) activeSpawnGroups_.erase(script.spawnGroup);
+			if (!script.spawnGroup.empty()) {
+				activeSpawnGroups_.erase(script.spawnGroup);
+			}
 		}
 		kicked = true;
 	}
@@ -2032,7 +2145,9 @@ bool BotEngine::kickSpawnHolder(const HuntScript& script, const std::string& rea
 void BotEngine::doPopulationManagement() {
 	int64_t now = OTSYS_TIME();
 
-	if (engineStartTime_ == 0) engineStartTime_ = now;
+	if (engineStartTime_ == 0) {
+		engineStartTime_ = now;
+	}
 
 	// Phase 4: kill the boot ramp. Scheduler runs every 1s while activeCount < totalBots
 	// (boot/load ramp), drops to 10s once population is full (steady state). With
@@ -2040,13 +2155,19 @@ void BotEngine::doPopulationManagement() {
 	// so the cast list fills within ~25s of boot instead of ~17 minutes.
 	uint32_t totalBotsForRate = countTotalBots();
 	int64_t rateLimit = (totalBotsForRate > 0 && countActiveBots() < totalBotsForRate) ? 1000 : 10000;
-	if (now - lastPopulationTick_ < rateLimit) return;
+	if (now - lastPopulationTick_ < rateLimit) {
+		return;
+	}
 	lastPopulationTick_ = now;
 
-	if (!schedulerEnabled_) return;
+	if (!schedulerEnabled_) {
+		return;
+	}
 
 	uint32_t totalBots = countTotalBots();
-	if (totalBots == 0) return;
+	if (totalBots == 0) {
+		return;
+	}
 
 	// Compute target count
 	int32_t targetCount;
@@ -2066,8 +2187,7 @@ void BotEngine::doPopulationManagement() {
 			int32_t pct = getSchedulePercent(currentHour, currentMinute);
 			int32_t target = static_cast<int32_t>(totalBots) * pct / 100 + populationJitter_;
 			target = std::max(0, std::min(target, static_cast<int32_t>(totalBots)));
-			g_logger().info("[BotScheduler] Hour {} — target: {} bots ({}% + jitter {}), active: {}",
-				currentHour, target, pct, populationJitter_, countActiveBots());
+			g_logger().info("[BotScheduler] Hour {} — target: {} bots ({}% + jitter {}), active: {}", currentHour, target, pct, populationJitter_, countActiveBots());
 		}
 
 		int32_t pct = getSchedulePercent(currentHour, currentMinute);
@@ -2107,8 +2227,7 @@ void BotEngine::doPopulationManagement() {
 			}
 		}
 		if (activated > 0) {
-			g_logger().info("[BotScheduler] Activated {} bots (active: {} -> {}, target: {})",
-				activated, activeCount, activeCount + activated, targetCount);
+			g_logger().info("[BotScheduler] Activated {} bots (active: {} -> {}, target: {})", activated, activeCount, activeCount + activated, targetCount);
 		}
 	} else if (delta < 0) {
 		// Too many bots — ramp limits deactivation to 2 per tick, otherwise deactivate all needed
@@ -2135,8 +2254,7 @@ void BotEngine::doPopulationManagement() {
 			}
 		}
 		if (deactivated > 0) {
-			g_logger().info("[BotScheduler] Deactivated {} bots (active: {} -> {}, target: {})",
-				deactivated, activeCount, activeCount - deactivated, targetCount);
+			g_logger().info("[BotScheduler] Deactivated {} bots (active: {} -> {}, target: {})", deactivated, activeCount, activeCount - deactivated, targetCount);
 		}
 	}
 }
@@ -2147,8 +2265,10 @@ void BotEngine::doPopulationManagement() {
 
 uint32_t BotEngine::countActiveBots() const {
 	uint32_t count = 0;
-	for (const auto& bot : bots_) {
-		if (bot.active) count++;
+	for (const auto &bot : bots_) {
+		if (bot.active) {
+			count++;
+		}
 	}
 	return count;
 }
@@ -2167,7 +2287,7 @@ uint32_t BotEngine::countTotalBots() const {
 std::string BotEngine::buildProximityReport() {
 	refreshAnchorsIfStale(100);
 	const int32_t innerR = static_cast<int32_t>(g_configManager().getNumber(BOT_DENSITY_CAP_INNER_RADIUS));
-	const int32_t midR   = static_cast<int32_t>(g_configManager().getNumber(BOT_DENSITY_CAP_MID_RADIUS));
+	const int32_t midR = static_cast<int32_t>(g_configManager().getNumber(BOT_DENSITY_CAP_MID_RADIUS));
 	const int32_t outerR = static_cast<int32_t>(g_configManager().getNumber(BOT_DENSITY_CAP_OUTER_RADIUS));
 
 	std::string out;
@@ -2176,32 +2296,54 @@ std::string BotEngine::buildProximityReport() {
 		return out;
 	}
 
-	for (const auto& cluster : currentAnchors_) {
+	for (const auto &cluster : currentAnchors_) {
 		uint32_t innerHib = 0, innerAwake = 0;
 		uint32_t midHib = 0, midAwake = 0;
 		uint32_t outerHib = 0, outerAwake = 0;
 		uint32_t sIdle = 0, sDwell = 0, sHunt = 0, sTravel = 0, sParty = 0, sCombat = 0;
-		for (const auto& bot : bots_) {
-			if (!bot.active) continue;
+		for (const auto &bot : bots_) {
+			if (!bot.active) {
+				continue;
+			}
 			const int32_t dx = std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(cluster.centroid.x));
 			const int32_t dy = std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(cluster.centroid.y));
 			const int32_t cheb = std::max(dx, dy);
-			if (cheb > outerR) continue;
+			if (cheb > outerR) {
+				continue;
+			}
 			(bot.hibernated ? outerHib : outerAwake)++;
-			if (cheb <= midR) (bot.hibernated ? midHib : midAwake)++;
-			if (cheb <= innerR) (bot.hibernated ? innerHib : innerAwake)++;
+			if (cheb <= midR) {
+				(bot.hibernated ? midHib : midAwake)++;
+			}
+			if (cheb <= innerR) {
+				(bot.hibernated ? innerHib : innerAwake)++;
+			}
 			switch (bot.state) {
-				case BotAIState::IDLE:      sIdle++;   break;
-				case BotAIState::DWELLING:  sDwell++;  break;
-				case BotAIState::HUNTING:   sHunt++;   break;
-				case BotAIState::TRAVELING: sTravel++; break;
-				case BotAIState::PARTY:     sParty++;  break;
-				case BotAIState::COMBAT:    sCombat++; break;
-				default: break;
+				case BotAIState::IDLE:
+					sIdle++;
+					break;
+				case BotAIState::DWELLING:
+					sDwell++;
+					break;
+				case BotAIState::HUNTING:
+					sHunt++;
+					break;
+				case BotAIState::TRAVELING:
+					sTravel++;
+					break;
+				case BotAIState::PARTY:
+					sParty++;
+					break;
+				case BotAIState::COMBAT:
+					sCombat++;
+					break;
+				default:
+					break;
 			}
 		}
 		const uint32_t silentFail = (wakeTried60s_ >= wakeGated60s_ + wakeGranted60s_)
-			? (wakeTried60s_ - wakeGated60s_ - wakeGranted60s_) : 0;
+			? (wakeTried60s_ - wakeGated60s_ - wakeGranted60s_)
+			: 0;
 		out += fmt::format(
 			"[PROXIMITY] anchor=({},{},{}) rings inner_hib={}/awake={} | mid_hib={}/awake={} | outer_hib={}/awake={}\n"
 			"  wake_60s: tried={} granted={} gated={} silent_fail={}\n"
@@ -2209,7 +2351,8 @@ std::string BotEngine::buildProximityReport() {
 			cluster.centroid.x, cluster.centroid.y, cluster.centroid.z,
 			innerHib, innerAwake, midHib, midAwake, outerHib, outerAwake,
 			wakeTried60s_, wakeGranted60s_, wakeGated60s_, silentFail,
-			sIdle, sDwell, sHunt, sTravel, sParty, sCombat);
+			sIdle, sDwell, sHunt, sTravel, sParty, sCombat
+		);
 	}
 	return out;
 }
@@ -2217,26 +2360,33 @@ std::string BotEngine::buildProximityReport() {
 std::string BotEngine::buildTickPhaseHistogram() const {
 	// Count active (non-hibernated) bots in each of the 30 tick-phase buckets. A roughly
 	// uniform distribution confirms guid-phasing is spreading AI ticks across dispatcher windows.
-	uint32_t buckets[BOT_TICK_PHASE_LCM] = {0};
+	uint32_t buckets[BOT_TICK_PHASE_LCM] = { 0 };
 	uint32_t total = 0;
-	for (const auto& bot : bots_) {
-		if (!bot.active || bot.hibernated) continue;
+	for (const auto &bot : bots_) {
+		if (!bot.active || bot.hibernated) {
+			continue;
+		}
 		buckets[bot.tickCounter % BOT_TICK_PHASE_LCM]++;
 		total++;
 	}
 	uint32_t mn = total, mx = 0, nonEmpty = 0;
 	for (uint32_t b : buckets) {
-		if (b < mn) mn = b;
-		if (b > mx) mx = b;
-		if (b > 0) nonEmpty++;
+		if (b < mn) {
+			mn = b;
+		}
+		if (b > mx) {
+			mx = b;
+		}
+		if (b > 0) {
+			nonEmpty++;
+		}
 	}
 	double mean = total > 0 ? static_cast<double>(total) / BOT_TICK_PHASE_LCM : 0.0;
 	std::string h;
 	for (uint32_t i = 0; i < BOT_TICK_PHASE_LCM; i++) {
 		h += fmt::format("{}{}", i == 0 ? "" : ",", buckets[i]);
 	}
-	return fmt::format("[TICK_PHASE] active={} buckets={} mean={:.1f} min={} max={} maxOverMean={:.2f} hist=[{}]",
-		total, nonEmpty, mean, mn, mx, mean > 0 ? mx / mean : 0.0, h);
+	return fmt::format("[TICK_PHASE] active={} buckets={} mean={:.1f} min={} max={} maxOverMean={:.2f} hist=[{}]", total, nonEmpty, mean, mn, mx, mean > 0 ? mx / mean : 0.0, h);
 }
 
 std::string BotEngine::buildPopulationReport() const {
@@ -2247,71 +2397,90 @@ std::string BotEngine::buildPopulationReport() const {
 		uint32_t sIdle = 0, sDwell = 0, sHunt = 0, sTravel = 0, sParty = 0, sCombat = 0;
 	};
 	std::unordered_map<uint32_t, TownStats> per;
-	for (const auto& bot : bots_) {
-		if (!bot.active) continue;
-		auto& t = per[bot.townId];
-		if (t.name.empty()) t.name = bot.townName.empty() ? fmt::format("town{}", bot.townId) : bot.townName;
+	for (const auto &bot : bots_) {
+		if (!bot.active) {
+			continue;
+		}
+		auto &t = per[bot.townId];
+		if (t.name.empty()) {
+			t.name = bot.townName.empty() ? fmt::format("town{}", bot.townId) : bot.townName;
+		}
 		t.total++;
 		(bot.hibernated ? t.hib : t.awake)++;
 		switch (bot.state) {
-			case BotAIState::IDLE:      t.sIdle++;   break;
-			case BotAIState::DWELLING:  t.sDwell++;  break;
-			case BotAIState::HUNTING:   t.sHunt++;   break;
-			case BotAIState::TRAVELING: t.sTravel++; break;
-			case BotAIState::PARTY:     t.sParty++;  break;
-			case BotAIState::COMBAT:    t.sCombat++; break;
-			default: break;
+			case BotAIState::IDLE:
+				t.sIdle++;
+				break;
+			case BotAIState::DWELLING:
+				t.sDwell++;
+				break;
+			case BotAIState::HUNTING:
+				t.sHunt++;
+				break;
+			case BotAIState::TRAVELING:
+				t.sTravel++;
+				break;
+			case BotAIState::PARTY:
+				t.sParty++;
+				break;
+			case BotAIState::COMBAT:
+				t.sCombat++;
+				break;
+			default:
+				break;
 		}
 	}
 	std::string out = "[POPULATION] per-town (active bots only)\n";
 	std::vector<std::pair<uint32_t, TownStats>> sorted(per.begin(), per.end());
-	std::sort(sorted.begin(), sorted.end(),
-		[](const auto& a, const auto& b) { return a.second.total > b.second.total; });
-	for (const auto& [tid, t] : sorted) {
-		out += fmt::format("  {} ({}): total={} hib={} awake={} | IDLE={} DWELL={} HUNT={} TRAVEL={} PARTY={} COMBAT={}\n",
-			t.name, tid, t.total, t.hib, t.awake,
-			t.sIdle, t.sDwell, t.sHunt, t.sTravel, t.sParty, t.sCombat);
+	std::sort(sorted.begin(), sorted.end(), [](const auto &a, const auto &b) { return a.second.total > b.second.total; });
+	for (const auto &[tid, t] : sorted) {
+		out += fmt::format("  {} ({}): total={} hib={} awake={} | IDLE={} DWELL={} HUNT={} TRAVEL={} PARTY={} COMBAT={}\n", t.name, tid, t.total, t.hib, t.awake, t.sIdle, t.sDwell, t.sHunt, t.sTravel, t.sParty, t.sCombat);
 	}
 	return out;
 }
 
-void BotEngine::broadcastAdminLog(const std::string& multiline) {
+void BotEngine::broadcastAdminLog(const std::string &multiline) {
 	// Iterate players, send to anyone with admin access (GMs, GODs, etc.).
 	// MESSAGE_GAMEMASTER_CONSOLE lands in the client's console / Server Log tab
 	// only — no on-screen popup. Right choice for 60s periodic emissions that
 	// would otherwise spam the bottom of the screen. Caller passes the full
 	// multi-line string; sendTextMessage handles newlines.
-	for (const auto& [id, player] : g_game().getPlayers()) {
-		if (!player || !player->isAccessPlayer()) continue;
+	for (const auto &[id, player] : g_game().getPlayers()) {
+		if (!player || !player->isAccessPlayer()) {
+			continue;
+		}
 		player->sendTextMessage(MESSAGE_GAMEMASTER_CONSOLE, multiline);
 	}
 }
 
 BotState* BotEngine::getBotState(uint32_t guid) {
 	auto it = guidToIndex_.find(guid);
-	if (it == guidToIndex_.end()) return nullptr;
+	if (it == guidToIndex_.end()) {
+		return nullptr;
+	}
 	return &bots_[it->second];
 }
 
 std::string BotEngine::getStatusText(uint32_t guid) {
 	auto* bot = getBotState(guid);
-	if (!bot) return "";
+	if (!bot) {
+		return "";
+	}
 	return buildStatusDetail(*bot);
 }
-
 
 // ============================================================================
 // State persistence (save/restore on graceful shutdown/startup)
 // ============================================================================
 
 void BotEngine::clearPersistedStates() {
-	auto& db = Database::getInstance();
+	auto &db = Database::getInstance();
 	db.executeQuery("DELETE FROM `bot_state_persistence`");
 	g_logger().info("[BotEngine] clearPersistedStates: table cleared");
 }
 
-void BotEngine::saveSingleBotState(const BotState& bot) {
-	auto& db = Database::getInstance();
+void BotEngine::saveSingleBotState(const BotState &bot) {
+	auto &db = Database::getInstance();
 
 	// Resolve name: use live player if available, fall back to cached bot.name
 	std::string escapedName;
@@ -2326,8 +2495,7 @@ void BotEngine::saveSingleBotState(const BotState& bot) {
 
 	uint8_t aiState = static_cast<uint8_t>(bot.state);
 	// Normalize transient combat states to IDLE
-	if (bot.state == BotAIState::COMBAT || bot.state == BotAIState::PK_ATTACK ||
-	    bot.state == BotAIState::FLEEING || bot.state == BotAIState::PARTY) {
+	if (bot.state == BotAIState::COMBAT || bot.state == BotAIState::PK_ATTACK || bot.state == BotAIState::FLEEING || bot.state == BotAIState::PARTY) {
 		aiState = static_cast<uint8_t>(BotAIState::IDLE);
 	}
 	// Inactive bot holding a hunt reservation — save as HUNTING so it can be restored
@@ -2361,10 +2529,11 @@ void BotEngine::saveSingleBotState(const BotState& bot) {
 		"`kill_count`=VALUES(`kill_count`), `travel_dest_town_id`=VALUES(`travel_dest_town_id`)",
 		bot.guid, escapedName, aiState,
 		huntScriptId, huntPhase, waypointIdx, killCount,
-		travelDest));
+		travelDest
+	));
 }
 
-void BotEngine::restoreSingleBotState(BotState& bot, std::shared_ptr<DBResult> result) {
+void BotEngine::restoreSingleBotState(BotState &bot, std::shared_ptr<DBResult> result) {
 	int64_t now = OTSYS_TIME();
 	uint8_t aiState = result->getNumber<uint8_t>("ai_state");
 
@@ -2373,8 +2542,11 @@ void BotEngine::restoreSingleBotState(BotState& bot, std::shared_ptr<DBResult> r
 
 		// Find and validate script
 		const HuntScript* script = nullptr;
-		for (const auto& s : huntScripts_) {
-			if (s.id == scriptId && s.enabled) { script = &s; break; }
+		for (const auto &s : huntScripts_) {
+			if (s.id == scriptId && s.enabled) {
+				script = &s;
+				break;
+			}
 		}
 		if (!script) {
 			castLog(bot, fmt::format("RESTORE: Script {} gone/disabled, staying IDLE", scriptId));
@@ -2412,18 +2584,23 @@ void BotEngine::restoreSingleBotState(BotState& bot, std::shared_ptr<DBResult> r
 		{
 			const std::vector<Waypoint>* savedLeg = nullptr;
 			switch (savedPhase) {
-				case HuntPhase::TRAVEL_TO:  savedLeg = &script->travelToWaypoints; break;
-				case HuntPhase::PATROLLING: savedLeg = &script->patrolWaypoints; break;
+				case HuntPhase::TRAVEL_TO:
+					savedLeg = &script->travelToWaypoints;
+					break;
+				case HuntPhase::PATROLLING:
+					savedLeg = &script->patrolWaypoints;
+					break;
 				// LEAVING may have been walking a recovery route, which has no column in
 				// bot_state_persistence — that distinction was already unrecoverable across
 				// hibernation. travelFrom is the only leg we can check it against.
-				case HuntPhase::LEAVING:    savedLeg = &script->travelFromWaypoints; break;
-				default: break; // PREPARING / RESUPPLYING carry no waypoint index
+				case HuntPhase::LEAVING:
+					savedLeg = &script->travelFromWaypoints;
+					break;
+				default:
+					break; // PREPARING / RESUPPLYING carry no waypoint index
 			}
 			if (savedLeg && savedWpIdx > savedLeg->size()) {
-				castLog(bot, fmt::format(
-					"RESTORE: Script {} phase {} saved wp {} exceeds leg size {} (waypoints changed) — staying IDLE",
-					scriptId, static_cast<int>(savedPhase), savedWpIdx, savedLeg->size()));
+				castLog(bot, fmt::format("RESTORE: Script {} phase {} saved wp {} exceeds leg size {} (waypoints changed) — staying IDLE", scriptId, static_cast<int>(savedPhase), savedWpIdx, savedLeg->size()));
 				return;
 			}
 		}
@@ -2462,8 +2639,7 @@ void BotEngine::restoreSingleBotState(BotState& bot, std::shared_ptr<DBResult> r
 		// loading the wrong city's route on the first walk_to_boat. See §54.5.
 		syncTownIdToPos(bot);
 
-		castLog(bot, fmt::format("RESTORE: Hunt script {} phase={} wp={} kills={}",
-			scriptId, static_cast<uint8_t>(bot.huntPhase), bot.huntWaypointIdx, bot.huntKillCount));
+		castLog(bot, fmt::format("RESTORE: Hunt script {} phase={} wp={} kills={}", scriptId, static_cast<uint8_t>(bot.huntPhase), bot.huntWaypointIdx, bot.huntKillCount));
 
 	} else if (aiState == static_cast<uint8_t>(BotAIState::TRAVELING)) {
 		uint32_t destTownId = result->getNumber<uint32_t>("travel_dest_town_id");
@@ -2483,16 +2659,18 @@ void BotEngine::restoreSingleBotState(BotState& bot, std::shared_ptr<DBResult> r
 }
 
 void BotEngine::saveAllStates() {
-	auto& db = Database::getInstance();
+	auto &db = Database::getInstance();
 
 	// Build a multi-row upsert (one query, fast on shutdown).
 	// Save: active bots AND inactive bots holding a hunt reservation (spawn stays locked for them).
 	std::string values;
 	uint32_t savedCount = 0;
 
-	for (const auto& bot : bots_) {
+	for (const auto &bot : bots_) {
 		// Skip bots that are both inactive and have no hunt reservation
-		if (!bot.active && bot.huntScriptId == 0) continue;
+		if (!bot.active && bot.huntScriptId == 0) {
+			continue;
+		}
 
 		// Resolve name: live player if available, fall back to cached bot.name
 		std::string escapedName;
@@ -2507,8 +2685,7 @@ void BotEngine::saveAllStates() {
 
 		uint8_t aiState = static_cast<uint8_t>(bot.state);
 		// Normalize transient combat states to IDLE
-		if (bot.state == BotAIState::COMBAT || bot.state == BotAIState::PK_ATTACK ||
-		    bot.state == BotAIState::FLEEING || bot.state == BotAIState::PARTY) {
+		if (bot.state == BotAIState::COMBAT || bot.state == BotAIState::PK_ATTACK || bot.state == BotAIState::FLEEING || bot.state == BotAIState::PARTY) {
 			aiState = static_cast<uint8_t>(BotAIState::IDLE);
 		}
 		// Inactive bot holding a hunt reservation — save as HUNTING for restore
@@ -2534,11 +2711,10 @@ void BotEngine::saveAllStates() {
 			travelDest = std::to_string(bot.travelDestTownId);
 		}
 
-		if (!values.empty()) values += ',';
-		values += fmt::format("({},{},{},{},{},{},{},{})",
-			bot.guid, escapedName, aiState,
-			huntScriptId, huntPhase, waypointIdx, killCount,
-			travelDest);
+		if (!values.empty()) {
+			values += ',';
+		}
+		values += fmt::format("({},{},{},{},{},{},{},{})", bot.guid, escapedName, aiState, huntScriptId, huntPhase, waypointIdx, killCount, travelDest);
 		savedCount++;
 	}
 
@@ -2551,11 +2727,11 @@ void BotEngine::saveAllStates() {
 		"INSERT INTO `bot_state_persistence` "
 		"(`guid`, `name`, `ai_state`, `hunt_script_id`, `hunt_phase`, `waypoint_idx`, `kill_count`, "
 		"`travel_dest_town_id`) "
-		"VALUES " + values +
-		" ON DUPLICATE KEY UPDATE "
-		"`ai_state`=VALUES(`ai_state`), `hunt_script_id`=VALUES(`hunt_script_id`), "
-		"`hunt_phase`=VALUES(`hunt_phase`), `waypoint_idx`=VALUES(`waypoint_idx`), "
-		"`kill_count`=VALUES(`kill_count`), `travel_dest_town_id`=VALUES(`travel_dest_town_id`)"
+		"VALUES "
+		+ values + " ON DUPLICATE KEY UPDATE "
+				   "`ai_state`=VALUES(`ai_state`), `hunt_script_id`=VALUES(`hunt_script_id`), "
+				   "`hunt_phase`=VALUES(`hunt_phase`), `waypoint_idx`=VALUES(`waypoint_idx`), "
+				   "`kill_count`=VALUES(`kill_count`), `travel_dest_town_id`=VALUES(`travel_dest_town_id`)"
 	);
 
 	if (ok) {
@@ -2566,10 +2742,11 @@ void BotEngine::saveAllStates() {
 }
 
 void BotEngine::restoreAllStates() {
-	auto& db = Database::getInstance();
+	auto &db = Database::getInstance();
 	auto result = db.storeQuery(
 		"SELECT `guid`, `ai_state`, `hunt_script_id`, `hunt_phase`, `waypoint_idx`, `kill_count`, "
-		"`travel_dest_town_id` FROM `bot_state_persistence`");
+		"`travel_dest_town_id` FROM `bot_state_persistence`"
+	);
 
 	if (!result) {
 		g_logger().info("[BotEngine] restoreAllStates: no persisted states found");
@@ -2581,9 +2758,11 @@ void BotEngine::restoreAllStates() {
 	do {
 		uint32_t guid = result->getNumber<uint32_t>("guid");
 		auto it = guidToIndex_.find(guid);
-		if (it == guidToIndex_.end()) continue; // bot not loaded
+		if (it == guidToIndex_.end()) {
+			continue; // bot not loaded
+		}
 
-		auto& bot = bots_[it->second];
+		auto &bot = bots_[it->second];
 
 		// Activate bot (equip, cast broadcasting, spells)
 		if (!bot.active) {
@@ -2592,7 +2771,9 @@ void BotEngine::restoreAllStates() {
 		}
 
 		auto player = bot.getPlayer();
-		if (!player) continue;
+		if (!player) {
+			continue;
+		}
 
 		// Position is already correct — bots load at their saved loginPosition from loadBotPlayer.
 		// No teleport needed; just sync the in-memory position from the live player.
@@ -2619,18 +2800,14 @@ void BotEngine::restoreAllStates() {
 // ============================================================================
 
 extern "C" {
-	IBotEngine* createBotEngine() {
-		// A fresh engine starts with an empty s_probeBots, but the probe flag itself lives on
-		// the Player, which SURVIVES a reload. Clearing it is therefore registerBot's job, not
-		// the factory's -- see the setSyntheticCastViewers(0) there.
-		return new BotEngine();
-	}
-
-	void destroyBotEngine(IBotEngine* engine) {
-		delete engine;
-	}
+IBotEngine* createBotEngine() {
+	// A fresh engine starts with an empty s_probeBots, but the probe flag itself lives on
+	// the Player, which SURVIVES a reload. Clearing it is therefore registerBot's job, not
+	// the factory's -- see the setSyntheticCastViewers(0) there.
+	return new BotEngine();
 }
 
-
-
-
+void destroyBotEngine(IBotEngine* engine) {
+	delete engine;
+}
+}

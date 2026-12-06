@@ -29,10 +29,12 @@
 // that shows up as the candidate simply never winning a roll. Shipped exactly that once.
 static std::unordered_map<uint32_t, std::array<BotPOI, 7>> s_dynamicPOIs;
 
-const BotPOI* BotEngine::selectNextPOI(BotState& bot) {
-	auto& allPOIs = getCityPOIs();
+const BotPOI* BotEngine::selectNextPOI(BotState &bot) {
+	auto &allPOIs = getCityPOIs();
 	auto it = allPOIs.find(bot.townId);
-	if (it == allPOIs.end() || it->second.empty()) return nullptr;
+	if (it == allPOIs.end() || it->second.empty()) {
+		return nullptr;
+	}
 
 	// When PZ-locked, skip POIs in protection zones (depot, temple, boat)
 	bool pzLocked = isBotPzLocked(bot);
@@ -41,18 +43,30 @@ const BotPOI* BotEngine::selectNextPOI(BotState& bot) {
 	// already N awake bots within R tiles of its position. Cached config (per-tick refresh).
 	const int32_t crowdCount = livenessCfg_.poiCrowdCapCount;
 	const int32_t crowdRadius = livenessCfg_.poiCrowdCapRadius;
-	auto isCrowded = [&](const Position& target) -> bool {
-		if (crowdCount <= 0 || crowdRadius <= 0) return false;
-		if (isOnAdvStoneIsland(target)) return false;  // exempt
+	auto isCrowded = [&](const Position &target) -> bool {
+		if (crowdCount <= 0 || crowdRadius <= 0) {
+			return false;
+		}
+		if (isOnAdvStoneIsland(target)) {
+			return false; // exempt
+		}
 		int32_t hits = 0;
-		for (const auto& other : bots_) {
-			if (other.guid == bot.guid) continue;
-			if (other.hibernated || !other.active) continue;
-			if (other.currentPos.z != target.z) continue;
+		for (const auto &other : bots_) {
+			if (other.guid == bot.guid) {
+				continue;
+			}
+			if (other.hibernated || !other.active) {
+				continue;
+			}
+			if (other.currentPos.z != target.z) {
+				continue;
+			}
 			const int32_t dx = std::abs(static_cast<int32_t>(other.currentPos.x) - static_cast<int32_t>(target.x));
 			const int32_t dy = std::abs(static_cast<int32_t>(other.currentPos.y) - static_cast<int32_t>(target.y));
 			if (std::max(dx, dy) <= crowdRadius) {
-				if (++hits >= crowdCount) return true;
+				if (++hits >= crowdCount) {
+					return true;
+				}
 			}
 		}
 		return false;
@@ -60,9 +74,10 @@ const BotPOI* BotEngine::selectNextPOI(BotState& bot) {
 
 	// Player-proximity weighting (2026-06-15): bias toward POIs near a player when the bot is
 	// hibernated (or proxAwake). No-op when disabled / no anchors → unchanged per-type balance.
-	auto proxAdjust = [&](const Position& pos, int base) -> int {
-		if (livenessCfg_.proxEnabled && (bot.hibernated || livenessCfg_.proxAwake) && !currentAnchorPts_.empty())
+	auto proxAdjust = [&](const Position &pos, int base) -> int {
+		if (livenessCfg_.proxEnabled && (bot.hibernated || livenessCfg_.proxAwake) && !currentAnchorPts_.empty()) {
 			return base + proximityBonus(minChebToAnchor(pos));
+		}
 		return base;
 	};
 
@@ -70,23 +85,33 @@ const BotPOI* BotEngine::selectNextPOI(BotState& bot) {
 	std::vector<const BotPOI*> candidates;
 	std::vector<int> weights;
 
-	for (const auto& poi : it->second) {
+	for (const auto &poi : it->second) {
 		int weight = getPOIWeight(poi.type);
-		if (weight <= 0) continue;
-		if (bot.visitedPOIs.count(poi.name)) continue;
-		if (pzLocked && (poi.type == POIType::DEPOT || poi.type == POIType::TEMPLE || poi.type == POIType::BOAT)) continue;
+		if (weight <= 0) {
+			continue;
+		}
+		if (bot.visitedPOIs.count(poi.name)) {
+			continue;
+		}
+		if (pzLocked && (poi.type == POIType::DEPOT || poi.type == POIType::TEMPLE || poi.type == POIType::BOAT)) {
+			continue;
+		}
 		// AdvStone POIs are trip triggers (not walk-to-tile) — exempt from crowd cap.
-		if (poi.type != POIType::ADVENTURER_STONE && isCrowded(poi.pos)) continue;
+		if (poi.type != POIType::ADVENTURER_STONE && isCrowded(poi.pos)) {
+			continue;
+		}
 		candidates.push_back(&poi);
 		weights.push_back(proxAdjust(poi.pos, weight));
 	}
 
-	auto& dynSlots = s_dynamicPOIs[bot.guid];
+	auto &dynSlots = s_dynamicPOIs[bot.guid];
 
 	// Add dynamic "depot outside" POI — find non-PZ tile at PZ boundary near depot
 	if (!bot.visitedPOIs.count("_depot_outside") && !pzLocked) {
-		for (const auto& poi : it->second) {
-			if (poi.type != POIType::DEPOT) continue;
+		for (const auto &poi : it->second) {
+			if (poi.type != POIType::DEPOT) {
+				continue;
+			}
 			Position boundary = findPZBoundaryTile(poi.pos, 8);
 			if (boundary.x > 0) {
 				dynSlots[0] = BotPOI { "_depot_outside", boundary, POIType::DEPOT_OUTSIDE };
@@ -147,7 +172,7 @@ const BotPOI* BotEngine::selectNextPOI(BotState& bot) {
 			nit = npcNamesByTown_.find(bot.townId);
 		}
 		if (nit != npcNamesByTown_.end() && !nit->second.empty()) {
-			const auto& names = nit->second;
+			const auto &names = nit->second;
 			// Prefer an NPC the bot can plausibly reach on foot: same floor, reasonably close.
 			// A uniform pick over the whole town selected NPCs 20-130 tiles away and 1-4 floors
 			// up or down; across 11 minutes that produced 5 started visits and 0 arrivals,
@@ -175,26 +200,37 @@ const BotPOI* BotEngine::selectNextPOI(BotState& bot) {
 			constexpr int32_t NPC_VISIT_MAX_DZ = 7;
 			// More samples: the eligible set is much larger now, but so is the chance that any
 			// individual draw has no resolvable approach anchor.
-			constexpr int   NPC_VISIT_SAMPLES  = 12;
+			constexpr int NPC_VISIT_SAMPLES = 12;
 			std::string npcName;
 			for (int attempt = 0; attempt < NPC_VISIT_SAMPLES; attempt++) {
-				const std::string& cand = names[uniform_random(0, static_cast<int32_t>(names.size()) - 1)];
+				const std::string &cand = names[uniform_random(0, static_cast<int32_t>(names.size()) - 1)];
 				npcName = cand;
 				auto ait = npcAnchors_.find(cand);
-				if (ait == npcAnchors_.end() || ait->second.empty()) continue;
+				if (ait == npcAnchors_.end() || ait->second.empty()) {
+					continue;
+				}
 				bool nearOk = false;
-				for (const auto& a : ait->second) {
+				for (const auto &a : ait->second) {
 					const int32_t d = std::max(
 						std::abs(static_cast<int32_t>(a.npcPos.x) - static_cast<int32_t>(bot.currentPos.x)),
-						std::abs(static_cast<int32_t>(a.npcPos.y) - static_cast<int32_t>(bot.currentPos.y)));
+						std::abs(static_cast<int32_t>(a.npcPos.y) - static_cast<int32_t>(bot.currentPos.y))
+					);
 					if (a.npcPos.z == bot.currentPos.z) {
-						if (d <= NPC_VISIT_MAX_DIST) { nearOk = true; break; }
+						if (d <= NPC_VISIT_MAX_DIST) {
+							nearOk = true;
+							break;
+						}
 					} else if (zGraphReady_) {
 						const int32_t dz = std::abs(static_cast<int32_t>(a.npcPos.z) - static_cast<int32_t>(bot.currentPos.z));
-						if (d <= NPC_VISIT_MAX_DIST_XZ && dz <= NPC_VISIT_MAX_DZ) { nearOk = true; break; }
+						if (d <= NPC_VISIT_MAX_DIST_XZ && dz <= NPC_VISIT_MAX_DZ) {
+							nearOk = true;
+							break;
+						}
 					}
 				}
-				if (nearOk) break;
+				if (nearOk) {
+					break;
+				}
 			}
 			Position approachTile;
 			bool isFallback = false;
@@ -304,24 +340,40 @@ const BotPOI* BotEngine::selectNextPOI(BotState& bot) {
 		// read this same result.
 		ShrineScanResult localShrines;
 		findLocalShrines(bot, localShrines);
-		struct KindSlot { uint8_t kind; POIType type; const char* name; size_t slot; bool* claimed; };
+		struct KindSlot {
+			uint8_t kind;
+			POIType type;
+			const char* name;
+			size_t slot;
+			bool* claimed;
+		};
 		const KindSlot kinds[2] = {
-			{ SHRINE_KIND_REWARD,  POIType::REWARD_SHRINE,  "_reward_shrine",  5, &rewardCandidateClaimed  },
+			{ SHRINE_KIND_REWARD, POIType::REWARD_SHRINE, "_reward_shrine", 5, &rewardCandidateClaimed },
 			{ SHRINE_KIND_IMBUING, POIType::IMBUING_SHRINE, "_imbuing_shrine", 6, &imbuingCandidateClaimed },
 		};
-		for (const auto& k : kinds) {
-			if (bot.visitedPOIs.count(k.name)) continue;
+		for (const auto &k : kinds) {
+			if (bot.visitedPOIs.count(k.name)) {
+				continue;
+			}
 			// Skip a zero-weight kind before doing any work. The static-POI loop already applies
 			// this rule (`if (weight <= 0) continue;`), and it matters more here: a zero-weight
 			// candidate can never win the roll, but offering it would still run the scan on a
 			// memo miss and take a claim that only the loser-cleanup gives back. This is the
 			// shipped default state — both weights are 0 until config.lua says otherwise.
 			const int kindWeight = getPOIWeight(k.type);
-			if (kindWeight <= 0) continue;
+			if (kindWeight <= 0) {
+				continue;
+			}
 			ShrineSpot spot;
-			if (!selectShrineSpot(bot, k.kind, localShrines, spot)) continue;
-			if (isCrowded(spot.stand)) continue;
-			if (isShrineTileClaimed(spot.stand, bot.guid)) continue;
+			if (!selectShrineSpot(bot, k.kind, localShrines, spot)) {
+				continue;
+			}
+			if (isCrowded(spot.stand)) {
+				continue;
+			}
+			if (isShrineTileClaimed(spot.stand, bot.guid)) {
+				continue;
+			}
 			// Speculative, exactly like the fishing and house claims: offering the candidate
 			// reserves the tile, and the commit/discard below hands it back if a different
 			// candidate wins the roll. Claimed per (guid, kind) — a guid-only release fired when
@@ -340,18 +392,26 @@ const BotPOI* BotEngine::selectNextPOI(BotState& bot) {
 		// Retry with cleared visited set (skip dynamic generation on retry to keep it simple).
 		// Proximity bonus intentionally omitted here — safe degradation to base per-type weights
 		// on the rare exhausted-visit fallback (BOT_PLAYER_PROXIMITY_WEIGHTING §5.8).
-		for (const auto& poi : it->second) {
+		for (const auto &poi : it->second) {
 			int weight = getPOIWeight(poi.type);
-			if (weight <= 0) continue;
-			if (pzLocked && (poi.type == POIType::DEPOT || poi.type == POIType::TEMPLE || poi.type == POIType::BOAT)) continue;
+			if (weight <= 0) {
+				continue;
+			}
+			if (pzLocked && (poi.type == POIType::DEPOT || poi.type == POIType::TEMPLE || poi.type == POIType::BOAT)) {
+				continue;
+			}
 			candidates.push_back(&poi);
 			weights.push_back(weight);
 		}
-		if (candidates.empty()) return nullptr;
+		if (candidates.empty()) {
+			return nullptr;
+		}
 	}
 
 	int totalWeight = 0;
-	for (int w : weights) totalWeight += w;
+	for (int w : weights) {
+		totalWeight += w;
+	}
 	int roll = uniform_random(1, totalWeight);
 	int cumulative = 0;
 	for (size_t i = 0; i < candidates.size(); i++) {
@@ -365,10 +425,7 @@ const BotPOI* BotEngine::selectNextPOI(BotState& bot) {
 			if (!npcCandidateName.empty()) {
 				if (candidates[i]->type == POIType::NPC) {
 					s_pendingNpcVisit[bot.guid] = npcCandidateName;
-					g_logger().info("[NPC_VISIT_START] bot guid={} town={} -> '{}' tile=({},{},{}) from=({},{},{})",
-						bot.guid, bot.townId, npcCandidateName,
-						candidates[i]->pos.x, candidates[i]->pos.y, candidates[i]->pos.z,
-						bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
+					g_logger().info("[NPC_VISIT_START] bot guid={} town={} -> '{}' tile=({},{},{}) from=({},{},{})", bot.guid, bot.townId, npcCandidateName, candidates[i]->pos.x, candidates[i]->pos.y, candidates[i]->pos.z, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
 				} else {
 					releaseNpcApproach(bot.guid);
 				}
@@ -381,13 +438,8 @@ const BotPOI* BotEngine::selectNextPOI(BotState& bot) {
 			// slot. A losing candidate that kept them would block a house for 15 minutes.
 			if (houseCandidateClaimed) {
 				if (candidates[i]->type == POIType::HOUSE) {
-					const auto& run = s_houseRuns[bot.guid];
-					g_logger().info("[HOUSE_VISIT_START] guid={} house={} town={} mode={} tile=({},{},{}) from=({},{},{}) dist={}",
-						bot.guid, run.houseId, bot.townId, static_cast<int>(run.mode),
-						run.tile.x, run.tile.y, run.tile.z,
-						bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
-						std::max(std::abs(static_cast<int32_t>(run.tile.x) - static_cast<int32_t>(bot.currentPos.x)),
-						         std::abs(static_cast<int32_t>(run.tile.y) - static_cast<int32_t>(bot.currentPos.y))));
+					const auto &run = s_houseRuns[bot.guid];
+					g_logger().info("[HOUSE_VISIT_START] guid={} house={} town={} mode={} tile=({},{},{}) from=({},{},{}) dist={}", bot.guid, run.houseId, bot.townId, static_cast<int>(run.mode), run.tile.x, run.tile.y, run.tile.z, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, std::max(std::abs(static_cast<int32_t>(run.tile.x) - static_cast<int32_t>(bot.currentPos.x)), std::abs(static_cast<int32_t>(run.tile.y) - static_cast<int32_t>(bot.currentPos.y))));
 				} else {
 					endHouseVisit(bot.guid, "lost_roll");
 				}
@@ -397,22 +449,22 @@ const BotPOI* BotEngine::selectNextPOI(BotState& bot) {
 			// its tile back while the winning kind keeps its own. The winner's run is created
 			// HERE rather than at offer time, for the same reason.
 			if (rewardCandidateClaimed || imbuingCandidateClaimed) {
-				const bool rewardWon  = candidates[i]->type == POIType::REWARD_SHRINE;
+				const bool rewardWon = candidates[i]->type == POIType::REWARD_SHRINE;
 				const bool imbuingWon = candidates[i]->type == POIType::IMBUING_SHRINE;
-				if (rewardCandidateClaimed && !rewardWon) releaseShrineClaim(bot.guid, SHRINE_KIND_REWARD);
-				if (imbuingCandidateClaimed && !imbuingWon) releaseShrineClaim(bot.guid, SHRINE_KIND_IMBUING);
+				if (rewardCandidateClaimed && !rewardWon) {
+					releaseShrineClaim(bot.guid, SHRINE_KIND_REWARD);
+				}
+				if (imbuingCandidateClaimed && !imbuingWon) {
+					releaseShrineClaim(bot.guid, SHRINE_KIND_IMBUING);
+				}
 				if (rewardWon || imbuingWon) {
 					const uint8_t kind = rewardWon ? SHRINE_KIND_REWARD : SHRINE_KIND_IMBUING;
-					const ShrineSpot& s = offeredSpot[kind - 1];
+					const ShrineSpot &s = offeredSpot[kind - 1];
 					s_shrineRuns[bot.guid] = ShrineRun { s.shrine, s.stand, kind,
-						ShrinePhase::APPROACH, 0, 0, 0 };
+						                                 ShrinePhase::APPROACH, 0, 0, 0 };
 					g_logger().info("[SHRINE_VISIT_START] guid={} town={} kind={} shrine=({},{},{}) "
-						"stand=({},{},{}) from=({},{},{}) dist={}",
-						bot.guid, bot.townId, rewardWon ? "reward" : "imbuing",
-						s.shrine.x, s.shrine.y, s.shrine.z, s.stand.x, s.stand.y, s.stand.z,
-						bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
-						std::max(std::abs(static_cast<int32_t>(s.stand.x) - static_cast<int32_t>(bot.currentPos.x)),
-						         std::abs(static_cast<int32_t>(s.stand.y) - static_cast<int32_t>(bot.currentPos.y))));
+					                "stand=({},{},{}) from=({},{},{}) dist={}",
+					                bot.guid, bot.townId, rewardWon ? "reward" : "imbuing", s.shrine.x, s.shrine.y, s.shrine.z, s.stand.x, s.stand.y, s.stand.z, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, std::max(std::abs(static_cast<int32_t>(s.stand.x) - static_cast<int32_t>(bot.currentPos.x)), std::abs(static_cast<int32_t>(s.stand.y) - static_cast<int32_t>(bot.currentPos.y))));
 				}
 			}
 			// 2026-06-10 diag: log AdvStone selections so we can verify visitedPOIs.erase
@@ -421,10 +473,7 @@ const BotPOI* BotEngine::selectNextPOI(BotState& bot) {
 			// for runtime selectNextPOI hits — without this line, runtime AdvStone selection
 			// is invisible in the journal.
 			if (candidates[i]->type == POIType::ADVENTURER_STONE) {
-				g_logger().info("[BotEngine] POI_SELECT_ADVSTONE: bot guid={} name='{}' town={} pos=({},{},{}) candidate_pool={}",
-					bot.guid, bot.name, bot.townId,
-					bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
-					candidates.size());
+				g_logger().info("[BotEngine] POI_SELECT_ADVSTONE: bot guid={} name='{}' town={} pos=({},{},{}) candidate_pool={}", bot.guid, bot.name, bot.townId, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, candidates.size());
 			}
 			return candidates[i];
 		}
@@ -448,19 +497,22 @@ const BotPOI* BotEngine::selectNextPOI(BotState& bot) {
 	// integer rounding leaves `roll` past the last cumulative bound, so this path really is
 	// reachable, and a claim released nowhere would hold a stand tile for SHRINE_CLAIM_MS.
 	if (rewardCandidateClaimed || imbuingCandidateClaimed) {
-		const bool rewardWon  = candidates.back()->type == POIType::REWARD_SHRINE;
+		const bool rewardWon = candidates.back()->type == POIType::REWARD_SHRINE;
 		const bool imbuingWon = candidates.back()->type == POIType::IMBUING_SHRINE;
-		if (rewardCandidateClaimed && !rewardWon) releaseShrineClaim(bot.guid, SHRINE_KIND_REWARD);
-		if (imbuingCandidateClaimed && !imbuingWon) releaseShrineClaim(bot.guid, SHRINE_KIND_IMBUING);
+		if (rewardCandidateClaimed && !rewardWon) {
+			releaseShrineClaim(bot.guid, SHRINE_KIND_REWARD);
+		}
+		if (imbuingCandidateClaimed && !imbuingWon) {
+			releaseShrineClaim(bot.guid, SHRINE_KIND_IMBUING);
+		}
 		if (rewardWon || imbuingWon) {
 			const uint8_t kind = rewardWon ? SHRINE_KIND_REWARD : SHRINE_KIND_IMBUING;
-			const ShrineSpot& s = offeredSpot[kind - 1];
+			const ShrineSpot &s = offeredSpot[kind - 1];
 			s_shrineRuns[bot.guid] = ShrineRun { s.shrine, s.stand, kind,
-				ShrinePhase::APPROACH, 0, 0, 0 };
+				                                 ShrinePhase::APPROACH, 0, 0, 0 };
 			g_logger().info("[SHRINE_VISIT_START] guid={} town={} kind={} shrine=({},{},{}) "
-				"stand=({},{},{}) (rounding fallback)",
-				bot.guid, bot.townId, rewardWon ? "reward" : "imbuing",
-				s.shrine.x, s.shrine.y, s.shrine.z, s.stand.x, s.stand.y, s.stand.z);
+			                "stand=({},{},{}) (rounding fallback)",
+			                bot.guid, bot.townId, rewardWon ? "reward" : "imbuing", s.shrine.x, s.shrine.y, s.shrine.z, s.stand.x, s.stand.y, s.stand.z);
 		}
 	}
 	return candidates.back();
@@ -472,7 +524,9 @@ const BotPOI* BotEngine::selectNextPOI(BotState& bot) {
 
 uint16_t BotEngine::pickAdventurerStoneIdleIdx(uint8_t requireZ) const {
 	std::vector<uint16_t> candidates;
-	if (adventurerStoneRoute_.size() < 2) return 0;
+	if (adventurerStoneRoute_.size() < 2) {
+		return 0;
+	}
 	// Exclude:
 	//   - the final waypoint (forcefield — always the trip end)
 	//   - non-NODE waypoints (stairs_up/stairs_down don't make sense as dwell points)
@@ -484,13 +538,21 @@ uint16_t BotEngine::pickAdventurerStoneIdleIdx(uint8_t requireZ) const {
 	constexpr Position kSkipEntry = Position(32210, 32300, 6);
 	constexpr Position kSkipPreForcefield = Position(32210, 32293, 6);
 	for (size_t i = 0; i + 1 < adventurerStoneRoute_.size(); ++i) {
-		if (adventurerStoneRoute_[i].type != WaypointType::NODE) continue;
-		const auto& p = adventurerStoneRoute_[i].pos;
-		if (p == kSkipEntry || p == kSkipPreForcefield) continue;
-		if (requireZ != 0 && p.z != requireZ) continue;
+		if (adventurerStoneRoute_[i].type != WaypointType::NODE) {
+			continue;
+		}
+		const auto &p = adventurerStoneRoute_[i].pos;
+		if (p == kSkipEntry || p == kSkipPreForcefield) {
+			continue;
+		}
+		if (requireZ != 0 && p.z != requireZ) {
+			continue;
+		}
 		candidates.push_back(static_cast<uint16_t>(i));
 	}
-	if (candidates.empty()) return 0;
+	if (candidates.empty()) {
+		return 0;
+	}
 	int32_t pick = uniform_random(0, static_cast<int32_t>(candidates.size()) - 1);
 	return candidates[static_cast<size_t>(pick)];
 }
@@ -504,114 +566,116 @@ uint16_t BotEngine::pickAdventurerStoneIdleIdx(uint8_t requireZ) const {
 // vs the ~22% CPU saved by avoiding per-tick mutex acquires in ConfigManager.
 void BotEngine::refreshLivenessCfgIfStale(int64_t maxAgeMs) {
 	const int64_t now = OTSYS_TIME();
-	if (livenessCfg_.lastRefreshMs != 0 && (now - livenessCfg_.lastRefreshMs) < maxAgeMs) return;
-	auto& cm = g_configManager();
-	auto& c = livenessCfg_;
-	c.poiWeightDepot           = static_cast<int32_t>(cm.getNumber(BOT_POI_DEPOT));
-	c.poiWeightDepotOutside    = static_cast<int32_t>(cm.getNumber(BOT_POI_DEPOT_OUTSIDE));
-	c.poiWeightTemple          = static_cast<int32_t>(cm.getNumber(BOT_POI_TEMPLE));
-	c.poiWeightBoat            = static_cast<int32_t>(cm.getNumber(BOT_POI_BOAT));
-	c.poiWeightShop            = static_cast<int32_t>(cm.getNumber(BOT_POI_SHOP));
-	c.poiWeightNpc             = static_cast<int32_t>(cm.getNumber(BOT_POI_NPC));
-	c.npcVisitPct              = static_cast<int32_t>(cm.getNumber(BOT_NPC_VISIT_PCT));
-	c.poiWeightWater           = static_cast<int32_t>(cm.getNumber(BOT_POI_WATER));
-	c.poiWeightHouse           = static_cast<int32_t>(cm.getNumber(BOT_POI_HOUSE));
-	c.houseVisitPct            = static_cast<int32_t>(cm.getNumber(BOT_HOUSE_VISIT_PCT));
-	c.houseIdleMinSec          = static_cast<int32_t>(cm.getNumber(BOT_HOUSE_IDLE_MIN_SEC));
-	c.houseIdleMaxSec          = static_cast<int32_t>(cm.getNumber(BOT_HOUSE_IDLE_MAX_SEC));
-	c.houseMaxDist             = static_cast<int32_t>(cm.getNumber(BOT_HOUSE_MAX_DIST));
-	c.houseMaxOccupants        = static_cast<int32_t>(cm.getNumber(BOT_HOUSE_MAX_OCCUPANTS));
-	c.houseIdlePct             = static_cast<int32_t>(cm.getNumber(BOT_HOUSE_IDLE));
-	c.houseHirelingPct         = static_cast<int32_t>(cm.getNumber(BOT_HOUSE_HIRELING));
-	c.houseDummyPct            = static_cast<int32_t>(cm.getNumber(BOT_HOUSE_DUMMY));
-	c.houseLockerPct           = static_cast<int32_t>(cm.getNumber(BOT_HOUSE_LOCKER));
-	c.houseShrinePct           = static_cast<int32_t>(cm.getNumber(BOT_HOUSE_SHRINE));
-	c.houseSettleSec           = static_cast<int32_t>(cm.getNumber(BOT_HOUSE_SETTLE_SEC));
-	c.poiWeightRewardShrine    = static_cast<int32_t>(cm.getNumber(BOT_POI_REWARD_SHRINE));
-	c.poiWeightImbuingShrine   = static_cast<int32_t>(cm.getNumber(BOT_POI_IMBUING_SHRINE));
-	c.shrineVisitPct           = static_cast<int32_t>(cm.getNumber(BOT_SHRINE_VISIT_PCT));
-	c.shrineMaxOccupants       = static_cast<int32_t>(cm.getNumber(BOT_SHRINE_MAX_OCCUPANTS));
-	c.shrineIdleMinSec         = static_cast<int32_t>(cm.getNumber(BOT_SHRINE_IDLE_MIN_SEC));
-	c.shrineIdleMaxSec         = static_cast<int32_t>(cm.getNumber(BOT_SHRINE_IDLE_MAX_SEC));
-	c.shrineSettleSec          = static_cast<int32_t>(cm.getNumber(BOT_SHRINE_SETTLE_SEC));
-	c.fishPct                  = static_cast<int32_t>(cm.getNumber(BOT_FISH_PCT));
-	c.fishMaxDist              = static_cast<int32_t>(cm.getNumber(BOT_FISH_MAX_DIST));
-	c.fishMaxDz                = static_cast<int32_t>(cm.getNumber(BOT_FISH_MAX_DZ));
-	c.fishCastIntervalMinMs    = static_cast<int32_t>(cm.getNumber(BOT_FISH_CAST_INTERVAL_MIN_MS));
-	c.fishCastIntervalMaxMs    = static_cast<int32_t>(cm.getNumber(BOT_FISH_CAST_INTERVAL_MAX_MS));
-	c.fishDurationMinSec       = static_cast<int32_t>(cm.getNumber(BOT_FISH_DURATION_MIN_SEC));
-	c.fishDurationMaxSec       = static_cast<int32_t>(cm.getNumber(BOT_FISH_DURATION_MAX_SEC));
-	c.fishMaxSpotsPerTown      = static_cast<int32_t>(cm.getNumber(BOT_FISH_MAX_SPOTS_PER_TOWN));
-	c.fishZBand                = static_cast<int32_t>(cm.getNumber(BOT_FISH_Z_BAND));
-	c.potionChancePct          = static_cast<int32_t>(cm.getNumber(BOT_POTION_CHANCE_PCT));
-	c.potionMinIntervalMs      = static_cast<int32_t>(cm.getNumber(BOT_POTION_MIN_INTERVAL_MS));
-	c.foodChancePct            = static_cast<int32_t>(cm.getNumber(BOT_FOOD_CHANCE_PCT));
-	c.foodMinIntervalMs        = static_cast<int32_t>(cm.getNumber(BOT_FOOD_MIN_INTERVAL_MS));
-	c.runeCraftChancePct       = static_cast<int32_t>(cm.getNumber(BOT_RUNECRAFT_CHANCE_PCT));
-	c.runeCraftIntervalMinMs   = static_cast<int32_t>(cm.getNumber(BOT_RUNECRAFT_INTERVAL_MIN_MS));
-	c.runeCraftIntervalMaxMs   = static_cast<int32_t>(cm.getNumber(BOT_RUNECRAFT_INTERVAL_MAX_MS));
-	c.runeCraftRefillMana      = cm.getBoolean(BOT_RUNECRAFT_REFILL_MANA);
-	c.supportSpellChancePct    = static_cast<int32_t>(cm.getNumber(BOT_SUPPORT_SPELL_CHANCE_PCT));
+	if (livenessCfg_.lastRefreshMs != 0 && (now - livenessCfg_.lastRefreshMs) < maxAgeMs) {
+		return;
+	}
+	auto &cm = g_configManager();
+	auto &c = livenessCfg_;
+	c.poiWeightDepot = static_cast<int32_t>(cm.getNumber(BOT_POI_DEPOT));
+	c.poiWeightDepotOutside = static_cast<int32_t>(cm.getNumber(BOT_POI_DEPOT_OUTSIDE));
+	c.poiWeightTemple = static_cast<int32_t>(cm.getNumber(BOT_POI_TEMPLE));
+	c.poiWeightBoat = static_cast<int32_t>(cm.getNumber(BOT_POI_BOAT));
+	c.poiWeightShop = static_cast<int32_t>(cm.getNumber(BOT_POI_SHOP));
+	c.poiWeightNpc = static_cast<int32_t>(cm.getNumber(BOT_POI_NPC));
+	c.npcVisitPct = static_cast<int32_t>(cm.getNumber(BOT_NPC_VISIT_PCT));
+	c.poiWeightWater = static_cast<int32_t>(cm.getNumber(BOT_POI_WATER));
+	c.poiWeightHouse = static_cast<int32_t>(cm.getNumber(BOT_POI_HOUSE));
+	c.houseVisitPct = static_cast<int32_t>(cm.getNumber(BOT_HOUSE_VISIT_PCT));
+	c.houseIdleMinSec = static_cast<int32_t>(cm.getNumber(BOT_HOUSE_IDLE_MIN_SEC));
+	c.houseIdleMaxSec = static_cast<int32_t>(cm.getNumber(BOT_HOUSE_IDLE_MAX_SEC));
+	c.houseMaxDist = static_cast<int32_t>(cm.getNumber(BOT_HOUSE_MAX_DIST));
+	c.houseMaxOccupants = static_cast<int32_t>(cm.getNumber(BOT_HOUSE_MAX_OCCUPANTS));
+	c.houseIdlePct = static_cast<int32_t>(cm.getNumber(BOT_HOUSE_IDLE));
+	c.houseHirelingPct = static_cast<int32_t>(cm.getNumber(BOT_HOUSE_HIRELING));
+	c.houseDummyPct = static_cast<int32_t>(cm.getNumber(BOT_HOUSE_DUMMY));
+	c.houseLockerPct = static_cast<int32_t>(cm.getNumber(BOT_HOUSE_LOCKER));
+	c.houseShrinePct = static_cast<int32_t>(cm.getNumber(BOT_HOUSE_SHRINE));
+	c.houseSettleSec = static_cast<int32_t>(cm.getNumber(BOT_HOUSE_SETTLE_SEC));
+	c.poiWeightRewardShrine = static_cast<int32_t>(cm.getNumber(BOT_POI_REWARD_SHRINE));
+	c.poiWeightImbuingShrine = static_cast<int32_t>(cm.getNumber(BOT_POI_IMBUING_SHRINE));
+	c.shrineVisitPct = static_cast<int32_t>(cm.getNumber(BOT_SHRINE_VISIT_PCT));
+	c.shrineMaxOccupants = static_cast<int32_t>(cm.getNumber(BOT_SHRINE_MAX_OCCUPANTS));
+	c.shrineIdleMinSec = static_cast<int32_t>(cm.getNumber(BOT_SHRINE_IDLE_MIN_SEC));
+	c.shrineIdleMaxSec = static_cast<int32_t>(cm.getNumber(BOT_SHRINE_IDLE_MAX_SEC));
+	c.shrineSettleSec = static_cast<int32_t>(cm.getNumber(BOT_SHRINE_SETTLE_SEC));
+	c.fishPct = static_cast<int32_t>(cm.getNumber(BOT_FISH_PCT));
+	c.fishMaxDist = static_cast<int32_t>(cm.getNumber(BOT_FISH_MAX_DIST));
+	c.fishMaxDz = static_cast<int32_t>(cm.getNumber(BOT_FISH_MAX_DZ));
+	c.fishCastIntervalMinMs = static_cast<int32_t>(cm.getNumber(BOT_FISH_CAST_INTERVAL_MIN_MS));
+	c.fishCastIntervalMaxMs = static_cast<int32_t>(cm.getNumber(BOT_FISH_CAST_INTERVAL_MAX_MS));
+	c.fishDurationMinSec = static_cast<int32_t>(cm.getNumber(BOT_FISH_DURATION_MIN_SEC));
+	c.fishDurationMaxSec = static_cast<int32_t>(cm.getNumber(BOT_FISH_DURATION_MAX_SEC));
+	c.fishMaxSpotsPerTown = static_cast<int32_t>(cm.getNumber(BOT_FISH_MAX_SPOTS_PER_TOWN));
+	c.fishZBand = static_cast<int32_t>(cm.getNumber(BOT_FISH_Z_BAND));
+	c.potionChancePct = static_cast<int32_t>(cm.getNumber(BOT_POTION_CHANCE_PCT));
+	c.potionMinIntervalMs = static_cast<int32_t>(cm.getNumber(BOT_POTION_MIN_INTERVAL_MS));
+	c.foodChancePct = static_cast<int32_t>(cm.getNumber(BOT_FOOD_CHANCE_PCT));
+	c.foodMinIntervalMs = static_cast<int32_t>(cm.getNumber(BOT_FOOD_MIN_INTERVAL_MS));
+	c.runeCraftChancePct = static_cast<int32_t>(cm.getNumber(BOT_RUNECRAFT_CHANCE_PCT));
+	c.runeCraftIntervalMinMs = static_cast<int32_t>(cm.getNumber(BOT_RUNECRAFT_INTERVAL_MIN_MS));
+	c.runeCraftIntervalMaxMs = static_cast<int32_t>(cm.getNumber(BOT_RUNECRAFT_INTERVAL_MAX_MS));
+	c.runeCraftRefillMana = cm.getBoolean(BOT_RUNECRAFT_REFILL_MANA);
+	c.supportSpellChancePct = static_cast<int32_t>(cm.getNumber(BOT_SUPPORT_SPELL_CHANCE_PCT));
 	c.supportSpellIntervalMinMs = static_cast<int32_t>(cm.getNumber(BOT_SUPPORT_SPELL_INTERVAL_MIN_MS));
 	c.supportSpellIntervalMaxMs = static_cast<int32_t>(cm.getNumber(BOT_SUPPORT_SPELL_INTERVAL_MAX_MS));
-	c.poiWeightAdvStone        = static_cast<int32_t>(cm.getNumber(BOT_POI_ADV_STONE));
-	c.dwellRerollMinSec        = static_cast<int32_t>(cm.getNumber(BOT_DWELL_REROLL_MIN_SEC));
-	c.dwellRerollMaxSec        = static_cast<int32_t>(cm.getNumber(BOT_DWELL_REROLL_MAX_SEC));
-	c.dwellPoiMinSec           = static_cast<int32_t>(cm.getNumber(BOT_DWELL_POI_MIN_SEC));
-	c.dwellPoiMaxSec           = static_cast<int32_t>(cm.getNumber(BOT_DWELL_POI_MAX_SEC));
-	c.dwellNpcMinSec           = static_cast<int32_t>(cm.getNumber(BOT_DWELL_NPC_MIN_SEC));
-	c.dwellNpcMaxSec           = static_cast<int32_t>(cm.getNumber(BOT_DWELL_NPC_MAX_SEC));
-	c.dwellPostTravelSec       = static_cast<int32_t>(cm.getNumber(BOT_DWELL_POST_TRAVEL_SEC));
-	c.advStoneDwellIdleMinSec  = static_cast<int32_t>(cm.getNumber(BOT_ADV_STONE_DWELL_IDLE_MIN_SEC));
-	c.advStoneDwellIdleMaxSec  = static_cast<int32_t>(cm.getNumber(BOT_ADV_STONE_DWELL_IDLE_MAX_SEC));
+	c.poiWeightAdvStone = static_cast<int32_t>(cm.getNumber(BOT_POI_ADV_STONE));
+	c.dwellRerollMinSec = static_cast<int32_t>(cm.getNumber(BOT_DWELL_REROLL_MIN_SEC));
+	c.dwellRerollMaxSec = static_cast<int32_t>(cm.getNumber(BOT_DWELL_REROLL_MAX_SEC));
+	c.dwellPoiMinSec = static_cast<int32_t>(cm.getNumber(BOT_DWELL_POI_MIN_SEC));
+	c.dwellPoiMaxSec = static_cast<int32_t>(cm.getNumber(BOT_DWELL_POI_MAX_SEC));
+	c.dwellNpcMinSec = static_cast<int32_t>(cm.getNumber(BOT_DWELL_NPC_MIN_SEC));
+	c.dwellNpcMaxSec = static_cast<int32_t>(cm.getNumber(BOT_DWELL_NPC_MAX_SEC));
+	c.dwellPostTravelSec = static_cast<int32_t>(cm.getNumber(BOT_DWELL_POST_TRAVEL_SEC));
+	c.advStoneDwellIdleMinSec = static_cast<int32_t>(cm.getNumber(BOT_ADV_STONE_DWELL_IDLE_MIN_SEC));
+	c.advStoneDwellIdleMaxSec = static_cast<int32_t>(cm.getNumber(BOT_ADV_STONE_DWELL_IDLE_MAX_SEC));
 	c.advStoneDwellChestMinSec = static_cast<int32_t>(cm.getNumber(BOT_ADV_STONE_DWELL_CHEST_MIN_SEC));
 	c.advStoneDwellChestMaxSec = static_cast<int32_t>(cm.getNumber(BOT_ADV_STONE_DWELL_CHEST_MAX_SEC));
 	c.advStoneDwellDummyMinSec = static_cast<int32_t>(cm.getNumber(BOT_ADV_STONE_DWELL_DUMMY_MIN_SEC));
 	c.advStoneDwellDummyMaxSec = static_cast<int32_t>(cm.getNumber(BOT_ADV_STONE_DWELL_DUMMY_MAX_SEC));
-	c.mountChancePct           = static_cast<int32_t>(cm.getNumber(BOT_MOUNT_CHANCE_PCT));
-	c.poiCrowdCapCount         = static_cast<int32_t>(cm.getNumber(BOT_POI_CROWD_CAP_COUNT));
-	c.poiCrowdCapRadius        = static_cast<int32_t>(cm.getNumber(BOT_POI_CROWD_CAP_RADIUS));
-	c.proxEnabled              = cm.getBoolean(BOT_PROX_WEIGHT_ENABLED);
-	c.proxAwake                = cm.getBoolean(BOT_PROX_WEIGHT_AWAKE);
-	c.proxBaselineWeight       = static_cast<int32_t>(cm.getNumber(BOT_PROX_BASELINE_WEIGHT));
-	c.proxNearTiles            = static_cast<int32_t>(cm.getNumber(BOT_PROX_NEAR_TILES));
-	c.proxMidTiles             = static_cast<int32_t>(cm.getNumber(BOT_PROX_MID_TILES));
-	c.proxBonusNear            = static_cast<int32_t>(cm.getNumber(BOT_PROX_BONUS_NEAR));
-	c.proxBonusMid             = static_cast<int32_t>(cm.getNumber(BOT_PROX_BONUS_MID));
-	c.proxSampleCap            = static_cast<int32_t>(cm.getNumber(BOT_PROX_SAMPLE_CAP));
-	c.proxTravelCatBonus       = static_cast<int32_t>(cm.getNumber(BOT_PROX_TRAVEL_CAT_BONUS));
-	c.turnInPlaceChancePct     = static_cast<int32_t>(cm.getNumber(BOT_TURN_IN_PLACE_CHANCE_PCT));
+	c.mountChancePct = static_cast<int32_t>(cm.getNumber(BOT_MOUNT_CHANCE_PCT));
+	c.poiCrowdCapCount = static_cast<int32_t>(cm.getNumber(BOT_POI_CROWD_CAP_COUNT));
+	c.poiCrowdCapRadius = static_cast<int32_t>(cm.getNumber(BOT_POI_CROWD_CAP_RADIUS));
+	c.proxEnabled = cm.getBoolean(BOT_PROX_WEIGHT_ENABLED);
+	c.proxAwake = cm.getBoolean(BOT_PROX_WEIGHT_AWAKE);
+	c.proxBaselineWeight = static_cast<int32_t>(cm.getNumber(BOT_PROX_BASELINE_WEIGHT));
+	c.proxNearTiles = static_cast<int32_t>(cm.getNumber(BOT_PROX_NEAR_TILES));
+	c.proxMidTiles = static_cast<int32_t>(cm.getNumber(BOT_PROX_MID_TILES));
+	c.proxBonusNear = static_cast<int32_t>(cm.getNumber(BOT_PROX_BONUS_NEAR));
+	c.proxBonusMid = static_cast<int32_t>(cm.getNumber(BOT_PROX_BONUS_MID));
+	c.proxSampleCap = static_cast<int32_t>(cm.getNumber(BOT_PROX_SAMPLE_CAP));
+	c.proxTravelCatBonus = static_cast<int32_t>(cm.getNumber(BOT_PROX_TRAVEL_CAT_BONUS));
+	c.turnInPlaceChancePct = static_cast<int32_t>(cm.getNumber(BOT_TURN_IN_PLACE_CHANCE_PCT));
 	c.turnInPlaceIntervalTicks = static_cast<int32_t>(cm.getNumber(BOT_TURN_IN_PLACE_INTERVAL_TICKS));
-	c.walkPauseChancePct       = static_cast<int32_t>(cm.getNumber(BOT_WALK_PAUSE_CHANCE_PCT));
-	c.walkPauseMinMs           = static_cast<int32_t>(cm.getNumber(BOT_WALK_PAUSE_MIN_MS));
-	c.walkPauseMaxMs           = static_cast<int32_t>(cm.getNumber(BOT_WALK_PAUSE_MAX_MS));
-	c.walkPauseMaxPerRoute     = static_cast<int32_t>(cm.getNumber(BOT_WALK_PAUSE_MAX_PER_ROUTE));
+	c.walkPauseChancePct = static_cast<int32_t>(cm.getNumber(BOT_WALK_PAUSE_CHANCE_PCT));
+	c.walkPauseMinMs = static_cast<int32_t>(cm.getNumber(BOT_WALK_PAUSE_MIN_MS));
+	c.walkPauseMaxMs = static_cast<int32_t>(cm.getNumber(BOT_WALK_PAUSE_MAX_MS));
+	c.walkPauseMaxPerRoute = static_cast<int32_t>(cm.getNumber(BOT_WALK_PAUSE_MAX_PER_ROUTE));
 	// BOT_ACTIVITY_PCT: TABLE B must sum to 100. Checked HERE rather than at startup only,
 	// because this is the one function every path (boot, 5s refresh, and the forced refresh
 	// inside '/cavebot _global reloadconfig') funnels through -- so a table broken by a live
 	// retune is reported within seconds instead of surviving until the next restart.
 	validatePoiTable();
 	validateHouseTable();
-	c.walkPauseObservedChancePct   = static_cast<int32_t>(cm.getNumber(BOT_WALK_PAUSE_OBSERVED_CHANCE_PCT));
-	c.walkPauseObservedMinMs       = static_cast<int32_t>(cm.getNumber(BOT_WALK_PAUSE_OBSERVED_MIN_MS));
-	c.walkPauseObservedMaxMs       = static_cast<int32_t>(cm.getNumber(BOT_WALK_PAUSE_OBSERVED_MAX_MS));
+	c.walkPauseObservedChancePct = static_cast<int32_t>(cm.getNumber(BOT_WALK_PAUSE_OBSERVED_CHANCE_PCT));
+	c.walkPauseObservedMinMs = static_cast<int32_t>(cm.getNumber(BOT_WALK_PAUSE_OBSERVED_MIN_MS));
+	c.walkPauseObservedMaxMs = static_cast<int32_t>(cm.getNumber(BOT_WALK_PAUSE_OBSERVED_MAX_MS));
 	c.walkPauseObservedMaxPerRoute = static_cast<int32_t>(cm.getNumber(BOT_WALK_PAUSE_OBSERVED_MAX_PER_ROUTE));
-	c.fidgetChancePct          = static_cast<int32_t>(cm.getNumber(BOT_FIDGET_CHANCE_PCT));
-	c.fidgetIntervalMinSec     = static_cast<int32_t>(cm.getNumber(BOT_FIDGET_INTERVAL_MIN_SEC));
-	c.fidgetIntervalMaxSec     = static_cast<int32_t>(cm.getNumber(BOT_FIDGET_INTERVAL_MAX_SEC));
-	c.fidgetMaxItemValueGp     = static_cast<int32_t>(cm.getNumber(BOT_FIDGET_MAX_ITEM_VALUE_GP));
-	c.chatCooldownMinMs        = static_cast<int32_t>(cm.getNumber(BOT_CHAT_COOLDOWN_MIN_MS));
-	c.chatCooldownMaxMs        = static_cast<int32_t>(cm.getNumber(BOT_CHAT_COOLDOWN_MAX_MS));
-	c.worldChatIntervalMinMs   = static_cast<int32_t>(cm.getNumber(BOT_WORLD_CHAT_INTERVAL_MIN_MS));
-	c.worldChatIntervalMaxMs   = static_cast<int32_t>(cm.getNumber(BOT_WORLD_CHAT_INTERVAL_MAX_MS));
+	c.fidgetChancePct = static_cast<int32_t>(cm.getNumber(BOT_FIDGET_CHANCE_PCT));
+	c.fidgetIntervalMinSec = static_cast<int32_t>(cm.getNumber(BOT_FIDGET_INTERVAL_MIN_SEC));
+	c.fidgetIntervalMaxSec = static_cast<int32_t>(cm.getNumber(BOT_FIDGET_INTERVAL_MAX_SEC));
+	c.fidgetMaxItemValueGp = static_cast<int32_t>(cm.getNumber(BOT_FIDGET_MAX_ITEM_VALUE_GP));
+	c.chatCooldownMinMs = static_cast<int32_t>(cm.getNumber(BOT_CHAT_COOLDOWN_MIN_MS));
+	c.chatCooldownMaxMs = static_cast<int32_t>(cm.getNumber(BOT_CHAT_COOLDOWN_MAX_MS));
+	c.worldChatIntervalMinMs = static_cast<int32_t>(cm.getNumber(BOT_WORLD_CHAT_INTERVAL_MIN_MS));
+	c.worldChatIntervalMaxMs = static_cast<int32_t>(cm.getNumber(BOT_WORLD_CHAT_INTERVAL_MAX_MS));
 	c.advertisingIntervalMinMs = static_cast<int32_t>(cm.getNumber(BOT_ADVERTISING_INTERVAL_MIN_MS));
 	c.advertisingIntervalMaxMs = static_cast<int32_t>(cm.getNumber(BOT_ADVERTISING_INTERVAL_MAX_MS));
-	c.chatAntiRepeatRingSize   = static_cast<int32_t>(cm.getNumber(BOT_CHAT_ANTI_REPEAT_RING_SIZE));
-	c.chatMasterChancePct      = static_cast<int32_t>(cm.getNumber(BOT_CHAT_MASTER_CHANCE_PCT));
-	c.chatVerboseLog           = cm.getBoolean(BOT_CHAT_VERBOSE_LOG);
-	c.telemetryEnabled         = cm.getBoolean(BOT_TELEMETRY_ENABLED);
+	c.chatAntiRepeatRingSize = static_cast<int32_t>(cm.getNumber(BOT_CHAT_ANTI_REPEAT_RING_SIZE));
+	c.chatMasterChancePct = static_cast<int32_t>(cm.getNumber(BOT_CHAT_MASTER_CHANCE_PCT));
+	c.chatVerboseLog = cm.getBoolean(BOT_CHAT_VERBOSE_LOG);
+	c.telemetryEnabled = cm.getBoolean(BOT_TELEMETRY_ENABLED);
 	c.personalityRerollOnRestart = cm.getBoolean(BOT_PERSONALITY_REROLL_ON_RESTART);
-	c.hibernatedChatEnabled    = cm.getBoolean(BOT_HIBERNATED_CHAT_ENABLED);
+	c.hibernatedChatEnabled = cm.getBoolean(BOT_HIBERNATED_CHAT_ENABLED);
 
 	// Refresh real-player count alongside config. Single O(players_online) pass —
 	// players_online is typically small (a handful of real players at most, plus
@@ -619,8 +683,10 @@ void BotEngine::refreshLivenessCfgIfStale(int64_t maxAgeMs) {
 	// when no real reader is online).
 	const int32_t prevReal = c.realPlayerCount;
 	int32_t real = 0;
-	for (const auto& [id, p] : g_game().getPlayers()) {
-		if (p && !p->isBotPlayer() && !p->isRemoved()) ++real;
+	for (const auto &[id, p] : g_game().getPlayers()) {
+		if (p && !p->isBotPlayer() && !p->isRemoved()) {
+			++real;
+		}
 	}
 	c.realPlayerCount = real;
 
@@ -637,84 +703,87 @@ void BotEngine::refreshLivenessCfgIfStale(int64_t maxAgeMs) {
 	// next 90-180s (world) / 30-90s (adv) instead of bursting in one tick.
 	if (prevReal == 0 && real > 0) {
 		const int32_t worldMaxMs = c.worldChatIntervalMaxMs;
-		const int32_t advMaxMs   = c.advertisingIntervalMaxMs;
+		const int32_t advMaxMs = c.advertisingIntervalMaxMs;
 		int32_t restaggered = 0;
-		for (auto& b : bots_) {
-			b.nextWorldChatTime   = now + uniform_random(0, std::max(1, worldMaxMs));
+		for (auto &b : bots_) {
+			b.nextWorldChatTime = now + uniform_random(0, std::max(1, worldMaxMs));
 			b.nextAdvertisingTime = now + uniform_random(0, std::max(1, advMaxMs));
 			++restaggered;
 		}
 		g_logger().info(
 			"[BotChat] realPlayerCount 0->{} — re-jittered channel-chat timers on {} bots "
 			"(staggered over next {}ms world / {}ms adv)",
-			real, restaggered, worldMaxMs, advMaxMs);
+			real, restaggered, worldMaxMs, advMaxMs
+		);
 	}
 
 	// BOT_PARTY_TRAIL_FOLLOW: refresh the trail config cache on the same 5s cadence.
-	trailCfg_.enable      = cm.getBoolean(BOT_PARTY_TRAIL_ENABLE);
+	trailCfg_.enable = cm.getBoolean(BOT_PARTY_TRAIL_ENABLE);
 	// BOT_CORPSE_LOOT — same 5s cadence, so `/cavebot _global reloadconfig` retunes live.
-	lootCfg_.enable        = cm.getBoolean(BOT_LOOT_OPEN_ENABLE);
-	lootCfg_.walk          = cm.getBoolean(BOT_LOOT_WALK);
+	lootCfg_.enable = cm.getBoolean(BOT_LOOT_OPEN_ENABLE);
+	lootCfg_.walk = cm.getBoolean(BOT_LOOT_WALK);
 	lootCfg_.publicCleanup = cm.getBoolean(BOT_LOOT_PUBLIC_CLEANUP);
-	lootCfg_.radius        = static_cast<int32_t>(cm.getNumber(BOT_LOOT_RADIUS));
-	lootCfg_.windowMs      = static_cast<int32_t>(cm.getNumber(BOT_LOOT_WINDOW_MS));
-	lootCfg_.scanMs        = static_cast<int32_t>(cm.getNumber(BOT_LOOT_SCAN_MS));
-	lootCfg_.maxWalkMs     = static_cast<int32_t>(cm.getNumber(BOT_LOOT_MAX_WALK_MS));
-	lootCfg_.delayMinMs    = static_cast<int32_t>(cm.getNumber(BOT_LOOT_DELAY_MIN_MS));
-	lootCfg_.delayMaxMs    = static_cast<int32_t>(cm.getNumber(BOT_LOOT_DELAY_MAX_MS));
+	lootCfg_.radius = static_cast<int32_t>(cm.getNumber(BOT_LOOT_RADIUS));
+	lootCfg_.windowMs = static_cast<int32_t>(cm.getNumber(BOT_LOOT_WINDOW_MS));
+	lootCfg_.scanMs = static_cast<int32_t>(cm.getNumber(BOT_LOOT_SCAN_MS));
+	lootCfg_.maxWalkMs = static_cast<int32_t>(cm.getNumber(BOT_LOOT_MAX_WALK_MS));
+	lootCfg_.delayMinMs = static_cast<int32_t>(cm.getNumber(BOT_LOOT_DELAY_MIN_MS));
+	lootCfg_.delayMaxMs = static_cast<int32_t>(cm.getNumber(BOT_LOOT_DELAY_MAX_MS));
 	// BOT_LURE_KITE — same 5s cadence, so both behaviours retune live via
 	// `/cavebot _global reloadconfig` without a restart.
-	lureCfg_.enable          = cm.getBoolean(BOT_LURE_ENABLE);
-	lureCfg_.levelFactorPct  = static_cast<int32_t>(cm.getNumber(BOT_LURE_LEVEL_FACTOR_PCT));
-	lureCfg_.partyAlways     = cm.getBoolean(BOT_LURE_PARTY_ALWAYS);
+	lureCfg_.enable = cm.getBoolean(BOT_LURE_ENABLE);
+	lureCfg_.levelFactorPct = static_cast<int32_t>(cm.getNumber(BOT_LURE_LEVEL_FACTOR_PCT));
+	lureCfg_.partyAlways = cm.getBoolean(BOT_LURE_PARTY_ALWAYS);
 	lureCfg_.partyDefaultMin = static_cast<int32_t>(cm.getNumber(BOT_LURE_PARTY_DEFAULT_MIN));
 	// The census reads the spectator cache, which is filled to MONSTER_SCAN_RADIUS.
 	// A larger radius would silently undercount instead of widening the net, so it is
 	// clamped HERE rather than trusted at the use site.
-	lureCfg_.radius          = std::clamp(
-		static_cast<int32_t>(cm.getNumber(BOT_LURE_RADIUS)), 2, MONSTER_SCAN_RADIUS);
-	lureCfg_.maxPack         = static_cast<int32_t>(cm.getNumber(BOT_LURE_MAX_PACK));
-	lureCfg_.paceDist        = static_cast<int32_t>(cm.getNumber(BOT_LURE_PACE_DIST));
-	lureCfg_.paceMaxMs       = static_cast<int32_t>(cm.getNumber(BOT_LURE_PACE_MAX_MS));
-	lureCfg_.maxMs           = static_cast<int32_t>(cm.getNumber(BOT_LURE_MAX_MS));
-	lureCfg_.hpFloorPct      = static_cast<int32_t>(cm.getNumber(BOT_LURE_HP_FLOOR_PCT));
-	lureCfg_.blockedMs       = static_cast<int32_t>(cm.getNumber(BOT_LURE_BLOCKED_MS));
-	lureCfg_.contactMs       = static_cast<int32_t>(cm.getNumber(BOT_LURE_CONTACT_MS));
-	lureCfg_.decayMs         = static_cast<int32_t>(cm.getNumber(BOT_LURE_DECAY_MS));
-	lureCfg_.kiteEnable      = cm.getBoolean(BOT_KITE_BACKTRACK_ENABLE);
-	lureCfg_.kiteDepthWps    = static_cast<int32_t>(cm.getNumber(BOT_KITE_DEPTH_WPS));
-	lureCfg_.kiteMaxSpanTiles= static_cast<int32_t>(cm.getNumber(BOT_KITE_MAX_SPAN_TILES));
-	lureCfg_.kiteMaxLegs     = static_cast<int32_t>(cm.getNumber(BOT_KITE_MAX_LEGS));
-	lureCfg_.kiteMaxMs       = static_cast<int32_t>(cm.getNumber(BOT_KITE_MAX_MS));
-	lureCfg_.kiteCooldownMs  = static_cast<int32_t>(cm.getNumber(BOT_KITE_COOLDOWN_MS));
-	trailCfg_.humanLead   = cm.getBoolean(BOT_PARTY_TRAIL_HUMAN_LEAD);
-	trailCfg_.stuckMs     = static_cast<int32_t>(cm.getNumber(BOT_PARTY_TRAIL_STUCK_MS));
+	lureCfg_.radius = std::clamp(
+		static_cast<int32_t>(cm.getNumber(BOT_LURE_RADIUS)), 2, MONSTER_SCAN_RADIUS
+	);
+	lureCfg_.maxPack = static_cast<int32_t>(cm.getNumber(BOT_LURE_MAX_PACK));
+	lureCfg_.paceDist = static_cast<int32_t>(cm.getNumber(BOT_LURE_PACE_DIST));
+	lureCfg_.paceMaxMs = static_cast<int32_t>(cm.getNumber(BOT_LURE_PACE_MAX_MS));
+	lureCfg_.maxMs = static_cast<int32_t>(cm.getNumber(BOT_LURE_MAX_MS));
+	lureCfg_.hpFloorPct = static_cast<int32_t>(cm.getNumber(BOT_LURE_HP_FLOOR_PCT));
+	lureCfg_.blockedMs = static_cast<int32_t>(cm.getNumber(BOT_LURE_BLOCKED_MS));
+	lureCfg_.contactMs = static_cast<int32_t>(cm.getNumber(BOT_LURE_CONTACT_MS));
+	lureCfg_.decayMs = static_cast<int32_t>(cm.getNumber(BOT_LURE_DECAY_MS));
+	lureCfg_.kiteEnable = cm.getBoolean(BOT_KITE_BACKTRACK_ENABLE);
+	lureCfg_.kiteDepthWps = static_cast<int32_t>(cm.getNumber(BOT_KITE_DEPTH_WPS));
+	lureCfg_.kiteMaxSpanTiles = static_cast<int32_t>(cm.getNumber(BOT_KITE_MAX_SPAN_TILES));
+	lureCfg_.kiteMaxLegs = static_cast<int32_t>(cm.getNumber(BOT_KITE_MAX_LEGS));
+	lureCfg_.kiteMaxMs = static_cast<int32_t>(cm.getNumber(BOT_KITE_MAX_MS));
+	lureCfg_.kiteCooldownMs = static_cast<int32_t>(cm.getNumber(BOT_KITE_COOLDOWN_MS));
+	trailCfg_.humanLead = cm.getBoolean(BOT_PARTY_TRAIL_HUMAN_LEAD);
+	trailCfg_.stuckMs = static_cast<int32_t>(cm.getNumber(BOT_PARTY_TRAIL_STUCK_MS));
 	trailCfg_.maxLagTiles = static_cast<int32_t>(cm.getNumber(BOT_PARTY_TRAIL_MAX_LAG_TILES));
-	trailCfg_.maxNodes    = static_cast<int32_t>(cm.getNumber(BOT_PARTY_TRAIL_MAX_NODES));
-	trailCfg_.horizon     = static_cast<int32_t>(cm.getNumber(BOT_PARTY_TRAIL_HORIZON));
-	trailCfg_.maxAgeMs    = static_cast<int32_t>(cm.getNumber(BOT_PARTY_TRAIL_MAX_AGE_MS));
-	trailCfg_.waitDist    = static_cast<int32_t>(cm.getNumber(BOT_PARTY_LEADER_WAIT_DIST));
-	trailCfg_.waitMaxMs   = static_cast<int32_t>(cm.getNumber(BOT_PARTY_LEADER_WAIT_MAX_MS));
+	trailCfg_.maxNodes = static_cast<int32_t>(cm.getNumber(BOT_PARTY_TRAIL_MAX_NODES));
+	trailCfg_.horizon = static_cast<int32_t>(cm.getNumber(BOT_PARTY_TRAIL_HORIZON));
+	trailCfg_.maxAgeMs = static_cast<int32_t>(cm.getNumber(BOT_PARTY_TRAIL_MAX_AGE_MS));
+	trailCfg_.waitDist = static_cast<int32_t>(cm.getNumber(BOT_PARTY_LEADER_WAIT_DIST));
+	trailCfg_.waitMaxMs = static_cast<int32_t>(cm.getNumber(BOT_PARTY_LEADER_WAIT_MAX_MS));
 	trailCfg_.maxPartyPct = static_cast<int32_t>(cm.getNumber(BOT_PARTY_MAX_PCT));
 
 	// BOT_PARTY_INVITE_RENDEZVOUS: same 5s cadence. followDist is clamped here rather than at
 	// the use site — an operator typo of 0 would freeze followers on top of the leader, and
 	// anything >= PARTY_LEASH_DIST would let them drift past the chase leash.
 	trailCfg_.followDist = std::clamp(
-		static_cast<int32_t>(cm.getNumber(BOT_PARTY_FOLLOW_DIST)), 1, PARTY_LEASH_DIST - 1);
+		static_cast<int32_t>(cm.getNumber(BOT_PARTY_FOLLOW_DIST)), 1, PARTY_LEASH_DIST - 1
+	);
 
-	inviteCfg_.enable      = cm.getBoolean(BOT_PARTY_INVITE_ENABLE);
-	inviteCfg_.pollMs      = static_cast<int32_t>(cm.getNumber(BOT_PARTY_INVITE_POLL_MS));
+	inviteCfg_.enable = cm.getBoolean(BOT_PARTY_INVITE_ENABLE);
+	inviteCfg_.pollMs = static_cast<int32_t>(cm.getNumber(BOT_PARTY_INVITE_POLL_MS));
 	inviteCfg_.acceptMinMs = static_cast<int32_t>(cm.getNumber(BOT_PARTY_INVITE_ACCEPT_MIN_MS));
 	inviteCfg_.acceptMaxMs = static_cast<int32_t>(cm.getNumber(BOT_PARTY_INVITE_ACCEPT_MAX_MS));
-	inviteCfg_.holdMaxMs   = static_cast<int32_t>(cm.getNumber(BOT_PARTY_INVITE_HOLD_MAX_MS));
+	inviteCfg_.holdMaxMs = static_cast<int32_t>(cm.getNumber(BOT_PARTY_INVITE_HOLD_MAX_MS));
 	// uniform_random(min, max) needs min <= max; a swapped pair in config.lua must not UB.
 	if (inviteCfg_.acceptMaxMs < inviteCfg_.acceptMinMs) {
 		inviteCfg_.acceptMaxMs = inviteCfg_.acceptMinMs;
 	}
 
-	asmCfg_.enable      = cm.getBoolean(BOT_PARTY_RV_ENABLE);
-	asmCfg_.maxMs       = static_cast<int32_t>(cm.getNumber(BOT_PARTY_RV_MAX_MS));
+	asmCfg_.enable = cm.getBoolean(BOT_PARTY_RV_ENABLE);
+	asmCfg_.maxMs = static_cast<int32_t>(cm.getNumber(BOT_PARTY_RV_MAX_MS));
 	asmCfg_.finishMaxMs = static_cast<int32_t>(cm.getNumber(BOT_PARTY_RV_FINISH_MAX_MS));
 	// A wind-down cap below the LEAVING phase ceiling would force-tear graceful hunt exits
 	// mid-walk, which is the entire point of the FINISHING phase.
@@ -724,4 +793,3 @@ void BotEngine::refreshLivenessCfgIfStale(int64_t maxAgeMs) {
 
 	c.lastRefreshMs = now;
 }
-

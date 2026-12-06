@@ -42,185 +42,206 @@
 
 namespace {
 
-// ---------------------------------------------------------------------------
-// Argument helpers
-// ---------------------------------------------------------------------------
+	// ---------------------------------------------------------------------------
+	// Argument helpers
+	// ---------------------------------------------------------------------------
 
-// Split on '|'. Verified safe against live data: zero script names, POI names,
-// monster names or route src/dst segments contain a pipe.
-std::vector<std::string> splitPipe(const std::string& s) {
-	std::vector<std::string> out;
-	size_t start = 0;
-	while (true) {
-		const size_t p = s.find('|', start);
-		if (p == std::string::npos) {
-			out.push_back(botCsvTrim(s.substr(start)));
-			break;
-		}
-		out.push_back(botCsvTrim(s.substr(start, p - start)));
-		start = p + 1;
-	}
-	return out;
-}
-
-bool parsePos(const std::string& s, Position& out) {
-	int x = 0, y = 0, z = 0;
-	if (std::sscanf(s.c_str(), "%d,%d,%d", &x, &y, &z) != 3) {
-		return false;
-	}
-	if (x < 0 || x > 65535 || y < 0 || y > 65535 || z < 0 || z > 15) {
-		return false;
-	}
-	out = Position(static_cast<uint16_t>(x), static_cast<uint16_t>(y), static_cast<uint8_t>(z));
-	return true;
-}
-
-// ---------------------------------------------------------------------------
-// Raw line access.
-//
-// Edits work on PHYSICAL LINES, not on parsed records, so blank lines, '#'
-// phase banners and any comment a human added survive an edit untouched. The
-// strict parse still runs first: it is the gate, not the transport.
-// ---------------------------------------------------------------------------
-
-struct RawFile {
-	std::vector<std::string> lines;   // no trailing newline on each
-	std::filesystem::file_time_type mtime {};
-	bool ok = false;
-};
-
-RawFile readRaw(const std::string& path, std::string& err) {
-	RawFile f;
-	std::error_code ec;
-	f.mtime = std::filesystem::last_write_time(path, ec);
-	if (ec) {
-		err = fmt::format("{}: cannot stat file", path);
-		return f;
-	}
-	std::ifstream in(path, std::ios::binary);
-	if (!in.is_open()) {
-		err = fmt::format("{}: cannot open file", path);
-		return f;
-	}
-	std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-	// Normalize CRLF/CR on read so an edited file comes back out as LF. Matches the
-	// loader's tolerance and keeps a Windows-edited file from showing as one huge diff.
-	std::string cur;
-	for (size_t i = 0; i < text.size(); i++) {
-		const char c = text[i];
-		if (c == '\r') {
-			if (i + 1 < text.size() && text[i + 1] == '\n') {
-				i++;
-			}
-			f.lines.push_back(cur);
-			cur.clear();
-		} else if (c == '\n') {
-			f.lines.push_back(cur);
-			cur.clear();
-		} else {
-			cur += c;
-		}
-	}
-	if (!cur.empty()) {
-		f.lines.push_back(cur);
-	}
-	f.ok = true;
-	return f;
-}
-
-// Atomic write + the mtime re-check that closes the concurrent-pull window.
-bool writeRaw(const std::string& path, const RawFile& f, std::string& err) {
-	std::error_code ec;
-	const auto now = std::filesystem::last_write_time(path, ec);
-	if (ec) {
-		err = fmt::format("{}: cannot re-stat file before write", path);
-		return false;
-	}
-	if (now != f.mtime) {
-		err = fmt::format("{}: file changed on disk during the edit (a git pull?) — "
-			"edit REFUSED and discarded, nothing was written", path);
-		return false;
-	}
-	std::string body;
-	for (const auto& l : f.lines) {
-		body += l;
-		body += '\n';
-	}
-	if (!botCsvAtomicWrite(path, body, err)) {
-		return false;
-	}
-	g_logger().warn("[BOT_CSV_EDIT] {} modified in-game — the server working tree is now dirty; "
-		"commit+push from the server before the next deploy", path);
-	return true;
-}
-
-// Enum validation for WRITES.
-//
-// The loader's strict enum runs at LOAD time, which is far too late for an editor:
-// without this, `huntadd ... teleprot` cheerfully wrote a file that the next
-// /cavebot reload would then refuse, poisoning the engine. An editor that can write
-// a file its own loader rejects is worse than no editor. Caught by testing, not review.
-//
-// Kept in lockstep with botCsvWaypointType() in bot_csv.cpp — same strings, and the
-// same deliberate exclusions (lever/label/conditional are DB-enum leftovers that
-// nothing uses and that parseWaypointType silently mapped to NODE).
-bool isValidWaypointType(const std::string& t) {
-	static const std::unordered_set<std::string> kTypes = {
-		"node", "stand", "ladder", "rope", "hole", "shovel", "stairs_up", "stairs_down",
-		"door", "action", "levitate_up", "levitate_down", "machete", "use_with",
-		"npc_interact", "teleport",
-	};
-	return kTypes.count(t) != 0;
-}
-
-bool isValidPoiType(const std::string& t) {
-	static const std::unordered_set<std::string> kTypes = {
-		"depot", "depot_outside", "temple", "boat", "shop", "npc", "adventurer_stone",
-	};
-	return kTypes.count(t) != 0;
-}
-
-// Is this physical line a real data record (not blank, not a '#' comment)?
-bool isDataLine(const std::string& line) {
-	const std::string t = botCsvTrim(line);
-	return !t.empty() && t[0] != '#';
-}
-
-// Index of the header line (first data line in the file).
-size_t headerIndex(const RawFile& f) {
-	for (size_t i = 0; i < f.lines.size(); i++) {
-		if (isDataLine(f.lines[i])) {
-			return i;
-		}
-	}
-	return 0;
-}
-
-// First field of a record line, unquoted+trimmed — enough to group rows by
-// phase (hunt waypoints) or by source_name (route waypoints) without a full parse.
-std::string firstField(const std::string& line) {
-	const std::string t = botCsvTrim(line);
-	if (t.empty()) {
-		return {};
-	}
-	if (t[0] == '"') {
-		std::string out;
-		for (size_t i = 1; i < t.size(); i++) {
-			if (t[i] == '"') {
-				if (i + 1 < t.size() && t[i + 1] == '"') {
-					out += '"';
-					i++;
-					continue;
-				}
+	// Split on '|'. Verified safe against live data: zero script names, POI names,
+	// monster names or route src/dst segments contain a pipe.
+	std::vector<std::string> splitPipe(const std::string &s) {
+		std::vector<std::string> out;
+		size_t start = 0;
+		while (true) {
+			const size_t p = s.find('|', start);
+			if (p == std::string::npos) {
+				out.push_back(botCsvTrim(s.substr(start)));
 				break;
 			}
-			out += t[i];
+			out.push_back(botCsvTrim(s.substr(start, p - start)));
+			start = p + 1;
 		}
 		return out;
 	}
-	const size_t c = t.find(',');
-	return botCsvTrim(c == std::string::npos ? t : t.substr(0, c));
-}
+
+	bool parsePos(const std::string &s, Position &out) {
+		int x = 0, y = 0, z = 0;
+		if (std::sscanf(s.c_str(), "%d,%d,%d", &x, &y, &z) != 3) {
+			return false;
+		}
+		if (x < 0 || x > 65535 || y < 0 || y > 65535 || z < 0 || z > 15) {
+			return false;
+		}
+		out = Position(static_cast<uint16_t>(x), static_cast<uint16_t>(y), static_cast<uint8_t>(z));
+		return true;
+	}
+
+	// ---------------------------------------------------------------------------
+	// Raw line access.
+	//
+	// Edits work on PHYSICAL LINES, not on parsed records, so blank lines, '#'
+	// phase banners and any comment a human added survive an edit untouched. The
+	// strict parse still runs first: it is the gate, not the transport.
+	// ---------------------------------------------------------------------------
+
+	struct RawFile {
+		std::vector<std::string> lines; // no trailing newline on each
+		std::filesystem::file_time_type mtime {};
+		bool ok = false;
+	};
+
+	RawFile readRaw(const std::string &path, std::string &err) {
+		RawFile f;
+		std::error_code ec;
+		f.mtime = std::filesystem::last_write_time(path, ec);
+		if (ec) {
+			err = fmt::format("{}: cannot stat file", path);
+			return f;
+		}
+		std::ifstream in(path, std::ios::binary);
+		if (!in.is_open()) {
+			err = fmt::format("{}: cannot open file", path);
+			return f;
+		}
+		std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+		// Normalize CRLF/CR on read so an edited file comes back out as LF. Matches the
+		// loader's tolerance and keeps a Windows-edited file from showing as one huge diff.
+		std::string cur;
+		for (size_t i = 0; i < text.size(); i++) {
+			const char c = text[i];
+			if (c == '\r') {
+				if (i + 1 < text.size() && text[i + 1] == '\n') {
+					i++;
+				}
+				f.lines.push_back(cur);
+				cur.clear();
+			} else if (c == '\n') {
+				f.lines.push_back(cur);
+				cur.clear();
+			} else {
+				cur += c;
+			}
+		}
+		if (!cur.empty()) {
+			f.lines.push_back(cur);
+		}
+		f.ok = true;
+		return f;
+	}
+
+	// Atomic write + the mtime re-check that closes the concurrent-pull window.
+	bool writeRaw(const std::string &path, const RawFile &f, std::string &err) {
+		std::error_code ec;
+		const auto now = std::filesystem::last_write_time(path, ec);
+		if (ec) {
+			err = fmt::format("{}: cannot re-stat file before write", path);
+			return false;
+		}
+		if (now != f.mtime) {
+			err = fmt::format("{}: file changed on disk during the edit (a git pull?) — "
+			                  "edit REFUSED and discarded, nothing was written",
+			                  path);
+			return false;
+		}
+		std::string body;
+		for (const auto &l : f.lines) {
+			body += l;
+			body += '\n';
+		}
+		if (!botCsvAtomicWrite(path, body, err)) {
+			return false;
+		}
+		g_logger().warn("[BOT_CSV_EDIT] {} modified in-game — the server working tree is now dirty; "
+		                "commit+push from the server before the next deploy",
+		                path);
+		return true;
+	}
+
+	// Enum validation for WRITES.
+	//
+	// The loader's strict enum runs at LOAD time, which is far too late for an editor:
+	// without this, `huntadd ... teleprot` cheerfully wrote a file that the next
+	// /cavebot reload would then refuse, poisoning the engine. An editor that can write
+	// a file its own loader rejects is worse than no editor. Caught by testing, not review.
+	//
+	// Kept in lockstep with botCsvWaypointType() in bot_csv.cpp — same strings, and the
+	// same deliberate exclusions (lever/label/conditional are DB-enum leftovers that
+	// nothing uses and that parseWaypointType silently mapped to NODE).
+	bool isValidWaypointType(const std::string &t) {
+		static const std::unordered_set<std::string> kTypes = {
+			"node",
+			"stand",
+			"ladder",
+			"rope",
+			"hole",
+			"shovel",
+			"stairs_up",
+			"stairs_down",
+			"door",
+			"action",
+			"levitate_up",
+			"levitate_down",
+			"machete",
+			"use_with",
+			"npc_interact",
+			"teleport",
+		};
+		return kTypes.count(t) != 0;
+	}
+
+	bool isValidPoiType(const std::string &t) {
+		static const std::unordered_set<std::string> kTypes = {
+			"depot",
+			"depot_outside",
+			"temple",
+			"boat",
+			"shop",
+			"npc",
+			"adventurer_stone",
+		};
+		return kTypes.count(t) != 0;
+	}
+
+	// Is this physical line a real data record (not blank, not a '#' comment)?
+	bool isDataLine(const std::string &line) {
+		const std::string t = botCsvTrim(line);
+		return !t.empty() && t[0] != '#';
+	}
+
+	// Index of the header line (first data line in the file).
+	size_t headerIndex(const RawFile &f) {
+		for (size_t i = 0; i < f.lines.size(); i++) {
+			if (isDataLine(f.lines[i])) {
+				return i;
+			}
+		}
+		return 0;
+	}
+
+	// First field of a record line, unquoted+trimmed — enough to group rows by
+	// phase (hunt waypoints) or by source_name (route waypoints) without a full parse.
+	std::string firstField(const std::string &line) {
+		const std::string t = botCsvTrim(line);
+		if (t.empty()) {
+			return {};
+		}
+		if (t[0] == '"') {
+			std::string out;
+			for (size_t i = 1; i < t.size(); i++) {
+				if (t[i] == '"') {
+					if (i + 1 < t.size() && t[i + 1] == '"') {
+						out += '"';
+						i++;
+						continue;
+					}
+					break;
+				}
+				out += t[i];
+			}
+			return out;
+		}
+		const size_t c = t.find(',');
+		return botCsvTrim(c == std::string::npos ? t : t.substr(0, c));
+	}
 
 } // namespace
 
@@ -232,16 +253,12 @@ std::string firstField(const std::string& line) {
 // substring) against hunt_scripts.csv. Returns 0 and fills `err` on miss or
 // ambiguity. Reads the FILE, not huntScripts_, so it also finds disabled
 // scripts and picks up unapplied edits — matching the old SQL behaviour.
-uint32_t BotEngine::csvResolveScriptId(const std::string& name, std::string& err) const {
+uint32_t BotEngine::csvResolveScriptId(const std::string &name, std::string &err) const {
 	const std::string path = fmt::format("{}/hunt_scripts.csv", BOT_AUTHORED_DIR);
 	BotCsvTable t;
 	try {
-		t = BotCsvTable::load(path, { "id", "name" },
-			{ "town_id", "min_level", "max_level", "vocation_mask", "keep_distance_ek",
-			  "keep_distance_ms", "keep_distance_ed", "keep_distance_rp", "enabled",
-			  "is_quest", "script_category", "source", "source_file", "town_name", "script_type",
-			  "min_monsters" });
-	} catch (const BotCsvError& e) {
+		t = BotCsvTable::load(path, { "id", "name" }, { "town_id", "min_level", "max_level", "vocation_mask", "keep_distance_ek", "keep_distance_ms", "keep_distance_ed", "keep_distance_rp", "enabled", "is_quest", "script_category", "source", "source_file", "town_name", "script_type", "min_monsters" });
+	} catch (const BotCsvError &e) {
 		err = e.format();
 		return 0;
 	}
@@ -272,8 +289,7 @@ uint32_t BotEngine::csvResolveScriptId(const std::string& name, std::string& err
 		for (size_t i = 0; i < partial.size() && i < 6; i++) {
 			list += (i ? ", " : "") + partial[i].second;
 		}
-		err = fmt::format("'{}' is ambiguous ({} matches: {}{})", name, partial.size(), list,
-			partial.size() > 6 ? ", ..." : "");
+		err = fmt::format("'{}' is ambiguous ({} matches: {}{})", name, partial.size(), list, partial.size() > 6 ? ", ..." : "");
 		return 0;
 	}
 	return partial[0].first;
@@ -283,7 +299,7 @@ uint32_t BotEngine::csvResolveScriptId(const std::string& name, std::string& err
 // The command dispatcher. Returns true if `command` was one of ours.
 // ---------------------------------------------------------------------------
 
-bool BotEngine::handleCsvEditCommand(const std::string& command, std::string& reply) {
+bool BotEngine::handleCsvEditCommand(const std::string &command, std::string &reply) {
 	const auto starts = [&command](const char* p) {
 		const size_t n = std::strlen(p);
 		return command.size() >= n && command.compare(0, n, p) == 0;
@@ -329,9 +345,8 @@ bool BotEngine::handleCsvEditCommand(const std::string& command, std::string& re
 		const std::string path = fmt::format("{}/hunt_waypoints/{}.csv", BOT_AUTHORED_DIR, sid);
 		// GATE: the file must parse before we are allowed to touch it.
 		try {
-			BotCsvTable::load(path, { "phase", "waypoint_type", "pos_x", "pos_y", "pos_z" },
-				{ "label", "extra_data" });
-		} catch (const BotCsvError& e) {
+			BotCsvTable::load(path, { "phase", "waypoint_type", "pos_x", "pos_y", "pos_z" }, { "label", "extra_data" });
+		} catch (const BotCsvError &e) {
 			reply = fmt::format("[cavebot] edit REFUSED — {} does not parse: {}", path, e.format());
 			return true;
 		}
@@ -345,7 +360,7 @@ bool BotEngine::handleCsvEditCommand(const std::string& command, std::string& re
 		// line of the block is seq N; comments and blank lines are skipped when counting
 		// but stay exactly where they are.
 		const size_t hdr = headerIndex(f);
-		std::vector<size_t> blockRows;   // indices of data lines in this phase
+		std::vector<size_t> blockRows; // indices of data lines in this phase
 		size_t blockEnd = f.lines.size(); // insert point when appending past the end
 		for (size_t i = hdr + 1; i < f.lines.size(); i++) {
 			if (!isDataLine(f.lines[i])) {
@@ -361,9 +376,10 @@ bool BotEngine::handleCsvEditCommand(const std::string& command, std::string& re
 			const std::string type = a.size() > 3 && !a[3].empty() ? botCsvLower(a[3]) : "stand";
 			if (!isValidWaypointType(type)) {
 				reply = fmt::format("[cavebot] unknown waypoint type '{}' — refusing to write a "
-					"row the loader would reject. Valid: node, stand, ladder, rope, hole, shovel, "
-					"stairs_up, stairs_down, door, action, machete, use_with, npc_interact, "
-					"teleport, levitate_up, levitate_down", type);
+				                    "row the loader would reject. Valid: node, stand, ladder, rope, hole, shovel, "
+				                    "stairs_up, stairs_down, door, action, machete, use_with, npc_interact, "
+				                    "teleport, levitate_up, levitate_down",
+				                    type);
 				return true;
 			}
 			Position pos;
@@ -373,9 +389,7 @@ bool BotEngine::handleCsvEditCommand(const std::string& command, std::string& re
 			}
 			const std::string label = a.size() > 5 ? a[5] : "";
 			const std::string extra = a.size() > 6 ? a[6] : "";
-			const std::string row = fmt::format("{},{},{},{},{},{},{}",
-				botCsvField(phase), botCsvField(type), pos.x, pos.y, static_cast<int>(pos.z),
-				botCsvField(label), botCsvField(extra));
+			const std::string row = fmt::format("{},{},{},{},{},{},{}", botCsvField(phase), botCsvField(type), pos.x, pos.y, static_cast<int>(pos.z), botCsvField(label), botCsvField(extra));
 			size_t at;
 			if (blockRows.empty()) {
 				// New phase block. Append at the end of the file; the loader requires
@@ -393,12 +407,13 @@ bool BotEngine::handleCsvEditCommand(const std::string& command, std::string& re
 				}
 				if (rank < lastRank) {
 					reply = fmt::format("[cavebot] refusing: '{}' must come before the blocks already "
-						"in the file (canonical order is travel_to, hunt_patrol, travel_from). "
-						"Add it by hand, or add the first waypoint of each phase in order.", phase);
+					                    "in the file (canonical order is travel_to, hunt_patrol, travel_from). "
+					                    "Add it by hand, or add the first waypoint of each phase in order.",
+					                    phase);
 					return true;
 				}
 			} else if (static_cast<size_t>(seq) >= blockRows.size()) {
-				at = blockEnd;   // append to the end of this phase block
+				at = blockEnd; // append to the end of this phase block
 			} else {
 				at = blockRows[seq];
 			}
@@ -408,10 +423,8 @@ bool BotEngine::handleCsvEditCommand(const std::string& command, std::string& re
 				return true;
 			}
 			reply = fmt::format("[cavebot] Added [{}] ({},{},{}) at {} seq {} for script {} "
-				"({} -> {} waypoints in phase). /cavebot reload to apply.",
-				type, pos.x, pos.y, static_cast<int>(pos.z), phase,
-				std::min<size_t>(static_cast<size_t>(seq), blockRows.size()), sid,
-				blockRows.size(), blockRows.size() + 1);
+			                    "({} -> {} waypoints in phase). /cavebot reload to apply.",
+			                    type, pos.x, pos.y, static_cast<int>(pos.z), phase, std::min<size_t>(static_cast<size_t>(seq), blockRows.size()), sid, blockRows.size(), blockRows.size() + 1);
 			return true;
 		}
 
@@ -421,8 +434,7 @@ bool BotEngine::handleCsvEditCommand(const std::string& command, std::string& re
 			return true;
 		}
 		if (static_cast<size_t>(seq) >= blockRows.size()) {
-			reply = fmt::format("[cavebot] seq {} out of range: phase {} has {} waypoints (0..{})",
-				seq, phase, blockRows.size(), blockRows.size() - 1);
+			reply = fmt::format("[cavebot] seq {} out of range: phase {} has {} waypoints (0..{})", seq, phase, blockRows.size(), blockRows.size() - 1);
 			return true;
 		}
 		const std::string removed = f.lines[blockRows[seq]];
@@ -432,8 +444,8 @@ bool BotEngine::handleCsvEditCommand(const std::string& command, std::string& re
 			return true;
 		}
 		reply = fmt::format("[cavebot] Deleted {} seq {} from script {} ({} -> {} waypoints in "
-			"phase). Removed: {}. /cavebot reload to apply.",
-			phase, seq, sid, blockRows.size(), blockRows.size() - 1, removed);
+		                    "phase). Removed: {}. /cavebot reload to apply.",
+		                    phase, seq, sid, blockRows.size(), blockRows.size() - 1, removed);
 		return true;
 	}
 
@@ -488,7 +500,7 @@ bool BotEngine::handleCsvEditCommand(const std::string& command, std::string& re
 					break;
 				}
 			}
-		} catch (const BotCsvError& e) {
+		} catch (const BotCsvError &e) {
 			reply = fmt::format("[cavebot] edit REFUSED — {}", e.format());
 			return true;
 		}
@@ -497,12 +509,10 @@ bool BotEngine::handleCsvEditCommand(const std::string& command, std::string& re
 			return true;
 		}
 
-		const std::string path = fmt::format("{}/city_route_waypoints/town_{}.csv",
-			BOT_AUTHORED_DIR, townId);
+		const std::string path = fmt::format("{}/city_route_waypoints/town_{}.csv", BOT_AUTHORED_DIR, townId);
 		try {
-			BotCsvTable::load(path, { "source_name", "waypoint_type", "pos_x", "pos_y", "pos_z" },
-				{ "action_label" });
-		} catch (const BotCsvError& e) {
+			BotCsvTable::load(path, { "source_name", "waypoint_type", "pos_x", "pos_y", "pos_z" }, { "action_label" });
+		} catch (const BotCsvError &e) {
 			reply = fmt::format("[cavebot] edit REFUSED — {} does not parse: {}", path, e.format());
 			return true;
 		}
@@ -532,7 +542,8 @@ bool BotEngine::handleCsvEditCommand(const std::string& command, std::string& re
 			const std::string type = a.size() > 4 && !a[4].empty() ? botCsvLower(a[4]) : "stand";
 			if (!isValidWaypointType(type)) {
 				reply = fmt::format("[cavebot] unknown waypoint type '{}' — refusing to write a "
-					"row the loader would reject.", type);
+				                    "row the loader would reject.",
+				                    type);
 				return true;
 			}
 			Position pos;
@@ -541,9 +552,7 @@ bool BotEngine::handleCsvEditCommand(const std::string& command, std::string& re
 				return true;
 			}
 			const std::string actionLabel = a.size() > 6 ? a[6] : "";
-			const std::string row = fmt::format("{},{},{},{},{},{}",
-				botCsvField(sourceName), botCsvField(type), pos.x, pos.y,
-				static_cast<int>(pos.z), botCsvField(actionLabel));
+			const std::string row = fmt::format("{},{},{},{},{},{}", botCsvField(sourceName), botCsvField(type), pos.x, pos.y, static_cast<int>(pos.z), botCsvField(actionLabel));
 			const size_t at = static_cast<size_t>(seq) >= blockRows.size() ? blockEnd : blockRows[seq];
 			f.lines.insert(f.lines.begin() + static_cast<long>(at), row);
 			if (!writeRaw(path, f, err)) {
@@ -551,21 +560,20 @@ bool BotEngine::handleCsvEditCommand(const std::string& command, std::string& re
 				return true;
 			}
 			reply = fmt::format("[cavebot] Added wp [{}] ({},{},{}) at seq {} for {} ({} -> {}). "
-				"/cavebot reload to apply.", type, pos.x, pos.y, static_cast<int>(pos.z),
-				std::min<size_t>(static_cast<size_t>(seq), blockRows.size()), sourceName,
-				blockRows.size(), blockRows.size() + 1);
+			                    "/cavebot reload to apply.",
+			                    type, pos.x, pos.y, static_cast<int>(pos.z), std::min<size_t>(static_cast<size_t>(seq), blockRows.size()), sourceName, blockRows.size(), blockRows.size() + 1);
 			return true;
 		}
 
 		if (static_cast<size_t>(seq) >= blockRows.size()) {
-			reply = fmt::format("[cavebot] seq {} out of range: route has {} waypoints (0..{})",
-				seq, blockRows.size(), blockRows.size() - 1);
+			reply = fmt::format("[cavebot] seq {} out of range: route has {} waypoints (0..{})", seq, blockRows.size(), blockRows.size() - 1);
 			return true;
 		}
 		if (blockRows.size() == 1) {
 			reply = fmt::format("[cavebot] refusing: that is the LAST waypoint of '{}'. A route row "
-				"with no waypoint block is invisible to the loader; delete the route from "
-				"city_routes.csv instead if that is what you want.", sourceName);
+			                    "with no waypoint block is invisible to the loader; delete the route from "
+			                    "city_routes.csv instead if that is what you want.",
+			                    sourceName);
 			return true;
 		}
 		const std::string removed = f.lines[blockRows[seq]];
@@ -575,8 +583,8 @@ bool BotEngine::handleCsvEditCommand(const std::string& command, std::string& re
 			return true;
 		}
 		reply = fmt::format("[cavebot] Deleted wp seq {} from {} ({} -> {}). Removed: {}. "
-			"/cavebot reload to apply.", seq, sourceName, blockRows.size(),
-			blockRows.size() - 1, removed);
+		                    "/cavebot reload to apply.",
+		                    seq, sourceName, blockRows.size(), blockRows.size() - 1, removed);
 		return true;
 	}
 
@@ -586,9 +594,9 @@ bool BotEngine::handleCsvEditCommand(const std::string& command, std::string& re
 	// ===================================================================
 	if (starts("csvpoiadd ") || starts("csvpoidel ") || starts("csvpoiupdate ")) {
 		const char* pfx = starts("csvpoiadd ") ? "csvpoiadd "
-			: (starts("csvpoidel ") ? "csvpoidel " : "csvpoiupdate ");
+											   : (starts("csvpoidel ") ? "csvpoidel " : "csvpoiupdate ");
 		const std::string mode = starts("csvpoiadd ") ? "add"
-			: (starts("csvpoidel ") ? "del" : "update");
+													  : (starts("csvpoidel ") ? "del" : "update");
 		const auto a = splitPipe(argsAfter(pfx));
 		if (a.size() < 2) {
 			reply = "usage: csvpoiadd <townId>|<name>|<x,y,z>|<type>";
@@ -610,9 +618,8 @@ bool BotEngine::handleCsvEditCommand(const std::string& command, std::string& re
 		const std::string path = fmt::format("{}/city_pois.csv", BOT_AUTHORED_DIR);
 		std::string err;
 		try {
-			BotCsvTable::load(path,
-				{ "town_id", "name", "pos_x", "pos_y", "pos_z", "poi_type", "enabled" }, { "weight" });
-		} catch (const BotCsvError& e) {
+			BotCsvTable::load(path, { "town_id", "name", "pos_x", "pos_y", "pos_z", "poi_type", "enabled" }, { "weight" });
+		} catch (const BotCsvError &e) {
 			reply = fmt::format("[cavebot] edit REFUSED — {} does not parse: {}", path, e.format());
 			return true;
 		}
@@ -662,8 +669,7 @@ bool BotEngine::handleCsvEditCommand(const std::string& command, std::string& re
 				reply = fmt::format("[cavebot] {}", err);
 				return true;
 			}
-			reply = fmt::format("[cavebot] Deleted POI '{}' from town {}. /cavebot reload to apply.",
-				name, townId);
+			reply = fmt::format("[cavebot] Deleted POI '{}' from town {}. /cavebot reload to apply.", name, townId);
 			return true;
 		}
 
@@ -710,7 +716,8 @@ bool BotEngine::handleCsvEditCommand(const std::string& command, std::string& re
 			}
 			if (fields.size() < 7) {
 				reply = fmt::format("[cavebot] POI row for '{}' has {} fields, expected >= 7 — "
-					"edit REFUSED", name, fields.size());
+				                    "edit REFUSED",
+				                    name, fields.size());
 				return true;
 			}
 			fields[2] = std::to_string(pos.x);
@@ -726,25 +733,25 @@ bool BotEngine::handleCsvEditCommand(const std::string& command, std::string& re
 				return true;
 			}
 			reply = fmt::format("[cavebot] Updated POI '{}' to ({},{},{}) in town {}. "
-				"/cavebot reload to apply.", name, pos.x, pos.y, static_cast<int>(pos.z), townId);
+			                    "/cavebot reload to apply.",
+			                    name, pos.x, pos.y, static_cast<int>(pos.z), townId);
 			return true;
 		}
 
 		// add
 		if (found != SIZE_MAX) {
-			reply = fmt::format("[cavebot] POI '{}' already exists in town {} — use poiupdate.",
-				name, townId);
+			reply = fmt::format("[cavebot] POI '{}' already exists in town {} — use poiupdate.", name, townId);
 			return true;
 		}
 		const std::string type = a.size() > 3 && !a[3].empty() ? botCsvLower(a[3]) : "depot";
 		if (!isValidPoiType(type)) {
 			reply = fmt::format("[cavebot] unknown POI type '{}' — refusing to write a row the "
-				"loader would reject. Valid: adventurer_stone, boat, depot, depot_outside, npc, "
-				"shop, temple", type);
+			                    "loader would reject. Valid: adventurer_stone, boat, depot, depot_outside, npc, "
+			                    "shop, temple",
+			                    type);
 			return true;
 		}
-		const std::string row = fmt::format("{},{},{},{},{},{},,1", townId, botCsvField(name),
-			pos.x, pos.y, static_cast<int>(pos.z), botCsvField(type));
+		const std::string row = fmt::format("{},{},{},{},{},{},,1", townId, botCsvField(name), pos.x, pos.y, static_cast<int>(pos.z), botCsvField(type));
 		// Keep the file grouped by town: insert after the town's last row, else append.
 		size_t at = f.lines.size();
 		for (size_t i = hdr + 1; i < f.lines.size(); i++) {
@@ -769,7 +776,8 @@ bool BotEngine::handleCsvEditCommand(const std::string& command, std::string& re
 			return true;
 		}
 		reply = fmt::format("[cavebot] Added POI '{}' [{}] at ({},{},{}) for town {}. "
-			"/cavebot reload to apply.", name, type, pos.x, pos.y, static_cast<int>(pos.z), townId);
+		                    "/cavebot reload to apply.",
+		                    name, type, pos.x, pos.y, static_cast<int>(pos.z), townId);
 		return true;
 	}
 
@@ -793,7 +801,7 @@ bool BotEngine::handleCsvEditCommand(const std::string& command, std::string& re
 		const std::string path = fmt::format("{}/hunt_targets.csv", BOT_AUTHORED_DIR);
 		try {
 			BotCsvTable::load(path, { "script_id", "monster_name" }, {});
-		} catch (const BotCsvError& e) {
+		} catch (const BotCsvError &e) {
 			reply = fmt::format("[cavebot] edit REFUSED — {} does not parse: {}", path, e.format());
 			return true;
 		}
@@ -844,7 +852,8 @@ bool BotEngine::handleCsvEditCommand(const std::string& command, std::string& re
 				return true;
 			}
 			reply = fmt::format("[cavebot] Added target '{}' to script {} ({} -> {} target rows). "
-				"/cavebot reload to apply.", monster, sid, countForScript, countForScript + 1);
+			                    "/cavebot reload to apply.",
+			                    monster, sid, countForScript, countForScript + 1);
 			return true;
 		}
 		if (match == SIZE_MAX) {
@@ -857,7 +866,8 @@ bool BotEngine::handleCsvEditCommand(const std::string& command, std::string& re
 			return true;
 		}
 		reply = fmt::format("[cavebot] Deleted target '{}' from script {} ({} target rows remaining). "
-			"/cavebot reload to apply.", monster, sid, countForScript - 1);
+		                    "/cavebot reload to apply.",
+		                    monster, sid, countForScript - 1);
 		return true;
 	}
 
@@ -873,7 +883,7 @@ bool BotEngine::handleCsvEditCommand(const std::string& command, std::string& re
 // field there would force a full binary rebuild; reading the file is free.
 // ---------------------------------------------------------------------------
 
-bool BotEngine::handleCsvViewCommand(const std::string& command, std::string& reply) {
+bool BotEngine::handleCsvViewCommand(const std::string &command, std::string &reply) {
 	const auto starts = [&command](const char* p) {
 		const size_t n = std::strlen(p);
 		return command.size() >= n && command.compare(0, n, p) == 0;
@@ -897,14 +907,12 @@ bool BotEngine::handleCsvViewCommand(const std::string& command, std::string& re
 		const std::string wantPhase = a.size() > 1 ? botCsvLower(a[1]) : "";
 		BotCsvTable t;
 		try {
-			t = BotCsvTable::load(fmt::format("{}/hunt_waypoints/{}.csv", BOT_AUTHORED_DIR, sid),
-				{ "phase", "waypoint_type", "pos_x", "pos_y", "pos_z" }, { "label", "extra_data" });
-		} catch (const BotCsvError& e) {
+			t = BotCsvTable::load(fmt::format("{}/hunt_waypoints/{}.csv", BOT_AUTHORED_DIR, sid), { "phase", "waypoint_type", "pos_x", "pos_y", "pos_z" }, { "label", "extra_data" });
+		} catch (const BotCsvError &e) {
 			reply = fmt::format("[cavebot] {}", e.format());
 			return true;
 		}
-		std::string out = fmt::format("[cavebot] script {} waypoints (file: hunt_waypoints/{}.csv)\n",
-			sid, sid);
+		std::string out = fmt::format("[cavebot] script {} waypoints (file: hunt_waypoints/{}.csv)\n", sid, sid);
 		std::unordered_map<std::string, uint32_t> seqOf;
 		size_t shown = 0, total = 0;
 		for (size_t i = 0; i < t.rowCount(); i++) {
@@ -920,10 +928,7 @@ bool BotEngine::handleCsvViewCommand(const std::string& command, std::string& re
 			shown++;
 			const std::string label = t.raw(i, "label");
 			const std::string extra = t.raw(i, "extra_data");
-			out += fmt::format("  {} [{}] {} ({},{},{}){}{}\n", seq, ph, t.raw(i, "waypoint_type"),
-				t.raw(i, "pos_x"), t.raw(i, "pos_y"), t.raw(i, "pos_z"),
-				label.empty() ? "" : " " + label,
-				extra.empty() ? "" : " extra=" + extra);
+			out += fmt::format("  {} [{}] {} ({},{},{}){}{}\n", seq, ph, t.raw(i, "waypoint_type"), t.raw(i, "pos_x"), t.raw(i, "pos_y"), t.raw(i, "pos_z"), label.empty() ? "" : " " + label, extra.empty() ? "" : " extra=" + extra);
 		}
 		if (total > shown) {
 			out += fmt::format("  ... {} more (showing first {})\n", total - shown, shown);
@@ -942,9 +947,8 @@ bool BotEngine::handleCsvViewCommand(const std::string& command, std::string& re
 		}
 		BotCsvTable t;
 		try {
-			t = BotCsvTable::load(fmt::format("{}/hunt_targets.csv", BOT_AUTHORED_DIR),
-				{ "script_id", "monster_name" }, {});
-		} catch (const BotCsvError& e) {
+			t = BotCsvTable::load(fmt::format("{}/hunt_targets.csv", BOT_AUTHORED_DIR), { "script_id", "monster_name" }, {});
+		} catch (const BotCsvError &e) {
 			reply = fmt::format("[cavebot] {}", e.format());
 			return true;
 		}
@@ -975,9 +979,8 @@ bool BotEngine::handleCsvViewCommand(const std::string& command, std::string& re
 		}
 		BotCsvTable t;
 		try {
-			t = BotCsvTable::load(fmt::format("{}/city_pois.csv", BOT_AUTHORED_DIR),
-				{ "town_id", "name", "pos_x", "pos_y", "pos_z", "poi_type", "enabled" }, { "weight" });
-		} catch (const BotCsvError& e) {
+			t = BotCsvTable::load(fmt::format("{}/city_pois.csv", BOT_AUTHORED_DIR), { "town_id", "name", "pos_x", "pos_y", "pos_z", "poi_type", "enabled" }, { "weight" });
+		} catch (const BotCsvError &e) {
 			reply = fmt::format("[cavebot] {}", e.format());
 			return true;
 		}
@@ -987,9 +990,7 @@ bool BotEngine::handleCsvViewCommand(const std::string& command, std::string& re
 			if (static_cast<uint32_t>(t.getInt(i, "town_id", 0, UINT32_MAX)) != townId) {
 				continue;
 			}
-			out += fmt::format("  {} [{}] ({},{},{}){}\n", t.raw(i, "name"), t.raw(i, "poi_type"),
-				t.raw(i, "pos_x"), t.raw(i, "pos_y"), t.raw(i, "pos_z"),
-				t.getInt(i, "enabled", 0, 1) == 0 ? " DISABLED" : "");
+			out += fmt::format("  {} [{}] ({},{},{}){}\n", t.raw(i, "name"), t.raw(i, "poi_type"), t.raw(i, "pos_x"), t.raw(i, "pos_y"), t.raw(i, "pos_z"), t.getInt(i, "enabled", 0, 1) == 0 ? " DISABLED" : "");
 			n++;
 		}
 		if (n == 0) {
@@ -1013,9 +1014,8 @@ bool BotEngine::handleCsvViewCommand(const std::string& command, std::string& re
 		if (a.size() < 2 || a[1].empty()) {
 			BotCsvTable rt;
 			try {
-				rt = BotCsvTable::load(fmt::format("{}/city_routes.csv", BOT_AUTHORED_DIR),
-					{ "town_id", "source_name", "enabled" }, {});
-			} catch (const BotCsvError& e) {
+				rt = BotCsvTable::load(fmt::format("{}/city_routes.csv", BOT_AUTHORED_DIR), { "town_id", "source_name", "enabled" }, {});
+			} catch (const BotCsvError &e) {
 				reply = fmt::format("[cavebot] {}", e.format());
 				return true;
 			}
@@ -1026,8 +1026,7 @@ bool BotEngine::handleCsvViewCommand(const std::string& command, std::string& re
 					continue;
 				}
 				if (n < kMaxRows) {
-					out += fmt::format("  {}{}\n", rt.raw(i, "source_name"),
-						rt.getInt(i, "enabled", 0, 1) == 0 ? " DISABLED" : "");
+					out += fmt::format("  {}{}\n", rt.raw(i, "source_name"), rt.getInt(i, "enabled", 0, 1) == 0 ? " DISABLED" : "");
 				}
 				n++;
 			}
@@ -1051,16 +1050,15 @@ bool BotEngine::handleCsvViewCommand(const std::string& command, std::string& re
 		src = botCsvLower(src.substr(0, tilde));
 		BotCsvTable t;
 		try {
-			t = BotCsvTable::load(fmt::format("{}/city_route_waypoints/town_{}.csv",
-					BOT_AUTHORED_DIR, townId),
-				{ "source_name", "waypoint_type", "pos_x", "pos_y", "pos_z" }, { "action_label" });
-		} catch (const BotCsvError& e) {
+			t = BotCsvTable::load(fmt::format("{}/city_route_waypoints/town_{}.csv", BOT_AUTHORED_DIR, townId), { "source_name", "waypoint_type", "pos_x", "pos_y", "pos_z" }, { "action_label" });
+		} catch (const BotCsvError &e) {
 			reply = fmt::format("[cavebot] {}", e.format());
 			return true;
 		}
 		const std::string wantTail = fmt::format("|{}~{}", src, dst);
 		std::string out = fmt::format("[cavebot] route {}~{} in town {} "
-			"(file: city_route_waypoints/town_{}.csv)\n", src, dst, townId, townId);
+		                              "(file: city_route_waypoints/town_{}.csv)\n",
+		                              src, dst, townId, townId);
 		uint32_t seq = 0, total = 0;
 		for (size_t i = 0; i < t.rowCount(); i++) {
 			std::string n = botCsvLower(t.raw(i, "source_name"));
@@ -1074,9 +1072,7 @@ bool BotEngine::handleCsvViewCommand(const std::string& command, std::string& re
 			total++;
 			if (seq < kMaxRows) {
 				const std::string al = t.raw(i, "action_label");
-				out += fmt::format("  {} {} ({},{},{}){}\n", seq, t.raw(i, "waypoint_type"),
-					t.raw(i, "pos_x"), t.raw(i, "pos_y"), t.raw(i, "pos_z"),
-					al.empty() ? "" : " " + al);
+				out += fmt::format("  {} {} ({},{},{}){}\n", seq, t.raw(i, "waypoint_type"), t.raw(i, "pos_x"), t.raw(i, "pos_y"), t.raw(i, "pos_z"), al.empty() ? "" : " " + al);
 			}
 			seq++;
 		}
@@ -1103,7 +1099,7 @@ bool BotEngine::handleCsvViewCommand(const std::string& command, std::string& re
 // line on failure).
 // ---------------------------------------------------------------------------
 
-bool BotEngine::handleCsvPositionsCommand(const std::string& command, std::string& reply) {
+bool BotEngine::handleCsvPositionsCommand(const std::string &command, std::string &reply) {
 	const char* kPfx = "csvpositions ";
 	if (command.compare(0, std::strlen(kPfx), kPfx) != 0) {
 		return false;
@@ -1123,13 +1119,13 @@ bool BotEngine::handleCsvPositionsCommand(const std::string& command, std::strin
 			const std::string wantPhase = a.size() > 2 ? botCsvLower(a[2]) : "";
 			const auto t = BotCsvTable::load(
 				fmt::format("{}/hunt_waypoints/{}.csv", BOT_AUTHORED_DIR, sid),
-				{ "phase", "waypoint_type", "pos_x", "pos_y", "pos_z" }, { "label", "extra_data" });
+				{ "phase", "waypoint_type", "pos_x", "pos_y", "pos_z" }, { "label", "extra_data" }
+			);
 			for (size_t i = 0; i < t.rowCount(); i++) {
 				if (!wantPhase.empty() && botCsvLower(t.raw(i, "phase")) != wantPhase) {
 					continue;
 				}
-				out += fmt::format("{},{},{},{}\n", t.raw(i, "pos_x"), t.raw(i, "pos_y"),
-					t.raw(i, "pos_z"), t.raw(i, "waypoint_type"));
+				out += fmt::format("{},{},{},{}\n", t.raw(i, "pos_x"), t.raw(i, "pos_y"), t.raw(i, "pos_z"), t.raw(i, "waypoint_type"));
 			}
 		} else if (kind == "route" && a.size() >= 4) {
 			uint32_t townId = 0;
@@ -1142,7 +1138,8 @@ bool BotEngine::handleCsvPositionsCommand(const std::string& command, std::strin
 			const std::string wantTail = fmt::format("|{}~{}", botCsvLower(a[2]), botCsvLower(a[3]));
 			const auto t = BotCsvTable::load(
 				fmt::format("{}/city_route_waypoints/town_{}.csv", BOT_AUTHORED_DIR, townId),
-				{ "source_name", "waypoint_type", "pos_x", "pos_y", "pos_z" }, { "action_label" });
+				{ "source_name", "waypoint_type", "pos_x", "pos_y", "pos_z" }, { "action_label" }
+			);
 			for (size_t i = 0; i < t.rowCount(); i++) {
 				std::string n = botCsvLower(t.raw(i, "source_name"));
 				if (!n.empty() && n.back() == ':') {
@@ -1152,8 +1149,7 @@ bool BotEngine::handleCsvPositionsCommand(const std::string& command, std::strin
 				    || n.compare(n.size() - wantTail.size(), wantTail.size(), wantTail) != 0) {
 					continue;
 				}
-				out += fmt::format("{},{},{},{}\n", t.raw(i, "pos_x"), t.raw(i, "pos_y"),
-					t.raw(i, "pos_z"), t.raw(i, "waypoint_type"));
+				out += fmt::format("{},{},{},{}\n", t.raw(i, "pos_x"), t.raw(i, "pos_y"), t.raw(i, "pos_z"), t.raw(i, "waypoint_type"));
 			}
 		} else if (kind == "poi" && a.size() >= 2) {
 			uint32_t townId = 0;
@@ -1163,8 +1159,7 @@ bool BotEngine::handleCsvPositionsCommand(const std::string& command, std::strin
 				reply = "ERR invalid townId";
 				return true;
 			}
-			const auto t = BotCsvTable::load(fmt::format("{}/city_pois.csv", BOT_AUTHORED_DIR),
-				{ "town_id", "name", "pos_x", "pos_y", "pos_z", "poi_type", "enabled" }, { "weight" });
+			const auto t = BotCsvTable::load(fmt::format("{}/city_pois.csv", BOT_AUTHORED_DIR), { "town_id", "name", "pos_x", "pos_y", "pos_z", "poi_type", "enabled" }, { "weight" });
 			for (size_t i = 0; i < t.rowCount(); i++) {
 				if (static_cast<uint32_t>(t.getInt(i, "town_id", 0, UINT32_MAX)) != townId) {
 					continue;
@@ -1172,14 +1167,13 @@ bool BotEngine::handleCsvPositionsCommand(const std::string& command, std::strin
 				if (t.getInt(i, "enabled", 0, 1) == 0) {
 					continue;
 				}
-				out += fmt::format("{},{},{},{},{}\n", t.raw(i, "pos_x"), t.raw(i, "pos_y"),
-					t.raw(i, "pos_z"), t.raw(i, "poi_type"), t.raw(i, "name"));
+				out += fmt::format("{},{},{},{},{}\n", t.raw(i, "pos_x"), t.raw(i, "pos_y"), t.raw(i, "pos_z"), t.raw(i, "poi_type"), t.raw(i, "name"));
 			}
 		} else {
 			reply = "ERR usage: csvpositions hunt|<script>[|phase]  route|<townId>|<src>|<dst>  poi|<townId>";
 			return true;
 		}
-	} catch (const BotCsvError& e) {
+	} catch (const BotCsvError &e) {
 		reply = "ERR " + e.format();
 		return true;
 	}
@@ -1209,15 +1203,16 @@ bool BotEngine::handleCsvPositionsCommand(const std::string& command, std::strin
 // gate, and it runs before the files ever reach the server.
 // ---------------------------------------------------------------------------
 
-bool BotEngine::handleCsvCheckCommand(const std::string& command, std::string& reply) {
+bool BotEngine::handleCsvCheckCommand(const std::string &command, std::string &reply) {
 	if (command != "csvcheck") {
 		return false;
 	}
 	// Suppress the loaders' own logging for this throwaway pass, and restore it even
 	// if a loader throws — otherwise one bad file would silence every later real load.
 	struct QuietGuard {
-		bool& flag;
-		explicit QuietGuard(bool& f) : flag(f) {
+		bool &flag;
+		explicit QuietGuard(bool &f) :
+			flag(f) {
 			flag = true;
 		}
 		~QuietGuard() {
@@ -1239,8 +1234,7 @@ bool BotEngine::handleCsvCheckCommand(const std::string& command, std::string& r
 	const int64_t t0 = botMonoMs();
 	try {
 		if (!std::filesystem::is_directory(BOT_AUTHORED_DIR)) {
-			reply = fmt::format("{}: authored data directory missing (cwd must be the server root)",
-				BOT_AUTHORED_DIR);
+			reply = fmt::format("{}: authored data directory missing (cwd must be the server root)", BOT_AUTHORED_DIR);
 			return true;
 		}
 		const uint32_t nextId = loadMetaCsv();
@@ -1249,18 +1243,18 @@ bool BotEngine::handleCsvCheckCommand(const std::string& command, std::string& r
 		loadCityRoutesCsv(graphs, advStone);
 		loadTravelPositionsCsv(travelPos, travelNames);
 		loadEquipmentCsv(equipment);
-	} catch (const BotCsvError& e) {
+	} catch (const BotCsvError &e) {
 		// Returned verbatim: bot_system.lua aborts the reload on anything not "OK".
 		reply = e.format();
 		return true;
 	}
 
 	size_t pairs = 0;
-	for (const auto& kv : graphs) {
+	for (const auto &kv : graphs) {
 		pairs += kv.second.pairs.size();
 	}
 	reply = fmt::format("OK scripts={} poiTowns={} routeTowns={} routeSrc={} travelTowns={} "
-		"equip={} in {}ms", scripts.size(), pois.size(), graphs.size(), pairs,
-		travelPos.size(), equipment.size(), botMonoMs() - t0);
+	                    "equip={} in {}ms",
+	                    scripts.size(), pois.size(), graphs.size(), pairs, travelPos.size(), equipment.size(), botMonoMs() - t0);
 	return true;
 }

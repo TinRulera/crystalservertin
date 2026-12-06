@@ -133,6 +133,10 @@ public:
 
 	std::shared_ptr<NpcType> getNpcType(const std::string &name, bool create = false);
 
+	const std::map<std::string, std::shared_ptr<NpcType>> &getNpcTypes() const {
+		return npcs;
+	}
+
 	// Reset npcs informations on reload
 	bool load(bool loadLibs = true, bool loadNpcs = true, bool reloading = false) const;
 	bool reload();

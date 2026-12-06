@@ -30,234 +30,261 @@
 
 #include "creatures/players/bot/bot_engine_impl.hpp"
 
-#include "creatures/npcs/npc.hpp"     // hireling NPCs standing in a house
-#include "lua/creature/actions.hpp"   // g_actions().useItemEx — the dummy training kickoff
-#include "map/house/house.hpp"        // House::getOwner/getTownId/getEntryPosition/getDoors
+#include "creatures/npcs/npc.hpp" // hireling NPCs standing in a house
+#include "lua/creature/actions.hpp" // g_actions().useItemEx — the dummy training kickoff
+#include "map/house/house.hpp" // House::getOwner/getTownId/getEntryPosition/getDoors
 
 namespace {
 
-// How many houses to sample before giving up on this roll. The town's list is unordered, so a
-// handful of random draws is enough to find an eligible one when any exist, and bounded when the
-// town's houses are all full, all too far, or all unindexed.
-constexpr int HOUSE_SAMPLES = 8;
+	// How many houses to sample before giving up on this roll. The town's list is unordered, so a
+	// handful of random draws is enough to find an eligible one when any exist, and bounded when the
+	// town's houses are all full, all too far, or all unindexed.
+	constexpr int HOUSE_SAMPLES = 8;
 
-// Chebyshev distance, the same metric every other reach cap in the engine uses.
-int32_t houseCheb(const Position& a, const Position& b) {
-	return std::max(std::abs(static_cast<int32_t>(a.x) - static_cast<int32_t>(b.x)),
-	                std::abs(static_cast<int32_t>(a.y) - static_cast<int32_t>(b.y)));
-}
+	// Chebyshev distance, the same metric every other reach cap in the engine uses.
+	int32_t houseCheb(const Position &a, const Position &b) {
+		return std::max(std::abs(static_cast<int32_t>(a.x) - static_cast<int32_t>(b.x)), std::abs(static_cast<int32_t>(a.y) - static_cast<int32_t>(b.y)));
+	}
 
-// Is this indexed tile actually stand-on-able RIGHT NOW?
-//
-// The interior index is a CANDIDATE set, not an authority — the same relationship the fishing
-// index has with findNearbyFishingSpot. It is harvested from the BasicTile cache, which carries
-// the OTBM's original furniture; a house's real contents are restored from the tile_store blob
-// into LIVE tiles at world load, and an unmaterialized cell therefore reads as an empty room.
-// Measured: tiles the index called idle turned out to hold restored furniture, and the planner
-// correctly reported the target unreachable.
-//
-// Checking live here materializes only the handful of tiles of the ONE house being considered,
-// which is bounded and cheap — unlike a whole-map getTile pass, which is why the harvest itself
-// must stay on the cache.
-// `allowAvoid` relaxes the BLOCKPATH test, and the reason is measured rather than assumed.
-//
-// TILESTATE_BLOCKPATH comes from the appearances protobuf `avoid` flag
-// (items.cpp: `iType.blockPathFind = object.flags().avoid()`), which means "pathfinding should
-// PREFER not to cross this", not "a creature cannot stand here". A comfy chair (28933) and a
-// square side table (31207) declare no blocking attributes at all in items.xml -- they carry
-// only `avoid`.
-//
-// Verified against our OWN pathfinder with `/cavebot <bot> route`: it routes ONTO a comfy chair
-// (21 tiles, OK) and ONTO a side table (32 tiles, OK), crossing other furniture on the way. So
-// treating BLOCKPATH as unreachable is stricter than the engine actually is, and it made a
-// shrine ringed by chairs look impossible when a bot could have walked to it.
-//
-// Default stays false so the dummy, locker, hireling and idle modes keep their exact current
-// behaviour -- this is not the change to alter those under. Shrines pass true. Relaxing it for
-// dummies and lockers too is now a one-argument change at those call sites.
-bool houseTileStandable(const Position& p, uint32_t houseId, bool allowAvoid = false) {
-	const auto& tile = g_game().map.getTile(p);
-	if (!tile || !tile->getGround()) {
-		return false;
+	// Is this indexed tile actually stand-on-able RIGHT NOW?
+	//
+	// The interior index is a CANDIDATE set, not an authority — the same relationship the fishing
+	// index has with findNearbyFishingSpot. It is harvested from the BasicTile cache, which carries
+	// the OTBM's original furniture; a house's real contents are restored from the tile_store blob
+	// into LIVE tiles at world load, and an unmaterialized cell therefore reads as an empty room.
+	// Measured: tiles the index called idle turned out to hold restored furniture, and the planner
+	// correctly reported the target unreachable.
+	//
+	// Checking live here materializes only the handful of tiles of the ONE house being considered,
+	// which is bounded and cheap — unlike a whole-map getTile pass, which is why the harvest itself
+	// must stay on the cache.
+	// `allowAvoid` relaxes the BLOCKPATH test, and the reason is measured rather than assumed.
+	//
+	// TILESTATE_BLOCKPATH comes from the appearances protobuf `avoid` flag
+	// (items.cpp: `iType.blockPathFind = object.flags().avoid()`), which means "pathfinding should
+	// PREFER not to cross this", not "a creature cannot stand here". A comfy chair (28933) and a
+	// square side table (31207) declare no blocking attributes at all in items.xml -- they carry
+	// only `avoid`.
+	//
+	// Verified against our OWN pathfinder with `/cavebot <bot> route`: it routes ONTO a comfy chair
+	// (21 tiles, OK) and ONTO a side table (32 tiles, OK), crossing other furniture on the way. So
+	// treating BLOCKPATH as unreachable is stricter than the engine actually is, and it made a
+	// shrine ringed by chairs look impossible when a bot could have walked to it.
+	//
+	// Default stays false so the dummy, locker, hireling and idle modes keep their exact current
+	// behaviour -- this is not the change to alter those under. Shrines pass true. Relaxing it for
+	// dummies and lockers too is now a one-argument change at those call sites.
+	bool houseTileStandable(const Position &p, uint32_t houseId, bool allowAvoid = false) {
+		const auto &tile = g_game().map.getTile(p);
+		if (!tile || !tile->getGround()) {
+			return false;
+		}
+		const auto &house = tile->getHouse();
+		if (!house || house->getId() != houseId) {
+			return false; // re-indexed, rebuilt, or simply not this house after all
+		}
+		if (tile->hasFlag(TILESTATE_BLOCKSOLID)
+		    || (!allowAvoid && tile->hasFlag(TILESTATE_BLOCKPATH))
+		    || tile->hasFlag(TILESTATE_FLOORCHANGE) || tile->hasFlag(TILESTATE_TELEPORT)) {
+			return false;
+		}
+		return tile->getTopVisibleCreature(nullptr) == nullptr;
 	}
-	const auto& house = tile->getHouse();
-	if (!house || house->getId() != houseId) {
-		return false; // re-indexed, rebuilt, or simply not this house after all
-	}
-	if (tile->hasFlag(TILESTATE_BLOCKSOLID)
-	    || (!allowAvoid && tile->hasFlag(TILESTATE_BLOCKPATH))
-	    || tile->hasFlag(TILESTATE_FLOORCHANGE) || tile->hasFlag(TILESTATE_TELEPORT)) {
-		return false;
-	}
-	return tile->getTopVisibleCreature(nullptr) == nullptr;
-}
 
-// Every tile a bot could stand on to USE this piece of furniture, checked live, all eight sides.
-//
-// Deliberately NOT filtered from the harvested idle list. A locker or a dummy is usable from
-// whichever sides happen to be open — right, left, north, south — and that varies per house; the
-// harvested list is a cache-derived approximation that drops any tile the OTBM snapshot thought was
-// occupied, so intersecting with it threw away legitimate approach tiles and reported "nothing
-// standable beside the locker" for furniture with a perfectly good free side. The live map is the
-// authority for a question this specific, and the cost is eight getTile calls on one tile.
-std::vector<Position> houseStandsAround(const Position& feature, uint32_t houseId,
-                                       bool allowAvoid = false) {
-	std::vector<Position> out;
-	for (int32_t dx = -1; dx <= 1; ++dx) {
-		for (int32_t dy = -1; dy <= 1; ++dy) {
-			if (dx == 0 && dy == 0) {
-				continue;
-			}
-			const Position p(static_cast<uint16_t>(static_cast<int32_t>(feature.x) + dx),
-			                 static_cast<uint16_t>(static_cast<int32_t>(feature.y) + dy),
-			                 feature.z);
-			if (houseTileStandable(p, houseId, allowAvoid)) {
-				out.push_back(p);
+	// Every tile a bot could stand on to USE this piece of furniture, checked live, all eight sides.
+	//
+	// Deliberately NOT filtered from the harvested idle list. A locker or a dummy is usable from
+	// whichever sides happen to be open — right, left, north, south — and that varies per house; the
+	// harvested list is a cache-derived approximation that drops any tile the OTBM snapshot thought was
+	// occupied, so intersecting with it threw away legitimate approach tiles and reported "nothing
+	// standable beside the locker" for furniture with a perfectly good free side. The live map is the
+	// authority for a question this specific, and the cost is eight getTile calls on one tile.
+	std::vector<Position> houseStandsAround(const Position &feature, uint32_t houseId, bool allowAvoid = false) {
+		std::vector<Position> out;
+		for (int32_t dx = -1; dx <= 1; ++dx) {
+			for (int32_t dy = -1; dy <= 1; ++dy) {
+				if (dx == 0 && dy == 0) {
+					continue;
+				}
+				const Position p(static_cast<uint16_t>(static_cast<int32_t>(feature.x) + dx), static_cast<uint16_t>(static_cast<int32_t>(feature.y) + dy), feature.z);
+				if (houseTileStandable(p, houseId, allowAvoid)) {
+					out.push_back(p);
+				}
 			}
 		}
-	}
-	return out;
-}
-
-// Why a specific tile cannot be stood on. Diagnostic only — houseTileStandable is the authority
-// and this mirrors it exactly, which is why the two sit next to each other.
-//
-// Exists because "nothing standable beside the locker" is unfalsifiable from the outside: it could
-// mean walls, furniture, a creature, or the tile belonging to a neighbouring flat, and those want
-// completely different responses.
-const char* houseStandFailReason(const Position& p, uint32_t houseId) {
-	const auto& tile = g_game().map.getTile(p);
-	if (!tile) return "no-tile";
-	if (!tile->getGround()) return "no-ground";
-	const auto& house = tile->getHouse();
-	if (!house) return "not-a-house-tile";
-	if (house->getId() != houseId) return "other-house";
-	if (tile->hasFlag(TILESTATE_BLOCKSOLID)) return "blocksolid";
-	if (tile->hasFlag(TILESTATE_BLOCKPATH)) return "blockpath";
-	if (tile->hasFlag(TILESTATE_FLOORCHANGE)) return "floorchange";
-	if (tile->hasFlag(TILESTATE_TELEPORT)) return "teleport";
-	if (tile->getTopVisibleCreature(nullptr) != nullptr) return "creature";
-	return "OK";
-}
-
-struct HouseShrineStand {
-	Position stand;
-	Position shrine;
-	uint8_t  kind = 0;   // SHRINE_KIND_REWARD / _IMBUING
-};
-
-// Per-(house, floor) memo for the scan below.
-//
-// The scan runs for every sampled house before the TABLE C roll -- the roll has to know whether the
-// house HAS a shrine to offer SHRINE as a candidate -- so without a memo it was paid HOUSE_SAMPLES
-// times per house pick. Measured cost of that: the processBot p95 doubled from 67ms to 134ms the day
-// it shipped, and a bisect disabling house visits pulled it back to 101ms and halved the >200ms tick
-// spikes. So this is not speculative hygiene.
-//
-// TTL rather than engine-lifetime, unlike the TOWN shrine memo, because the exposures differ in
-// kind: map furniture cannot move while the engine lives, but house furniture demonstrably does --
-// an owner rearranges (which is exactly how the idleTiles bug was found), BotHouseReclaim re-places
-// items on restore, and tile_store is rewritten on world save. Both staleness modes are benign and
-// self-correcting, so a 15-minute backstop is proportionate. The empty result is cached too, and
-// that is where most of the win is: the large majority of bot houses have no shrine at all.
-struct HouseShrineMemo {
-	std::vector<HouseShrineStand> stands;
-	int64_t builtAt = 0;
-};
-std::unordered_map<uint64_t, HouseShrineMemo> s_houseShrineMemo;
-constexpr int64_t HOUSE_SHRINE_MEMO_TTL_MS = 900000; // 15 min
-
-// Live scan of ONE house for shrines, returning {stand, shrine, kind}.
-//
-// Anchored on House::getTiles() -- the house's OWN live tile list -- and on
-// houseStandsAround/houseTileStandable, which are the exact predicates the dummy and locker modes
-// use. That is the whole point of this rewrite.
-//
-// The first version walked floor.idleTiles and probed THEIR cardinal neighbours, and it was wrong
-// in a way that only showed up in the field: idleTiles comes from the map sweep, which reads the
-// BasicTile cache holding the OTBM's ORIGINAL furniture. A shrine bought from the store and a
-// chair the owner has since dragged aside are both invisible to it. Reported live: an operator
-// cleared the furniture around a reward shrine, the tiles became genuinely standable, and this
-// still refused -- because those tiles were never in idleTiles to be probed in the first place.
-// bot_house.cpp says as much at the top of the file: the interior index is a candidate set, not an
-// authority. Discovery of anything the owner can MOVE has to go to the live map.
-//
-// Cardinal stand tiles are preferred because internalCreatureTurn is 4-directional and only a
-// cardinal neighbour can actually be faced. A diagonal is accepted as a fallback rather than
-// refusing the shrine outright -- standing beside it looking slightly past it is much closer to
-// what was asked for than walking 30 tiles to a different one.
-std::vector<HouseShrineStand> houseShrineScan(uint32_t houseId, uint8_t z) {
-	const int64_t t0 = botMonoMs();
-	std::vector<HouseShrineStand> out;
-
-	const auto& house = g_game().map.houses.getHouse(houseId);
-	if (!house) {
 		return out;
 	}
 
-	for (const auto& htile : house->getTiles()) {
-		if (!htile) {
-			continue;
+	// Why a specific tile cannot be stood on. Diagnostic only — houseTileStandable is the authority
+	// and this mirrors it exactly, which is why the two sit next to each other.
+	//
+	// Exists because "nothing standable beside the locker" is unfalsifiable from the outside: it could
+	// mean walls, furniture, a creature, or the tile belonging to a neighbouring flat, and those want
+	// completely different responses.
+	const char* houseStandFailReason(const Position &p, uint32_t houseId) {
+		const auto &tile = g_game().map.getTile(p);
+		if (!tile) {
+			return "no-tile";
 		}
-		const Position pos = htile->getPosition();
-		if (pos.z != z) {
-			continue;
+		if (!tile->getGround()) {
+			return "no-ground";
 		}
-		const auto* items = htile->getItemList();
-		if (!items) {
-			continue;
+		const auto &house = tile->getHouse();
+		if (!house) {
+			return "not-a-house-tile";
 		}
-		uint8_t kind = 0;
-		for (const auto& item : *items) {
-			const uint16_t id = item->getID();
-			for (const uint16_t r : kRewardShrineIds) if (id == r) { kind = SHRINE_KIND_REWARD; break; }
-			if (!kind) for (const uint16_t i : kImbuingShrineIds) if (id == i) { kind = SHRINE_KIND_IMBUING; break; }
-			if (kind) break;
+		if (house->getId() != houseId) {
+			return "other-house";
 		}
-		if (!kind) {
-			continue;
+		if (tile->hasFlag(TILESTATE_BLOCKSOLID)) {
+			return "blocksolid";
+		}
+		if (tile->hasFlag(TILESTATE_BLOCKPATH)) {
+			return "blockpath";
+		}
+		if (tile->hasFlag(TILESTATE_FLOORCHANGE)) {
+			return "floorchange";
+		}
+		if (tile->hasFlag(TILESTATE_TELEPORT)) {
+			return "teleport";
+		}
+		if (tile->getTopVisibleCreature(nullptr) != nullptr) {
+			return "creature";
+		}
+		return "OK";
+	}
+
+	struct HouseShrineStand {
+		Position stand;
+		Position shrine;
+		uint8_t kind = 0; // SHRINE_KIND_REWARD / _IMBUING
+	};
+
+	// Per-(house, floor) memo for the scan below.
+	//
+	// The scan runs for every sampled house before the TABLE C roll -- the roll has to know whether the
+	// house HAS a shrine to offer SHRINE as a candidate -- so without a memo it was paid HOUSE_SAMPLES
+	// times per house pick. Measured cost of that: the processBot p95 doubled from 67ms to 134ms the day
+	// it shipped, and a bisect disabling house visits pulled it back to 101ms and halved the >200ms tick
+	// spikes. So this is not speculative hygiene.
+	//
+	// TTL rather than engine-lifetime, unlike the TOWN shrine memo, because the exposures differ in
+	// kind: map furniture cannot move while the engine lives, but house furniture demonstrably does --
+	// an owner rearranges (which is exactly how the idleTiles bug was found), BotHouseReclaim re-places
+	// items on restore, and tile_store is rewritten on world save. Both staleness modes are benign and
+	// self-correcting, so a 15-minute backstop is proportionate. The empty result is cached too, and
+	// that is where most of the win is: the large majority of bot houses have no shrine at all.
+	struct HouseShrineMemo {
+		std::vector<HouseShrineStand> stands;
+		int64_t builtAt = 0;
+	};
+	std::unordered_map<uint64_t, HouseShrineMemo> s_houseShrineMemo;
+	constexpr int64_t HOUSE_SHRINE_MEMO_TTL_MS = 900000; // 15 min
+
+	// Live scan of ONE house for shrines, returning {stand, shrine, kind}.
+	//
+	// Anchored on House::getTiles() -- the house's OWN live tile list -- and on
+	// houseStandsAround/houseTileStandable, which are the exact predicates the dummy and locker modes
+	// use. That is the whole point of this rewrite.
+	//
+	// The first version walked floor.idleTiles and probed THEIR cardinal neighbours, and it was wrong
+	// in a way that only showed up in the field: idleTiles comes from the map sweep, which reads the
+	// BasicTile cache holding the OTBM's ORIGINAL furniture. A shrine bought from the store and a
+	// chair the owner has since dragged aside are both invisible to it. Reported live: an operator
+	// cleared the furniture around a reward shrine, the tiles became genuinely standable, and this
+	// still refused -- because those tiles were never in idleTiles to be probed in the first place.
+	// bot_house.cpp says as much at the top of the file: the interior index is a candidate set, not an
+	// authority. Discovery of anything the owner can MOVE has to go to the live map.
+	//
+	// Cardinal stand tiles are preferred because internalCreatureTurn is 4-directional and only a
+	// cardinal neighbour can actually be faced. A diagonal is accepted as a fallback rather than
+	// refusing the shrine outright -- standing beside it looking slightly past it is much closer to
+	// what was asked for than walking 30 tiles to a different one.
+	std::vector<HouseShrineStand> houseShrineScan(uint32_t houseId, uint8_t z) {
+		const int64_t t0 = botMonoMs();
+		std::vector<HouseShrineStand> out;
+
+		const auto &house = g_game().map.houses.getHouse(houseId);
+		if (!house) {
+			return out;
 		}
 
-		// All eight sides, live, via the same helper the dummy and locker modes use. Cardinals win;
-		// a diagonal is kept only if nothing cardinal is free.
-		Position best;
-		bool haveBest = false, bestCardinal = false;
-		for (const auto& cand : houseStandsAround(pos, houseId, /*allowAvoid=*/true)) {
-			const bool cardinal = (cand.x == pos.x) != (cand.y == pos.y);
-			if (!haveBest || (cardinal && !bestCardinal)) {
-				best = cand;
-				haveBest = true;
-				bestCardinal = cardinal;
+		for (const auto &htile : house->getTiles()) {
+			if (!htile) {
+				continue;
 			}
-			if (bestCardinal) {
-				break;
+			const Position pos = htile->getPosition();
+			if (pos.z != z) {
+				continue;
+			}
+			const auto* items = htile->getItemList();
+			if (!items) {
+				continue;
+			}
+			uint8_t kind = 0;
+			for (const auto &item : *items) {
+				const uint16_t id = item->getID();
+				for (const uint16_t r : kRewardShrineIds) {
+					if (id == r) {
+						kind = SHRINE_KIND_REWARD;
+						break;
+					}
+				}
+				if (!kind) {
+					for (const uint16_t i : kImbuingShrineIds) {
+						if (id == i) {
+							kind = SHRINE_KIND_IMBUING;
+							break;
+						}
+					}
+				}
+				if (kind) {
+					break;
+				}
+			}
+			if (!kind) {
+				continue;
+			}
+
+			// All eight sides, live, via the same helper the dummy and locker modes use. Cardinals win;
+			// a diagonal is kept only if nothing cardinal is free.
+			Position best;
+			bool haveBest = false, bestCardinal = false;
+			for (const auto &cand : houseStandsAround(pos, houseId, /*allowAvoid=*/true)) {
+				const bool cardinal = (cand.x == pos.x) != (cand.y == pos.y);
+				if (!haveBest || (cardinal && !bestCardinal)) {
+					best = cand;
+					haveBest = true;
+					bestCardinal = cardinal;
+				}
+				if (bestCardinal) {
+					break;
+				}
+			}
+			if (haveBest) {
+				out.push_back(HouseShrineStand { best, pos, kind });
 			}
 		}
-		if (haveBest) {
-			out.push_back(HouseShrineStand { best, pos, kind });
+
+		if (const int64_t dt = botMonoMs() - t0; dt > 20) {
+			g_logger().warn("[SHRINE_HOUSESCAN_SLOW] house={} z={} hits={} {}ms", houseId, z, out.size(), dt);
 		}
+		return out;
 	}
 
-	if (const int64_t dt = botMonoMs() - t0; dt > 20) {
-		g_logger().warn("[SHRINE_HOUSESCAN_SLOW] house={} z={} hits={} {}ms",
-		                houseId, z, out.size(), dt);
+	// Memo-backed entry point. Every caller goes through this; nothing calls houseShrineScan directly.
+	const std::vector<HouseShrineStand> &houseShrineStands(uint32_t houseId, uint8_t z) {
+		const uint64_t key = (static_cast<uint64_t>(houseId) << 8) | z;
+		const int64_t now = botMonoMs();
+		auto it = s_houseShrineMemo.find(key);
+		if (it != s_houseShrineMemo.end() && now - it->second.builtAt < HOUSE_SHRINE_MEMO_TTL_MS) {
+			return it->second.stands;
+		}
+		auto &slot = s_houseShrineMemo[key];
+		slot.stands = houseShrineScan(houseId, z);
+		slot.builtAt = now;
+		return slot.stands;
 	}
-	return out;
-}
-
-// Memo-backed entry point. Every caller goes through this; nothing calls houseShrineScan directly.
-const std::vector<HouseShrineStand>& houseShrineStands(uint32_t houseId, uint8_t z) {
-	const uint64_t key = (static_cast<uint64_t>(houseId) << 8) | z;
-	const int64_t now = botMonoMs();
-	auto it = s_houseShrineMemo.find(key);
-	if (it != s_houseShrineMemo.end() && now - it->second.builtAt < HOUSE_SHRINE_MEMO_TTL_MS) {
-		return it->second.stands;
-	}
-	auto& slot = s_houseShrineMemo[key];
-	slot.stands = houseShrineScan(houseId, z);
-	slot.builtAt = now;
-	return slot.stands;
-}
 
 } // namespace
 
@@ -275,7 +302,7 @@ void BotEngine::buildBotHouseIndex() {
 	botHousesByTown_.clear();
 	const auto botAcct = static_cast<uint32_t>(g_configManager().getNumber(BOT_HOUSE_ACCOUNT_ID));
 	uint32_t owned = 0;
-	for (const auto& [houseId, house] : g_game().map.houses.getHouses()) {
+	for (const auto &[houseId, house] : g_game().map.houses.getHouses()) {
 		if (!house || house->getOwner() == 0 || house->getOwnerAccountId() != botAcct) {
 			continue;
 		}
@@ -294,7 +321,7 @@ void BotEngine::buildBotHouseIndex() {
 }
 
 bool BotEngine::isBotOwnedHouse(uint32_t houseId) const {
-	const auto& house = g_game().map.houses.getHouse(houseId);
+	const auto &house = g_game().map.houses.getHouse(houseId);
 	if (!house || house->getOwner() == 0) {
 		return false;
 	}
@@ -312,7 +339,7 @@ bool BotEngine::isBotOwnedHouse(uint32_t houseId) const {
 // house tiles are PZ, so a bot can still physically arrive on a tile another creature occupies.
 // What the claims buy is that two bots never CHOOSE the same spot.
 
-bool BotEngine::isHouseTileClaimed(const Position& tile, uint32_t byGuid) const {
+bool BotEngine::isHouseTileClaimed(const Position &tile, uint32_t byGuid) const {
 	const auto it = s_houseTileClaims.find(botTileKey(tile));
 	return it != s_houseTileClaims.end() && it->second.expiresAt > OTSYS_TIME()
 		&& it->second.guid != byGuid;
@@ -325,7 +352,7 @@ uint32_t BotEngine::houseOccupantCount(uint32_t houseId, uint32_t excludeGuid) c
 	}
 	const int64_t now = OTSYS_TIME();
 	uint32_t n = 0;
-	for (const auto& c : it->second) {
+	for (const auto &c : it->second) {
 		if (c.expiresAt > now && c.guid != excludeGuid) {
 			++n;
 		}
@@ -334,9 +361,9 @@ uint32_t BotEngine::houseOccupantCount(uint32_t houseId, uint32_t excludeGuid) c
 }
 
 void BotEngine::releaseHouseClaims(uint32_t guid) {
-	std::erase_if(s_houseTileClaims, [guid](const auto& kv) { return kv.second.guid == guid; });
+	std::erase_if(s_houseTileClaims, [guid](const auto &kv) { return kv.second.guid == guid; });
 	for (auto it = s_houseOccupants.begin(); it != s_houseOccupants.end();) {
-		std::erase_if(it->second, [guid](const HouseClaim& c) { return c.guid == guid; });
+		std::erase_if(it->second, [guid](const HouseClaim &c) { return c.guid == guid; });
 		it = it->second.empty() ? s_houseOccupants.erase(it) : std::next(it);
 	}
 }
@@ -348,7 +375,7 @@ void BotEngine::releaseHouseClaims(uint32_t guid) {
 // Offered to the POI roll in bot_poi.cpp. Const because it runs inside selectNextPOI's candidate
 // build, which must not commit anything: the claim is taken by the caller only if the candidate
 // actually wins the weighted roll.
-bool BotEngine::pickHouseVisit(const BotState& bot, HouseRun& out) const {
+bool BotEngine::pickHouseVisit(const BotState &bot, HouseRun &out) const {
 	// The town the bot is physically standing in, not its home town — bots roam, and visiting a
 	// house where you actually are is both achievable and more realistic. Same idiom as the NPC
 	// visit's town resolution.
@@ -361,7 +388,7 @@ bool BotEngine::pickHouseVisit(const BotState& bot, HouseRun& out) const {
 		return false;
 	}
 
-	const auto& ids = tit->second;
+	const auto &ids = tit->second;
 	const int32_t maxDist = livenessCfg_.houseMaxDist;
 	const auto maxOccupants = static_cast<uint32_t>(std::max(1, livenessCfg_.houseMaxOccupants));
 
@@ -380,7 +407,7 @@ bool BotEngine::pickHouseVisit(const BotState& bot, HouseRun& out) const {
 		if (hit == houseInteriors_.end()) {
 			continue;
 		}
-		const auto& interior = hit->second;
+		const auto &interior = hit->second;
 
 		// SAME FLOOR: the entry must be on the bot's own floor, and only that floor's contents are
 		// ever considered. A house whose door is on another level is simply not offered.
@@ -394,7 +421,7 @@ bool BotEngine::pickHouseVisit(const BotState& bot, HouseRun& out) const {
 		if (fit == interior.floors.end() || fit->second.idleTiles.empty()) {
 			continue;
 		}
-		const auto& floor = fit->second;
+		const auto &floor = fit->second;
 
 		// Pick the activity first, then the tile it implies — a dummy visit wants to stand beside
 		// the dummy, not at a random spot with a dummy elsewhere in the room.
@@ -405,12 +432,12 @@ bool BotEngine::pickHouseVisit(const BotState& bot, HouseRun& out) const {
 		// BOT_ACTIVITY_PCT TABLE C. Hirelings are resolved LIVE, never cached: they are NPCs
 		// the owner can dismiss or move, so a cached position goes stale in a way tiles do not.
 		std::vector<std::pair<Position, std::string>> hirelings;
-		for (const auto& t : floor.idleTiles) {
-			const auto& tile = g_game().map.getTile(t);
+		for (const auto &t : floor.idleTiles) {
+			const auto &tile = g_game().map.getTile(t);
 			if (!tile) {
 				continue;
 			}
-			if (const auto& npc = tile->getTopVisibleCreature(nullptr); npc && npc->getNpc()) {
+			if (const auto &npc = tile->getTopVisibleCreature(nullptr); npc && npc->getNpc()) {
 				hirelings.emplace_back(t, npc->getName());
 			}
 		}
@@ -427,7 +454,7 @@ bool BotEngine::pickHouseVisit(const BotState& bot, HouseRun& out) const {
 		// one's four cardinal neighbours for a shrine item. The idle tile that finds one IS the
 		// stand tile, already known standable, and cardinal because internalCreatureTurn is
 		// 4-directional and a bot cannot face a shrine diagonally.
-		const auto& shrineStands = houseShrineStands(houseId, bot.currentPos.z);
+		const auto &shrineStands = houseShrineStands(houseId, bot.currentPos.z);
 
 		// Weighted over what this house ACTUALLY HAS, exactly as selectNextPOI rolls over the
 		// candidates a town actually has. Most houses have no dummy and no hireling, so the
@@ -458,13 +485,18 @@ bool BotEngine::pickHouseVisit(const BotState& bot, HouseRun& out) const {
 		}
 
 		int32_t wTotal = 0;
-		for (int32_t w : weights) wTotal += w;
+		for (int32_t w : weights) {
+			wTotal += w;
+		}
 		HouseMode want = HouseMode::IDLE;
 		if (wTotal > 0) {
 			int32_t r = uniform_random(1, wTotal);
 			for (size_t mi = 0; mi < modes.size(); ++mi) {
 				r -= weights[mi];
-				if (r <= 0) { want = modes[mi]; break; }
+				if (r <= 0) {
+					want = modes[mi];
+					break;
+				}
 			}
 		}
 
@@ -475,15 +507,17 @@ bool BotEngine::pickHouseVisit(const BotState& bot, HouseRun& out) const {
 			const int32_t n = static_cast<int32_t>(shrineStands.size());
 			const int32_t start = uniform_random(0, n - 1);
 			for (int32_t i = 0; i < n; ++i) {
-				const auto& cand = shrineStands[(start + i) % n];
-				if (isHouseTileClaimed(cand.stand, bot.guid)) continue;
+				const auto &cand = shrineStands[(start + i) % n];
+				if (isHouseTileClaimed(cand.stand, bot.guid)) {
+					continue;
+				}
 				run.mode = HouseMode::SHRINE;
 				run.feature = cand.shrine;
 				run.tile = cand.stand;
 				break;
 			}
 		} else if (want == HouseMode::HIRELING) {
-			const auto& h = hirelings[uniform_random(0, static_cast<int32_t>(hirelings.size()) - 1)];
+			const auto &h = hirelings[uniform_random(0, static_cast<int32_t>(hirelings.size()) - 1)];
 			run.mode = HouseMode::HIRELING;
 			run.feature = h.first;
 			run.hirelingName = h.second;
@@ -493,11 +527,11 @@ bool BotEngine::pickHouseVisit(const BotState& bot, HouseRun& out) const {
 			// discarded the whole house -- and with it any other locker or dummy standing free two
 			// tiles away. A failure here simply leaves run.mode == IDLE, which is a legitimate
 			// outcome rather than a lost visit.
-			const auto& src = (want == HouseMode::DUMMY) ? floor.dummyTiles : floor.lockerTiles;
+			const auto &src = (want == HouseMode::DUMMY) ? floor.dummyTiles : floor.lockerTiles;
 			const int32_t n = static_cast<int32_t>(src.size());
 			const int32_t start = uniform_random(0, n - 1);
 			for (int32_t i = 0; i < n; ++i) {
-				const Position& cand = src[(start + i) % n];
+				const Position &cand = src[(start + i) % n];
 				if (want == HouseMode::DUMMY && isHouseTileClaimed(cand, bot.guid)) {
 					continue;
 				}
@@ -515,7 +549,7 @@ bool BotEngine::pickHouseVisit(const BotState& bot, HouseRun& out) const {
 		// range. For plain idle, any free tile in the room.
 		if (run.mode == HouseMode::IDLE) {
 			std::vector<Position> free;
-			for (const auto& t : floor.idleTiles) {
+			for (const auto &t : floor.idleTiles) {
 				if (!isHouseTileClaimed(t, bot.guid) && houseTileStandable(t, houseId)) {
 					free.push_back(t);
 				}
@@ -541,7 +575,7 @@ bool BotEngine::pickHouseVisit(const BotState& bot, HouseRun& out) const {
 			// All eight sides, live. Which side of a locker or dummy is open varies per house, and
 			// the harvested idle list — a cached approximation — was dropping perfectly good ones.
 			std::vector<Position> adjacent;
-			for (const auto& t : houseStandsAround(run.feature, houseId)) {
+			for (const auto &t : houseStandsAround(run.feature, houseId)) {
 				if (!isHouseTileClaimed(t, bot.guid)) {
 					adjacent.push_back(t);
 				}
@@ -561,7 +595,7 @@ bool BotEngine::pickHouseVisit(const BotState& bot, HouseRun& out) const {
 // Commit the claims the pick chose. Split from pickHouseVisit so the candidate can be OFFERED to
 // the weighted roll without reserving anything — the NPC visit's offer/commit/release discipline,
 // which exists because a candidate that loses the roll must not leave a reservation behind.
-void BotEngine::claimHouseVisit(uint32_t guid, const HouseRun& run) {
+void BotEngine::claimHouseVisit(uint32_t guid, const HouseRun &run) {
 	const int64_t expiry = OTSYS_TIME() + HOUSE_CLAIM_MS;
 	s_houseTileClaims[botTileKey(run.tile)] = HouseClaim { guid, expiry };
 	if (run.mode == HouseMode::DUMMY) {
@@ -575,16 +609,16 @@ void BotEngine::claimHouseVisit(uint32_t guid, const HouseRun& run) {
 // The run
 // ============================================================================
 
-bool BotEngine::isInsideRunHouse(const BotState& bot) const {
+bool BotEngine::isInsideRunHouse(const BotState &bot) const {
 	const auto it = s_houseRuns.find(bot.guid);
 	if (it == s_houseRuns.end()) {
 		return false;
 	}
-	const auto& tile = g_game().map.getTile(bot.currentPos);
+	const auto &tile = g_game().map.getTile(bot.currentPos);
 	if (!tile) {
 		return false;
 	}
-	const auto& house = tile->getHouse();
+	const auto &house = tile->getHouse();
 	return house && house->getId() == it->second.houseId;
 }
 
@@ -599,12 +633,12 @@ bool BotEngine::isInsideRunHouse(const BotState& bot) const {
 //
 // Bounded by botHouseSettleSec, armed the first tick the bot is actually INSIDE the house — not at
 // walk start, because the walk in is already bounded by the planner's own stale-target budget.
-bool BotEngine::tryHouseArrival(BotState& bot) {
+bool BotEngine::tryHouseArrival(BotState &bot) {
 	auto it = s_houseRuns.find(bot.guid);
 	if (it == s_houseRuns.end() || it->second.phase != HousePhase::APPROACH) {
 		return false;
 	}
-	auto& run = it->second;
+	auto &run = it->second;
 	const bool inside = isInsideRunHouse(bot);
 
 	if (!inside) {
@@ -631,8 +665,7 @@ bool BotEngine::tryHouseArrival(BotState& bot) {
 		// Could not close the gap in time. Settle here and drop the sub-activity, which was chosen
 		// for a tile the bot never reached — greeting a hireling from across the room, or swinging
 		// at a dummy that is not adjacent, would both be wrong.
-		castLog(bot, fmt::format("HOUSE: settle deadline at ({},{},{}) — idling here",
-			bot.currentPos.x, bot.currentPos.y, bot.currentPos.z));
+		castLog(bot, fmt::format("HOUSE: settle deadline at ({},{},{}) — idling here", bot.currentPos.x, bot.currentPos.y, bot.currentPos.z));
 		run.mode = HouseMode::IDLE;
 		run.tile = bot.currentPos;
 	}
@@ -648,12 +681,12 @@ bool BotEngine::tryHouseArrival(BotState& bot) {
 }
 
 // Begins the idle window, once the bot is standing where it meant to stand.
-void BotEngine::startHouseVisit(BotState& bot) {
+void BotEngine::startHouseVisit(BotState &bot) {
 	auto it = s_houseRuns.find(bot.guid);
 	if (it == s_houseRuns.end()) {
 		return;
 	}
-	auto& run = it->second;
+	auto &run = it->second;
 	auto player = bot.getPlayer();
 	if (!player) {
 		endHouseVisit(bot.guid, "no_player");
@@ -661,8 +694,7 @@ void BotEngine::startHouseVisit(BotState& bot) {
 	}
 
 	run.phase = HousePhase::IDLE;
-	const int32_t secs = uniform_random(std::max(1, livenessCfg_.houseIdleMinSec),
-	                                    std::max(livenessCfg_.houseIdleMinSec, livenessCfg_.houseIdleMaxSec));
+	const int32_t secs = uniform_random(std::max(1, livenessCfg_.houseIdleMinSec), std::max(livenessCfg_.houseIdleMinSec, livenessCfg_.houseIdleMaxSec));
 	run.until = OTSYS_TIME() + secs * 1000LL;
 
 	// Hold dwellUntil past the session for the same reason startFishingRun does: doDwelling's tail
@@ -689,32 +721,36 @@ void BotEngine::startHouseVisit(BotState& bot) {
 			// weapon must be a real item in the bag (the Lua action checks inventory), and the
 			// dummy's stackpos must be resolved or STACKPOS_USETARGET picks the ground and the
 			// action silently no-ops — bot stands there, no swing, no training.
-			run.trainWeaponId = kLastingExerciseIds[uniform_random(0,
-				static_cast<int32_t>(std::size(kLastingExerciseIds)) - 1)];
+			run.trainWeaponId = kLastingExerciseIds[uniform_random(0, static_cast<int32_t>(std::size(kLastingExerciseIds)) - 1)];
 			auto weapon = g_game().findItemOfType(player, run.trainWeaponId, true, -1);
 			std::shared_ptr<Item> dummyItem;
 			uint8_t stackPos = 0;
-			if (const auto& dtile = g_game().map.getTile(run.feature)) {
+			if (const auto &dtile = g_game().map.getTile(run.feature)) {
 				if (auto items = dtile->getItemList()) {
-					for (const auto& i : *items) {
-						if (i && i->isDummy()) { dummyItem = i; break; }
+					for (const auto &i : *items) {
+						if (i && i->isDummy()) {
+							dummyItem = i;
+							break;
+						}
 					}
 				}
 				if (dummyItem) {
 					const int32_t sp = dtile->getThingIndex(dummyItem);
-					if (sp >= 0 && sp <= 255) stackPos = static_cast<uint8_t>(sp);
+					if (sp >= 0 && sp <= 255) {
+						stackPos = static_cast<uint8_t>(sp);
+					}
 				}
 			}
 			if (weapon && dummyItem) {
-				run.trainingActive = g_actions().useItemEx(player, weapon->getPosition(),
-				                                           run.feature, stackPos, weapon, false);
+				run.trainingActive = g_actions().useItemEx(player, weapon->getPosition(), run.feature, stackPos, weapon, false);
 			}
-			g_logger().info("[HOUSE_VISIT_ARRIVE] guid={} house={} mode=dummy idle={}s train={}",
-			                bot.guid, run.houseId, secs, run.trainingActive ? "OK" : "FAILED");
+			g_logger().info("[HOUSE_VISIT_ARRIVE] guid={} house={} mode=dummy idle={}s train={}", bot.guid, run.houseId, secs, run.trainingActive ? "OK" : "FAILED");
 			bot.state = BotAIState::DWELLING;
 			return;
 		}
-		case HouseMode::LOCKER: modeName = "locker"; break;
+		case HouseMode::LOCKER:
+			modeName = "locker";
+			break;
 		case HouseMode::SHRINE: {
 			// The whole point of the mode: face the shrine. run.tile is a CARDINAL neighbour of
 			// run.feature by construction (pickHouseVisit's discovery pairs them that way and the
@@ -726,11 +762,12 @@ void BotEngine::startHouseVisit(BotState& bot) {
 			}
 			break;
 		}
-		case HouseMode::IDLE:   modeName = "idle"; break;
+		case HouseMode::IDLE:
+			modeName = "idle";
+			break;
 	}
 
-	g_logger().info("[HOUSE_VISIT_ARRIVE] guid={} house={} mode={} idle={}s",
-	                bot.guid, run.houseId, modeName, secs);
+	g_logger().info("[HOUSE_VISIT_ARRIVE] guid={} house={} mode={} idle={}s", bot.guid, run.houseId, modeName, secs);
 	bot.state = BotAIState::DWELLING;
 }
 
@@ -740,12 +777,12 @@ void BotEngine::startHouseVisit(BotState& bot) {
 // locker-reroll and hasDepotTarget blocks — any of which would otherwise starve it for as long as
 // that state takes to resolve, and since dwellUntil is held open a starved run would never reach
 // the tail that ends it either.
-bool BotEngine::tickHouseVisit(BotState& bot) {
+bool BotEngine::tickHouseVisit(BotState &bot) {
 	auto it = s_houseRuns.find(bot.guid);
 	if (it == s_houseRuns.end()) {
 		return false;
 	}
-	auto& run = it->second;
+	auto &run = it->second;
 
 	// Displacement. Covers House::tryTransferOwnership's kickPlayer (rent eviction, auction, the
 	// /house admin command), a GM teleport, and /cavebot teleport — none of which know anything
@@ -767,7 +804,7 @@ bool BotEngine::tickHouseVisit(BotState& bot) {
 	return true; // idling: this run owns the tick
 }
 
-void BotEngine::stopHouseTrainingIfActive(BotState& bot) {
+void BotEngine::stopHouseTrainingIfActive(BotState &bot) {
 	const auto it = s_houseRuns.find(bot.guid);
 	if (it == s_houseRuns.end() || !it->second.trainingActive) {
 		return;
@@ -804,7 +841,7 @@ void BotEngine::endHouseVisit(uint32_t guid, const char* reason) {
 	// Put dwellUntil back to something ordinary — startHouseVisit stretched it well past a normal
 	// dwell, and virtualAdvanceDwelling is a pure timer that knows nothing about this run.
 	if (const auto idx = guidToIndex_.find(guid); idx != guidToIndex_.end()) {
-		auto& bot = bots_[idx->second];
+		auto &bot = bots_[idx->second];
 		if (bot.dwellUntil > OTSYS_TIME() + 60000) {
 			bot.dwellUntil = OTSYS_TIME() + uniform_random(3, 8) * 1000LL;
 		}
@@ -817,7 +854,7 @@ void BotEngine::endHouseVisit(uint32_t guid, const char* reason) {
 // Debug commands
 // ============================================================================
 
-std::string BotEngine::forceHouseVisit(BotState& bot, const std::string& arg) {
+std::string BotEngine::forceHouseVisit(BotState &bot, const std::string &arg) {
 	if (bot.hibernated) {
 		return "House visits are awake-only; this bot is hibernated.";
 	}
@@ -855,8 +892,11 @@ std::string BotEngine::forceHouseVisit(BotState& bot, const std::string& arg) {
 		const size_t ksp = modeArg.find(' ');
 		if (ksp != std::string::npos) {
 			const std::string k = modeArg.substr(ksp + 1);
-			if (k == "reward") wantKind = SHRINE_KIND_REWARD;
-			else if (k == "imbuing" || k == "imbue") wantKind = SHRINE_KIND_IMBUING;
+			if (k == "reward") {
+				wantKind = SHRINE_KIND_REWARD;
+			} else if (k == "imbuing" || k == "imbue") {
+				wantKind = SHRINE_KIND_IMBUING;
+			}
 		}
 	}
 
@@ -894,16 +934,19 @@ std::string BotEngine::forceHouseVisit(BotState& bot, const std::string& arg) {
 			} else if (modeArg == "locker") {
 				has = !fit2->second.lockerTiles.empty();
 			} else if (modeArg.rfind("shrine", 0) == 0) {
-				for (const auto& c : houseShrineStands(hid, bot.currentPos.z)) {
-					if (!wantKind || c.kind == wantKind) { has = true; break; }
+				for (const auto &c : houseShrineStands(hid, bot.currentPos.z)) {
+					if (!wantKind || c.kind == wantKind) {
+						has = true;
+						break;
+					}
 				}
 			} else if (modeArg == "hireling") {
-				for (const auto& t : fit2->second.idleTiles) {
-					const auto& tile = g_game().map.getTile(t);
+				for (const auto &t : fit2->second.idleTiles) {
+					const auto &tile = g_game().map.getTile(t);
 					if (!tile) {
 						continue;
 					}
-					if (const auto& c = tile->getTopVisibleCreature(nullptr); c && c->getNpc()) {
+					if (const auto &c = tile->getTopVisibleCreature(nullptr); c && c->getNpc()) {
 						has = true;
 						break;
 					}
@@ -917,8 +960,7 @@ std::string BotEngine::forceHouseVisit(BotState& bot, const std::string& arg) {
 			}
 		}
 		if (best == 0) {
-			return fmt::format("No bot-owned house within {} tiles on z={} has a {}.",
-			                   maxDist, bot.currentPos.z, modeArg);
+			return fmt::format("No bot-owned house within {} tiles on z={} has a {}.", maxDist, bot.currentPos.z, modeArg);
 		}
 		idArg = std::to_string(best);
 	}
@@ -933,13 +975,12 @@ std::string BotEngine::forceHouseVisit(BotState& bot, const std::string& arg) {
 		}
 		const auto fit = hit->second.floors.find(bot.currentPos.z);
 		if (fit == hit->second.floors.end() || fit->second.idleTiles.empty()) {
-			return fmt::format("House {} has no indexed tiles on z={} (bot's floor).",
-			                   houseId, bot.currentPos.z);
+			return fmt::format("House {} has no indexed tiles on z={} (bot's floor).", houseId, bot.currentPos.z);
 		}
 		run.houseId = houseId;
 		run.mode = HouseMode::IDLE;
 		std::vector<Position> free;
-		for (const auto& t : fit->second.idleTiles) {
+		for (const auto &t : fit->second.idleTiles) {
 			if (houseTileStandable(t, houseId)) {
 				free.push_back(t);
 			}
@@ -954,7 +995,7 @@ std::string BotEngine::forceHouseVisit(BotState& bot, const std::string& arg) {
 		// Optional mode word. Resolve the feature from THIS floor's contents and re-aim the stand
 		// tile at something adjacent to it, mirroring what pickHouseVisit does for a rolled mode.
 		if (!modeArg.empty() && modeArg != "idle") {
-			const auto& fl = fit->second;
+			const auto &fl = fit->second;
 			Position feature;
 			bool found = false;
 			// Walk EVERY piece of the requested type and keep the first with a free side.
@@ -962,9 +1003,9 @@ std::string BotEngine::forceHouseVisit(BotState& bot, const std::string& arg) {
 			// had another standing clear.
 			int32_t tried = 0;
 			if (modeArg == "dummy" || modeArg == "locker") {
-				const auto& src = (modeArg == "dummy") ? fl.dummyTiles : fl.lockerTiles;
+				const auto &src = (modeArg == "dummy") ? fl.dummyTiles : fl.lockerTiles;
 				tried = static_cast<int32_t>(src.size());
-				for (const auto& cand : src) {
+				for (const auto &cand : src) {
 					if (houseStandsAround(cand, houseId).empty()) {
 						continue;
 					}
@@ -975,7 +1016,8 @@ std::string BotEngine::forceHouseVisit(BotState& bot, const std::string& arg) {
 				}
 				if (!found && tried > 0) {
 					return fmt::format("House {}: all {} {}(s) on z={} are boxed in — no free tile on "
-					                   "any of the eight sides.", houseId, tried, modeArg, bot.currentPos.z);
+					                   "any of the eight sides.",
+					                   houseId, tried, modeArg, bot.currentPos.z);
 				}
 			} else if (modeArg.rfind("shrine", 0) == 0) {
 				// Discovery already paired each shrine with its cardinal stand tile, so unlike
@@ -985,11 +1027,15 @@ std::string BotEngine::forceHouseVisit(BotState& bot, const std::string& arg) {
 				// the REWARD shrine. Without it this took whichever shrine the scan listed first,
 				// so asking for reward in a house holding both parked the bot at the imbuing one —
 				// caught by physically running the command rather than by reading the code.
-				const auto& stands = houseShrineStands(houseId, bot.currentPos.z);
+				const auto &stands = houseShrineStands(houseId, bot.currentPos.z);
 				tried = static_cast<int32_t>(stands.size());
-				for (const auto& c : stands) {
-					if (wantKind && c.kind != wantKind) continue;
-					if (!houseTileStandable(c.stand, houseId, /*allowAvoid=*/true)) continue;
+				for (const auto &c : stands) {
+					if (wantKind && c.kind != wantKind) {
+						continue;
+					}
+					if (!houseTileStandable(c.stand, houseId, /*allowAvoid=*/true)) {
+						continue;
+					}
 					feature = c.shrine;
 					run.tile = c.stand;
 					run.mode = HouseMode::SHRINE;
@@ -998,18 +1044,18 @@ std::string BotEngine::forceHouseVisit(BotState& bot, const std::string& arg) {
 				}
 				if (!found && tried > 0) {
 					return fmt::format("House {}: no reachable {}shrine on z={} ({} found, all "
-					                   "blocked or of the other kind).", houseId,
-					                   wantKind == SHRINE_KIND_REWARD ? "reward " :
-					                   wantKind == SHRINE_KIND_IMBUING ? "imbuing " : "",
+					                   "blocked or of the other kind).",
+					                   houseId, wantKind == SHRINE_KIND_REWARD ? "reward " : wantKind == SHRINE_KIND_IMBUING ? "imbuing "
+					                                                                                                         : "",
 					                   bot.currentPos.z, tried);
 				}
 			} else if (modeArg == "hireling") {
-				for (const auto& t : fl.idleTiles) {
-					const auto& tile = g_game().map.getTile(t);
+				for (const auto &t : fl.idleTiles) {
+					const auto &tile = g_game().map.getTile(t);
 					if (!tile) {
 						continue;
 					}
-					if (const auto& c = tile->getTopVisibleCreature(nullptr); c && c->getNpc()) {
+					if (const auto &c = tile->getTopVisibleCreature(nullptr); c && c->getNpc()) {
 						feature = t;
 						run.hirelingName = c->getName();
 						run.mode = HouseMode::HIRELING;
@@ -1030,8 +1076,7 @@ std::string BotEngine::forceHouseVisit(BotState& bot, const std::string& arg) {
 				// All eight sides, live — see houseStandsAround.
 				std::vector<Position> adj = houseStandsAround(feature, houseId);
 				if (adj.empty()) {
-					return fmt::format("House {}: nothing standable on any side of the {} at ({},{},{}).",
-					                   houseId, modeArg, feature.x, feature.y, feature.z);
+					return fmt::format("House {}: nothing standable on any side of the {} at ({},{},{}).", houseId, modeArg, feature.x, feature.y, feature.z);
 				}
 				run.tile = adj[uniform_random(0, static_cast<int32_t>(adj.size()) - 1)];
 			}
@@ -1050,29 +1095,26 @@ std::string BotEngine::forceHouseVisit(BotState& bot, const std::string& arg) {
 	bot.state = BotAIState::IDLE;
 
 	const char* modeName = run.mode == HouseMode::HIRELING ? "hireling"
-		: run.mode == HouseMode::DUMMY ? "dummy"
-		: run.mode == HouseMode::LOCKER ? "locker"
-		: run.mode == HouseMode::SHRINE ? "shrine" : "idle";
-	g_logger().info("[HOUSE_VISIT_START] guid={} house={} mode={} tile=({},{},{}) from=({},{},{}) forced",
-	                bot.guid, run.houseId, modeName, run.tile.x, run.tile.y, run.tile.z,
-	                bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
-	return fmt::format("House visit: house={} mode={} -> ({},{},{}), dist={}",
-	                   run.houseId, modeName, run.tile.x, run.tile.y, run.tile.z,
-	                   houseCheb(run.tile, bot.currentPos));
+		: run.mode == HouseMode::DUMMY                     ? "dummy"
+		: run.mode == HouseMode::LOCKER                    ? "locker"
+		: run.mode == HouseMode::SHRINE                    ? "shrine"
+														   : "idle";
+	g_logger().info("[HOUSE_VISIT_START] guid={} house={} mode={} tile=({},{},{}) from=({},{},{}) forced", bot.guid, run.houseId, modeName, run.tile.x, run.tile.y, run.tile.z, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
+	return fmt::format("House visit: house={} mode={} -> ({},{},{}), dist={}", run.houseId, modeName, run.tile.x, run.tile.y, run.tile.z, houseCheb(run.tile, bot.currentPos));
 }
 
 // Dumps what the harvest actually found, including every door's id and whether the engine
 // classifies it key-locked. That last column is the point: the planner treats a key-locked door as
 // impassable because a bot carries no keys, so if a house's real entrance uses one of those ids
 // this is where it shows up — before a bot is sent to stand in front of it.
-std::string BotEngine::describeHouseInterior(const BotState& bot, const std::string& arg) const {
+std::string BotEngine::describeHouseInterior(const BotState &bot, const std::string &arg) const {
 	uint32_t houseId = 0;
 	if (!arg.empty() && arg != "near") {
 		houseId = static_cast<uint32_t>(std::atoi(arg.c_str()));
 	} else {
 		// Nearest indexed bot house to the bot, on any floor.
 		int32_t best = INT32_MAX;
-		for (const auto& [id, interior] : houseInteriors_) {
+		for (const auto &[id, interior] : houseInteriors_) {
 			const int32_t d = houseCheb(interior.entry, bot.currentPos);
 			if (d < best) {
 				best = d;
@@ -1088,38 +1130,35 @@ std::string BotEngine::describeHouseInterior(const BotState& bot, const std::str
 	if (hit == houseInteriors_.end()) {
 		return fmt::format("House {} is not in the interior index.", houseId);
 	}
-	const auto& interior = hit->second;
-	const auto& house = g_game().map.houses.getHouse(houseId);
+	const auto &interior = hit->second;
+	const auto &house = g_game().map.houses.getHouse(houseId);
 
 	std::string out = fmt::format(
 		"House {} '{}' town={} owner={} botOwned={} entry=({},{},{}) dist={}\n",
 		houseId, house ? house->getName() : "?", interior.townId,
 		house ? house->getOwner() : 0, isBotOwnedHouse(houseId) ? "yes" : "NO",
 		interior.entry.x, interior.entry.y, interior.entry.z,
-		houseCheb(interior.entry, bot.currentPos));
+		houseCheb(interior.entry, bot.currentPos)
+	);
 
-	for (const auto& [z, floor] : interior.floors) {
-		out += fmt::format("  z={}{}: idle={} dummies={} lockers={}\n",
-		                   z, z == bot.currentPos.z ? " (bot's floor)" : "",
-		                   floor.idleTiles.size(), floor.dummyTiles.size(), floor.lockerTiles.size());
-		auto describeSides = [&](const char* what, const Position& f) {
-			out += fmt::format("    {} ({},{},{}) stands={}\n", what, f.x, f.y, f.z,
-			                   houseStandsAround(f, houseId).size());
+	for (const auto &[z, floor] : interior.floors) {
+		out += fmt::format("  z={}{}: idle={} dummies={} lockers={}\n", z, z == bot.currentPos.z ? " (bot's floor)" : "", floor.idleTiles.size(), floor.dummyTiles.size(), floor.lockerTiles.size());
+		auto describeSides = [&](const char* what, const Position &f) {
+			out += fmt::format("    {} ({},{},{}) stands={}\n", what, f.x, f.y, f.z, houseStandsAround(f, houseId).size());
 			for (int32_t ddx = -1; ddx <= 1; ++ddx) {
 				for (int32_t ddy = -1; ddy <= 1; ++ddy) {
 					if (ddx == 0 && ddy == 0) {
 						continue;
 					}
-					const Position p(static_cast<uint16_t>(static_cast<int32_t>(f.x) + ddx),
-					                 static_cast<uint16_t>(static_cast<int32_t>(f.y) + ddy), f.z);
+					const Position p(static_cast<uint16_t>(static_cast<int32_t>(f.x) + ddx), static_cast<uint16_t>(static_cast<int32_t>(f.y) + ddy), f.z);
 					out += fmt::format("      ({},{}) {}\n", p.x, p.y, houseStandFailReason(p, houseId));
 				}
 			}
 		};
-		for (const auto& d : floor.dummyTiles) {
+		for (const auto &d : floor.dummyTiles) {
 			describeSides("dummy", d);
 		}
-		for (const auto& l : floor.lockerTiles) {
+		for (const auto &l : floor.lockerTiles) {
 			describeSides("locker", l);
 		}
 	}
@@ -1127,33 +1166,30 @@ std::string BotEngine::describeHouseInterior(const BotState& bot, const std::str
 	// Doors come from the live House object, not the index — House::getDoors is already
 	// maintained by the map, and the id + locked classification is the whole reason to look.
 	if (house) {
-		for (const auto& door : house->getDoors()) {
+		for (const auto &door : house->getDoors()) {
 			if (!door) {
 				continue;
 			}
 			const uint16_t id = door->getID();
 			const auto pos = door->getPosition();
-			out += fmt::format("    door id={} at ({},{},{}) keyLocked={}\n",
-			                   id, pos.x, pos.y, pos.z,
-			                   isKeyLockedDoorId(id) ? "YES (planner treats as impassable)" : "no");
+			out += fmt::format("    door id={} at ({},{},{}) keyLocked={}\n", id, pos.x, pos.y, pos.z, isKeyLockedDoorId(id) ? "YES (planner treats as impassable)" : "no");
 		}
 	}
 
 	// Live hirelings on the bot's floor — never cached, since the owner can dismiss or move them.
 	const auto fit = interior.floors.find(bot.currentPos.z);
 	if (fit != interior.floors.end()) {
-		for (const auto& t : fit->second.idleTiles) {
-			const auto& tile = g_game().map.getTile(t);
+		for (const auto &t : fit->second.idleTiles) {
+			const auto &tile = g_game().map.getTile(t);
 			if (!tile) {
 				continue;
 			}
-			if (const auto& c = tile->getTopVisibleCreature(nullptr); c && c->getNpc()) {
+			if (const auto &c = tile->getTopVisibleCreature(nullptr); c && c->getNpc()) {
 				out += fmt::format("    hireling '{}' at ({},{},{})\n", c->getName(), t.x, t.y, t.z);
 			}
 		}
 	}
 
-	out += fmt::format("  occupants={}/{}\n", houseOccupantCount(houseId, 0),
-	                   livenessCfg_.houseMaxOccupants);
+	out += fmt::format("  occupants={}/{}\n", houseOccupantCount(houseId, 0), livenessCfg_.houseMaxOccupants);
 	return out;
 }

@@ -48,1073 +48,1078 @@
 
 namespace {
 
-// ---- raw cell access: NEVER materializes (no Map::getTile) ----
-struct ZCell {
-	std::shared_ptr<Tile> tile; // materialized tile (preferred — exact)
-	std::shared_ptr<BasicTile> cached; // basic-tile cache entry
-	bool exists() const {
-		return tile != nullptr || cached != nullptr;
-	}
-};
+	// ---- raw cell access: NEVER materializes (no Map::getTile) ----
+	struct ZCell {
+		std::shared_ptr<Tile> tile; // materialized tile (preferred — exact)
+		std::shared_ptr<BasicTile> cached; // basic-tile cache entry
+		bool exists() const {
+			return tile != nullptr || cached != nullptr;
+		}
+	};
 
-ZCell zCellAt(int32_t x, int32_t y, int32_t z) {
-	ZCell c;
-	if (x < 0 || y < 0 || x > 0xFFFF || y > 0xFFFF || z < 0 || z >= static_cast<int32_t>(MAP_MAX_LAYERS)) {
+	ZCell zCellAt(int32_t x, int32_t y, int32_t z) {
+		ZCell c;
+		if (x < 0 || y < 0 || x > 0xFFFF || y > 0xFFFF || z < 0 || z >= static_cast<int32_t>(MAP_MAX_LAYERS)) {
+			return c;
+		}
+		MapSector* sector = g_game().map.getMapSector(static_cast<uint32_t>(x), static_cast<uint32_t>(y));
+		if (!sector) {
+			return c;
+		}
+		const auto &floor = sector->getFloor(static_cast<uint8_t>(z));
+		if (!floor) {
+			return c;
+		}
+		c.tile = floor->getTile(static_cast<uint16_t>(x), static_cast<uint16_t>(y));
+		c.cached = floor->getTileCache(static_cast<uint16_t>(x), static_cast<uint16_t>(y));
 		return c;
 	}
-	MapSector* sector = g_game().map.getMapSector(static_cast<uint32_t>(x), static_cast<uint32_t>(y));
-	if (!sector) {
-		return c;
-	}
-	const auto& floor = sector->getFloor(static_cast<uint8_t>(z));
-	if (!floor) {
-		return c;
-	}
-	c.tile = floor->getTile(static_cast<uint16_t>(x), static_cast<uint16_t>(y));
-	c.cached = floor->getTileCache(static_cast<uint16_t>(x), static_cast<uint16_t>(y));
-	return c;
-}
 
-// OR of ItemType floorChange flags for a cached (unmaterialized) tile — this is
-// exactly what Tile would carry after internalAddThing set its flags.
-uint32_t cachedFcFlags(const std::shared_ptr<BasicTile>& bt) {
-	uint32_t flags = 0;
-	if (bt->ground) {
-		flags |= Item::items[bt->ground->id].floorChange;
-	}
-	for (const auto& it : bt->items) {
-		flags |= Item::items[it->id].floorChange;
-	}
-	return flags;
-}
-
-// TILESTATE floorchange flags of a cell (live tile preferred).
-uint32_t zFcFlagsAt(int32_t x, int32_t y, int32_t z) {
-	ZCell c = zCellAt(x, y, z);
-	if (c.tile) {
+	// OR of ItemType floorChange flags for a cached (unmaterialized) tile — this is
+	// exactly what Tile would carry after internalAddThing set its flags.
+	uint32_t cachedFcFlags(const std::shared_ptr<BasicTile> &bt) {
 		uint32_t flags = 0;
-		static const TileFlags_t fcBits[] = {
-			TILESTATE_FLOORCHANGE_DOWN, TILESTATE_FLOORCHANGE_NORTH, TILESTATE_FLOORCHANGE_SOUTH,
-			TILESTATE_FLOORCHANGE_EAST, TILESTATE_FLOORCHANGE_WEST, TILESTATE_FLOORCHANGE_SOUTH_ALT,
-			TILESTATE_FLOORCHANGE_EAST_ALT
-		};
-		for (auto b : fcBits) {
-			if (c.tile->hasFlag(b)) {
-				flags |= b;
-			}
+		if (bt->ground) {
+			flags |= Item::items[bt->ground->id].floorChange;
+		}
+		for (const auto &it : bt->items) {
+			flags |= Item::items[it->id].floorChange;
 		}
 		return flags;
 	}
-	if (c.cached) {
-		return cachedFcFlags(c.cached);
-	}
-	return 0;
-}
 
-// ---- BOT_SUPPLY_REALISM: fishable water ----
-//
-// The ids `data-otservbr-global/scripts/actions/other/fishing.lua` accepts, restricted to the
-// plain sea/shallow set. The specials it also accepts (7236 ice hole, 9582 corpse, 13988
-// sandfish, 12560/12561/12563, 21414 Dawnport) are deliberately EXCLUDED: they transform,
-// decay, or belong to a quest, and on the plain ids the script's only reward is fish 3578,
-// which keeps a bot's catch to a single stackable item type.
-//
-// Verified against the live map by parsing all 17.8M tiles of otservbr.otbm: 4597-4602 are
-// 1.49M tiles, 4609-4614 0.50M, 629-634 19.6k, and every one of the 30 towns has shoreline
-// within 50 tiles of its temple.
-bool isFishableWaterId(uint16_t id) {
-	return (id >= 4597 && id <= 4602)
-		|| (id >= 4609 && id <= 4614)
-		|| (id >= 629 && id <= 634);
-}
-
-// Ground id of a cell without materializing it (live tile preferred, else the BasicTile cache).
-uint16_t zGroundIdAt(const ZCell& c) {
-	if (c.tile) {
-		const auto& g = c.tile->getGround();
-		return g ? g->getID() : 0;
-	}
-	if (c.cached && c.cached->ground) {
-		return c.cached->ground->id;
-	}
-	return 0;
-}
-
-// ---- BOT_SUPPLY_REALISM: "clear" water — the ONE predicate for castable water ----
-//
-// Ground IS the water for every id in isFishableWaterId, so "nothing on top or on the bottom"
-// (the fishing feature's own requirement) reduces to one check: the tile's item vector is empty.
-// A ship (items.xml fromid="4881" toid="4903") sits ON TOP of ordinary water ground exactly like
-// any other item, so this rejects it the same way it would reject a crate or a railing — no
-// special-casing of ship ids needed. This is the SINGLE source of truth for both the live scan
-// (findNearbyFishingSpot, below) and the prebuilt index's harvest filter (buildZPortalGraph):
-// before this fix only the live scan enforced it, so the disk-cached index — built from the raw
-// isFishableWaterId(ground) test — kept handing out ship tiles verbatim on every boot. See
-// ZCACHE_VERSION's v9 note.
-bool zCellIsClearWater(const ZCell& c) {
-	if (!c.exists() || !isFishableWaterId(zGroundIdAt(c))) {
-		return false;
-	}
-	if (c.tile) {
-		const TileItemVector* items = c.tile->getItemList();
-		return !items || items->empty();
-	}
-	return c.cached && c.cached->items.empty();
-}
-
-bool zCellIsClearWaterAt(int32_t x, int32_t y, int32_t z) {
-	return zCellIsClearWater(zCellAt(x, y, z));
-}
-
-// Actions::canUseFar's own box (actions.cpp:211 — Position::areInRange<7,5>, with checkFloor and
-// checkLineOfSight both true by Action's defaults, which fishing.lua never overrides). Matches
-// tickFishingRun's own re-validation (bot_supply.cpp) exactly, on purpose: the water tile this
-// file hands out and the tile the live cast re-checks before every use must agree on the box, or
-// one of them is wrong.
-constexpr int32_t FISH_CAST_RANGE_X = 7;
-constexpr int32_t FISH_CAST_RANGE_Y = 5;
-
-// Hard ceiling on materializing isSightClear probes across one findNearbyFishingSpot call. Every
-// clear-water hit in a stand candidate's throw box costs one Map::getTile-backed sight check
-// (checkSightLine, map.cpp) — the only call in this whole feature that actually materializes
-// tiles; everything else here reads BasicTile/live-tile without creating either. A shoreline with
-// plenty of clear water that is ALSO persistently sight-blocked (a sea wall, say) would otherwise
-// let one fishing decision re-probe a full <=15x11 box at every candidate all the way out to
-// maxRadius. Same budgeting idiom as Z_DOOR_BRIDGE_BUDGET / PLANNER_LEG_BUDGET.
-// (Value lives on BotEngine in bot_engine_impl.hpp — bot_supply.cpp's portal-anchored phase
-//  needs the same ceiling, and an anonymous-namespace constant here is invisible to it.)
-
-// Every clear water tile actually castable from `stand` — within FISH_CAST_RANGE_X/Y, same floor,
-// clear LOS — not just its 8 immediate neighbours. This is what lets a bot fish from wherever it
-// is already standing rather than only the one tile touching the water, exactly like a player
-// casting a line from a dock. Cheap ground-id/item checks run over the whole box first (zCellAt —
-// never materializes); isSightClear only runs on cells that already passed that filter, and stops
-// altogether once losBudget is spent.
-void collectCastableWater(const Position& stand, std::vector<Position>& out, int32_t& losBudget) {
-	out.clear();
-	for (int32_t dy = -FISH_CAST_RANGE_Y; dy <= FISH_CAST_RANGE_Y; ++dy) {
-		for (int32_t dx = -FISH_CAST_RANGE_X; dx <= FISH_CAST_RANGE_X; ++dx) {
-			const int32_t wx = static_cast<int32_t>(stand.x) + dx;
-			const int32_t wy = static_cast<int32_t>(stand.y) + dy;
-			if (!zCellIsClearWaterAt(wx, wy, stand.z)) {
-				continue;
-			}
-			if (losBudget <= 0) {
-				return; // budget spent — keep whatever this candidate already found
-			}
-			--losBudget;
-			const Position water(static_cast<uint16_t>(wx), static_cast<uint16_t>(wy), stand.z);
-			if (!g_game().map.isSightClear(stand, water, true)) {
-				continue;
-			}
-			out.push_back(water);
-		}
-	}
-}
-
-// Conservative "a creature could stand here" check without materializing.
-// Runtime A* is the real authority; this only gates portal landings.
-bool zWalkableAt(int32_t x, int32_t y, int32_t z) {
-	ZCell c = zCellAt(x, y, z);
-	if (c.tile) {
-		if (!c.tile->getGround()) {
-			return false;
-		}
-		if (c.tile->hasFlag(TILESTATE_BLOCKSOLID) || c.tile->hasFlag(TILESTATE_FLOORCHANGE) || c.tile->hasFlag(TILESTATE_TELEPORT)) {
-			return false;
-		}
-		return true;
-	}
-	if (c.cached) {
-		if (!c.cached->ground) {
-			return false;
-		}
-		if (Item::items[c.cached->ground->id].blockSolid) {
-			return false;
-		}
-		if (cachedFcFlags(c.cached) != 0) {
-			return false;
-		}
-		for (const auto& it : c.cached->items) {
-			const ItemType& t = Item::items[it->id];
-			if (t.blockSolid || t.blockPathFind) {
-				return false;
-			}
-			if (it->destX != 0 || it->destY != 0) {
-				return false; // teleport tile
-			}
-		}
-		return true;
-	}
-	return false;
-}
-
-// Given water already proven castable from `fallback` (collectCastableWater found it in
-// `fallback`'s own throw box), search for the walkable tile genuinely CLOSEST to the water itself —
-// a bounded ring scan centred on the WATER, radius capped at max(FISH_CAST_RANGE_X,
-// FISH_CAST_RANGE_Y): nothing further out than that could ever legally cast here, so this costs
-// nothing extra when `fallback` already IS the closest tile, and only a handful of extra
-// zWalkableAt/isSightClear probes in the common case where it is not.
-//
-// This is what makes findNearbyFishingSpot hug the shore instead of settling for whichever stand
-// its own outward, bot-centred ring search happened to reach first: that search stops at the FIRST
-// ring with ANY castable water, and the water can sit anywhere in a stand's <=7,5 box — including
-// the far edge, 7 tiles out, with a walkable tile 1 tile from the water going unconsidered because
-// the bot's own position already "worked". Re-centring the search on the water and expanding
-// outward from THERE finds that tile instead.
-//
-// `fallback` is always a safe floor: it is itself a proven legal stand for `water` (that is how the
-// caller derived `water` to begin with), so a LOS-budget cut-off or a shore with nothing closer than
-// `fallback` returns `fallback` unchanged — never worse than the pre-refinement result, only
-// potentially better. Ring order guarantees the first walkable+LOS hit is already the nearest, so
-// this returns on first success rather than scanning the whole box.
-Position zClosestStandForWater(const Position& water, const Position& fallback, int32_t& losBudget) {
-	const int32_t maxR = std::max(FISH_CAST_RANGE_X, FISH_CAST_RANGE_Y);
-	for (int32_t r = 1; r <= maxR; ++r) {
-		for (int32_t dx = -r; dx <= r; ++dx) {
-			if (dx < -FISH_CAST_RANGE_X || dx > FISH_CAST_RANGE_X) {
-				continue;
-			}
-			for (int32_t dy = -r; dy <= r; ++dy) {
-				if (std::max(std::abs(dx), std::abs(dy)) != r || dy < -FISH_CAST_RANGE_Y || dy > FISH_CAST_RANGE_Y) {
-					continue; // interior of the ring, or outside the rectangular <7,5> throw box
+	// TILESTATE floorchange flags of a cell (live tile preferred).
+	uint32_t zFcFlagsAt(int32_t x, int32_t y, int32_t z) {
+		ZCell c = zCellAt(x, y, z);
+		if (c.tile) {
+			uint32_t flags = 0;
+			static const TileFlags_t fcBits[] = {
+				TILESTATE_FLOORCHANGE_DOWN, TILESTATE_FLOORCHANGE_NORTH, TILESTATE_FLOORCHANGE_SOUTH,
+				TILESTATE_FLOORCHANGE_EAST, TILESTATE_FLOORCHANGE_WEST, TILESTATE_FLOORCHANGE_SOUTH_ALT,
+				TILESTATE_FLOORCHANGE_EAST_ALT
+			};
+			for (auto b : fcBits) {
+				if (c.tile->hasFlag(b)) {
+					flags |= b;
 				}
-				const int32_t cx = static_cast<int32_t>(water.x) + dx;
-				const int32_t cy = static_cast<int32_t>(water.y) + dy;
-				if (!zWalkableAt(cx, cy, water.z)) {
+			}
+			return flags;
+		}
+		if (c.cached) {
+			return cachedFcFlags(c.cached);
+		}
+		return 0;
+	}
+
+	// ---- BOT_SUPPLY_REALISM: fishable water ----
+	//
+	// The ids `data-otservbr-global/scripts/actions/other/fishing.lua` accepts, restricted to the
+	// plain sea/shallow set. The specials it also accepts (7236 ice hole, 9582 corpse, 13988
+	// sandfish, 12560/12561/12563, 21414 Dawnport) are deliberately EXCLUDED: they transform,
+	// decay, or belong to a quest, and on the plain ids the script's only reward is fish 3578,
+	// which keeps a bot's catch to a single stackable item type.
+	//
+	// Verified against the live map by parsing all 17.8M tiles of otservbr.otbm: 4597-4602 are
+	// 1.49M tiles, 4609-4614 0.50M, 629-634 19.6k, and every one of the 30 towns has shoreline
+	// within 50 tiles of its temple.
+	bool isFishableWaterId(uint16_t id) {
+		return (id >= 4597 && id <= 4602)
+			|| (id >= 4609 && id <= 4614)
+			|| (id >= 629 && id <= 634);
+	}
+
+	// Ground id of a cell without materializing it (live tile preferred, else the BasicTile cache).
+	uint16_t zGroundIdAt(const ZCell &c) {
+		if (c.tile) {
+			const auto &g = c.tile->getGround();
+			return g ? g->getID() : 0;
+		}
+		if (c.cached && c.cached->ground) {
+			return c.cached->ground->id;
+		}
+		return 0;
+	}
+
+	// ---- BOT_SUPPLY_REALISM: "clear" water — the ONE predicate for castable water ----
+	//
+	// Ground IS the water for every id in isFishableWaterId, so "nothing on top or on the bottom"
+	// (the fishing feature's own requirement) reduces to one check: the tile's item vector is empty.
+	// A ship (items.xml fromid="4881" toid="4903") sits ON TOP of ordinary water ground exactly like
+	// any other item, so this rejects it the same way it would reject a crate or a railing — no
+	// special-casing of ship ids needed. This is the SINGLE source of truth for both the live scan
+	// (findNearbyFishingSpot, below) and the prebuilt index's harvest filter (buildZPortalGraph):
+	// before this fix only the live scan enforced it, so the disk-cached index — built from the raw
+	// isFishableWaterId(ground) test — kept handing out ship tiles verbatim on every boot. See
+	// ZCACHE_VERSION's v9 note.
+	bool zCellIsClearWater(const ZCell &c) {
+		if (!c.exists() || !isFishableWaterId(zGroundIdAt(c))) {
+			return false;
+		}
+		if (c.tile) {
+			const TileItemVector* items = c.tile->getItemList();
+			return !items || items->empty();
+		}
+		return c.cached && c.cached->items.empty();
+	}
+
+	bool zCellIsClearWaterAt(int32_t x, int32_t y, int32_t z) {
+		return zCellIsClearWater(zCellAt(x, y, z));
+	}
+
+	// Actions::canUseFar's own box (actions.cpp:211 — Position::areInRange<7,5>, with checkFloor and
+	// checkLineOfSight both true by Action's defaults, which fishing.lua never overrides). Matches
+	// tickFishingRun's own re-validation (bot_supply.cpp) exactly, on purpose: the water tile this
+	// file hands out and the tile the live cast re-checks before every use must agree on the box, or
+	// one of them is wrong.
+	constexpr int32_t FISH_CAST_RANGE_X = 7;
+	constexpr int32_t FISH_CAST_RANGE_Y = 5;
+
+	// Hard ceiling on materializing isSightClear probes across one findNearbyFishingSpot call. Every
+	// clear-water hit in a stand candidate's throw box costs one Map::getTile-backed sight check
+	// (checkSightLine, map.cpp) — the only call in this whole feature that actually materializes
+	// tiles; everything else here reads BasicTile/live-tile without creating either. A shoreline with
+	// plenty of clear water that is ALSO persistently sight-blocked (a sea wall, say) would otherwise
+	// let one fishing decision re-probe a full <=15x11 box at every candidate all the way out to
+	// maxRadius. Same budgeting idiom as Z_DOOR_BRIDGE_BUDGET / PLANNER_LEG_BUDGET.
+	// (Value lives on BotEngine in bot_engine_impl.hpp — bot_supply.cpp's portal-anchored phase
+	//  needs the same ceiling, and an anonymous-namespace constant here is invisible to it.)
+
+	// Every clear water tile actually castable from `stand` — within FISH_CAST_RANGE_X/Y, same floor,
+	// clear LOS — not just its 8 immediate neighbours. This is what lets a bot fish from wherever it
+	// is already standing rather than only the one tile touching the water, exactly like a player
+	// casting a line from a dock. Cheap ground-id/item checks run over the whole box first (zCellAt —
+	// never materializes); isSightClear only runs on cells that already passed that filter, and stops
+	// altogether once losBudget is spent.
+	void collectCastableWater(const Position &stand, std::vector<Position> &out, int32_t &losBudget) {
+		out.clear();
+		for (int32_t dy = -FISH_CAST_RANGE_Y; dy <= FISH_CAST_RANGE_Y; ++dy) {
+			for (int32_t dx = -FISH_CAST_RANGE_X; dx <= FISH_CAST_RANGE_X; ++dx) {
+				const int32_t wx = static_cast<int32_t>(stand.x) + dx;
+				const int32_t wy = static_cast<int32_t>(stand.y) + dy;
+				if (!zCellIsClearWaterAt(wx, wy, stand.z)) {
 					continue;
 				}
 				if (losBudget <= 0) {
-					return fallback; // budget spent — the proven candidate beats an unverified one
+					return; // budget spent — keep whatever this candidate already found
 				}
 				--losBudget;
-				const Position cand(static_cast<uint16_t>(cx), static_cast<uint16_t>(cy), water.z);
-				if (!g_game().map.isSightClear(cand, water, true)) {
+				const Position water(static_cast<uint16_t>(wx), static_cast<uint16_t>(wy), stand.z);
+				if (!g_game().map.isSightClear(stand, water, true)) {
 					continue;
 				}
-				return cand; // nearest-first ring order: the first hit IS the closest
+				out.push_back(water);
 			}
 		}
 	}
-	return fallback; // nothing closer than what the caller already found
-}
 
-// Snap a landing to the best walkable tile around (x,y) on floor lz.
-// preferSouth = the moveUpstairs() order (ladders/ropes); otherwise the
-// stairs/hole order (same column first).
-bool zSnapLanding(int32_t x, int32_t y, int32_t lz, bool preferSouth, Position& out) {
-	static const int32_t downOrder[][2] = {
-		{ 0, 0 }, { 0, 1 }, { 0, -1 }, { -1, 0 }, { 1, 0 }, { 0, -2 }, { -2, 0 }, { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 1 }
-	};
-	static const int32_t upOrder[][2] = {
-		{ 0, 1 }, { 0, 0 }, { 0, -1 }, { 1, 0 }, { -1, 0 }, { 0, 2 }, { 2, 0 }, { 1, 1 }, { -1, 1 }, { 1, -1 }, { -1, -1 }
-	};
-	const auto* order = preferSouth ? upOrder : downOrder;
-	for (size_t i = 0; i < 11; ++i) {
-		const int32_t cx = x + order[i][0];
-		const int32_t cy = y + order[i][1];
-		if (zWalkableAt(cx, cy, lz)) {
-			out = Position(static_cast<uint16_t>(cx), static_cast<uint16_t>(cy), static_cast<uint8_t>(lz));
-			return true;
-		}
-	}
-	return false;
-}
-
-// House id owning this tile, or 0 for public ground.
-//
-// Bots must not treat somebody's house or garden as a shortcut: those are private, usually behind
-// a door they have no key for, and walking a stranger's bot through them is exactly the kind of
-// thing a real player would not do. Route planning therefore refuses house tiles UNLESS the
-// destination is inside that same house — a bot delivering itself to a house it owns, or to an NPC
-// standing indoors, still works.
-uint32_t zHouseIdAt(int32_t x, int32_t y, int32_t z) {
-	ZCell c = zCellAt(x, y, z);
-	if (c.tile) {
-		const auto& house = c.tile->getHouse();
-		return house ? house->getId() : 0;
-	}
-	// Fall back to the static map cache. This used to return 0 for every unmaterialized cell, on
-	// the reasoning that such a tile "carries no house data" — but BasicTile::houseId is populated
-	// at map load for every cell, materialized or not (mapcache.cpp getOrCreateTileFromCache reads
-	// it to decide whether to build a HouseTile at all). The old answer therefore made this guard
-	// silently INERT for any house nobody had walked into: routes were free to cut straight through
-	// a stranger's living room as long as the map cache had never been materialized there, which
-	// for most of the map is the normal state.
-	//
-	// Consequence of fixing it: a guard that was doing nothing starts doing its job, so a route
-	// that used to cross an untouched house is now refused and falls through to the next planner
-	// tier. That reaches every goToWithDoors caller (hunts, city routes, dwell roams) via
-	// zFindBlockingDoor -> tryBridgeDoorLeg, not just the scoped planner — watch DOOR_BRIDGE
-	// give-up counters and route path-fail rates after deploy, not only [ZPLAN].
-	if (c.cached) {
-		return c.cached->houseId;
-	}
-	return 0;
-}
-
-// BOT_HOUSE_VISIT: classify one house cell for the interior index.
-//
-// Reads the SAME dual {live tile, BasicTile} pair everything else in this sweep reads, and — this
-// is the load-bearing part — classifies furniture through the id table (`Item::items[id]`) rather
-// than through TILESTATE flags. A cached tile's flags are not backfilled the way a live tile's
-// are, so a TILESTATE_DEPOT test would silently miss every locker in a house nobody has walked
-// into, which is most of them. The live depot scans elsewhere in the engine legitimately use the
-// flag; a cache-sourced harvest cannot.
-//
-// `walkable` means "a bot could stand here and idle": real ground, not a floor change or teleport,
-// nothing blocking. A tile holding a dummy or a locker is reported as such and NOT as an idle
-// candidate — those are destinations to stand NEXT to, not on.
-void zClassifyHouseCell(const ZCell& c, bool& outWalkable, bool& outDummy, bool& outLocker) {
-	outWalkable = outDummy = outLocker = false;
-	if (c.tile) {
-		for (const auto* items = c.tile->getItemList(); items != nullptr;) {
-			for (const auto& item : *items) {
-				const ItemType& t = Item::items[item->getID()];
-				if (t.isDummy()) outDummy = true;
-				if (t.isDepot()) outLocker = true;
+	// Conservative "a creature could stand here" check without materializing.
+	// Runtime A* is the real authority; this only gates portal landings.
+	bool zWalkableAt(int32_t x, int32_t y, int32_t z) {
+		ZCell c = zCellAt(x, y, z);
+		if (c.tile) {
+			if (!c.tile->getGround()) {
+				return false;
 			}
-			break;
-		}
-		outWalkable = c.tile->getGround() != nullptr
-			&& !c.tile->hasFlag(TILESTATE_FLOORCHANGE)
-			&& !c.tile->hasFlag(TILESTATE_TELEPORT)
-			&& !c.tile->hasFlag(TILESTATE_BLOCKSOLID)
-			&& !c.tile->hasFlag(TILESTATE_BLOCKPATH);
-	} else if (c.cached) {
-		if (!c.cached->ground || cachedFcFlags(c.cached) != 0) {
-			return;
-		}
-		bool blocked = Item::items[c.cached->ground->id].blockSolid;
-		for (const auto& it : c.cached->items) {
-			const ItemType& t = Item::items[it->id];
-			if (t.isDummy()) outDummy = true;
-			if (t.isDepot()) outLocker = true;
-			if (t.blockSolid || t.blockPathFind) blocked = true;
-			if (it->destX != 0 || it->destY != 0) return; // teleport tile
-		}
-		outWalkable = !blocked;
-	}
-	if (outDummy || outLocker) {
-		outWalkable = false; // stand beside these, not on them
-	}
-}
-
-// Shared 8-neighbour offsets. Both the component build and LocalReach need "this tile itself
-// isn't floodable (it's a stair/FC tile you stand NEXT to) — check its neighbours".
-constexpr int32_t kNbrOffsets[8][2] = {
-	{ 0, 1 }, { 0, -1 }, { 1, 0 }, { -1, 0 }, { 1, 1 }, { 1, -1 }, { -1, 1 }, { -1, -1 }
-};
-
-// Like zWalkableAt, but a DOOR tile counts as passable regardless of its current open/closed
-// state, because goToWithDoors opens doors on demand at walk time. A component build that
-// respected the LIVE door state would mark a portal one shut door away as "disconnected" —
-// the same class of false verdict this whole fix exists to remove, just inverted.
-//
-// zWalkableAt itself is deliberately UNCHANGED: it gates portal LANDING validation, where a
-// bare door tile really is a bad place to land.
-bool zFloodPassableAt(int32_t x, int32_t y, int32_t z) {
-	ZCell c = zCellAt(x, y, z);
-	if (c.tile) {
-		if (!c.tile->getGround() || c.tile->hasFlag(TILESTATE_FLOORCHANGE) || c.tile->hasFlag(TILESTATE_TELEPORT)) {
-			return false;
-		}
-		if (!c.tile->hasFlag(TILESTATE_BLOCKSOLID)) {
+			if (c.tile->hasFlag(TILESTATE_BLOCKSOLID) || c.tile->hasFlag(TILESTATE_FLOORCHANGE) || c.tile->hasFlag(TILESTATE_TELEPORT)) {
+				return false;
+			}
 			return true;
 		}
-		if (const auto* items = c.tile->getItemList()) {
-			for (const auto& item : *items) {
-				const uint16_t id = item->getID();
-				// OPENABLE means "in the door table", not merely ItemType::isDoor(). Tibia types a
-				// great many solid, permanently-shut things as doors — a stone window (6445) is
-				// literally `type="door"` in items.xml — so isDoor() let the flood walk THROUGH
-				// WINDOWS. That produced phantom routes: the flood reported a target reachable, the
-				// door collector below reported zero doors (it has always keyed on the door table,
-				// so it never recognised the window), no DOOR waypoint was ever created, and A*
-				// then refused the route because you cannot walk through a window. Measured at
-				// Carlin 'Park Lane 3a': flood said reachable, `/cavebot route` said NO PATH over
-				// 6 tiles, and the bot either halted 3 tiles short or bounced up and down stairs
-				// hunting for a floor route that was never needed.
-				//
-				// getDoorTable() is already the definition of "openable" used by the door
-				// collector and by tryOpenDoorAt, so this makes the flood agree with the two
-				// places that act on its answer rather than inventing a third opinion.
-				//
-				// Key-locked doors stay impassable: a bot carries no keys, so treating them as
-				// open would recreate the optimism this whole predicate exists to remove.
-				if (BotEngine::getDoorTable().count(id) && !BotEngine::isKeyLockedDoorId(id)) {
-					return true;
+		if (c.cached) {
+			if (!c.cached->ground) {
+				return false;
+			}
+			if (Item::items[c.cached->ground->id].blockSolid) {
+				return false;
+			}
+			if (cachedFcFlags(c.cached) != 0) {
+				return false;
+			}
+			for (const auto &it : c.cached->items) {
+				const ItemType &t = Item::items[it->id];
+				if (t.blockSolid || t.blockPathFind) {
+					return false;
+				}
+				if (it->destX != 0 || it->destY != 0) {
+					return false; // teleport tile
 				}
 			}
+			return true;
 		}
 		return false;
 	}
-	if (c.cached) {
-		if (!c.cached->ground || cachedFcFlags(c.cached) != 0) {
-			return false;
-		}
-		bool blocked = Item::items[c.cached->ground->id].blockSolid;
-		bool openableDoor = false;
-		for (const auto& it : c.cached->items) {
-			const ItemType& t = Item::items[it->id];
-			// Same correction as the live branch above: openable means "in the door table". An
-			// open door is not blockSolid and so never needs this escape at all; what this branch
-			// decides is whether a SOLID door-typed item may be treated as a way through, and for
-			// a window the answer is no.
-			if (BotEngine::getDoorTable().count(it->id) && !BotEngine::isKeyLockedDoorId(it->id)) {
-				openableDoor = true;
+
+	// Given water already proven castable from `fallback` (collectCastableWater found it in
+	// `fallback`'s own throw box), search for the walkable tile genuinely CLOSEST to the water itself —
+	// a bounded ring scan centred on the WATER, radius capped at max(FISH_CAST_RANGE_X,
+	// FISH_CAST_RANGE_Y): nothing further out than that could ever legally cast here, so this costs
+	// nothing extra when `fallback` already IS the closest tile, and only a handful of extra
+	// zWalkableAt/isSightClear probes in the common case where it is not.
+	//
+	// This is what makes findNearbyFishingSpot hug the shore instead of settling for whichever stand
+	// its own outward, bot-centred ring search happened to reach first: that search stops at the FIRST
+	// ring with ANY castable water, and the water can sit anywhere in a stand's <=7,5 box — including
+	// the far edge, 7 tiles out, with a walkable tile 1 tile from the water going unconsidered because
+	// the bot's own position already "worked". Re-centring the search on the water and expanding
+	// outward from THERE finds that tile instead.
+	//
+	// `fallback` is always a safe floor: it is itself a proven legal stand for `water` (that is how the
+	// caller derived `water` to begin with), so a LOS-budget cut-off or a shore with nothing closer than
+	// `fallback` returns `fallback` unchanged — never worse than the pre-refinement result, only
+	// potentially better. Ring order guarantees the first walkable+LOS hit is already the nearest, so
+	// this returns on first success rather than scanning the whole box.
+	Position zClosestStandForWater(const Position &water, const Position &fallback, int32_t &losBudget) {
+		const int32_t maxR = std::max(FISH_CAST_RANGE_X, FISH_CAST_RANGE_Y);
+		for (int32_t r = 1; r <= maxR; ++r) {
+			for (int32_t dx = -r; dx <= r; ++dx) {
+				if (dx < -FISH_CAST_RANGE_X || dx > FISH_CAST_RANGE_X) {
+					continue;
+				}
+				for (int32_t dy = -r; dy <= r; ++dy) {
+					if (std::max(std::abs(dx), std::abs(dy)) != r || dy < -FISH_CAST_RANGE_Y || dy > FISH_CAST_RANGE_Y) {
+						continue; // interior of the ring, or outside the rectangular <7,5> throw box
+					}
+					const int32_t cx = static_cast<int32_t>(water.x) + dx;
+					const int32_t cy = static_cast<int32_t>(water.y) + dy;
+					if (!zWalkableAt(cx, cy, water.z)) {
+						continue;
+					}
+					if (losBudget <= 0) {
+						return fallback; // budget spent — the proven candidate beats an unverified one
+					}
+					--losBudget;
+					const Position cand(static_cast<uint16_t>(cx), static_cast<uint16_t>(cy), water.z);
+					if (!g_game().map.isSightClear(cand, water, true)) {
+						continue;
+					}
+					return cand; // nearest-first ring order: the first hit IS the closest
+				}
 			}
-			if (t.blockSolid || t.blockPathFind) {
-				blocked = true;
-			}
-			if (it->destX != 0 || it->destY != 0) {
-				return false; // teleport tile
-			}
 		}
-		return !blocked || openableDoor;
+		return fallback; // nothing closer than what the caller already found
 	}
-	return false;
-}
 
-// Component id of (x,y) in a freshly-built per-floor label map, falling back to a labelled
-// neighbour when (x,y) is itself an FC/teleport tile (stairs never get flooded through, so they
-// carry no direct label). -1 when nothing is adjacent either.
-int32_t zLabelOf(const std::unordered_map<uint32_t, uint32_t>& label, int32_t x, int32_t y) {
-	auto key = [](int32_t kx, int32_t ky) {
-		return (static_cast<uint32_t>(kx) << 16) | static_cast<uint32_t>(ky);
-	};
-	auto direct = label.find(key(x, y));
-	if (direct != label.end()) {
-		return static_cast<int32_t>(direct->second);
-	}
-	for (const auto& d : kNbrOffsets) {
-		auto it = label.find(key(x + d[0], y + d[1]));
-		if (it != label.end()) {
-			return static_cast<int32_t>(it->second);
-		}
-	}
-	return -1;
-}
-
-// Bounded local-BFS reachability oracle for the two END legs of a route (start->candidate
-// portal, last landing->target). Those positions are arbitrary and were never labelled at build
-// time, so they get ONE flood each — computed lazily and reused for every candidate anchored at
-// the same origin, never re-run per candidate. Capped by Chebyshev radius AND a hard cell budget
-// so a wide-open floor cannot blow the planning tick.
-// Cache handle type mirrors BotEngine::zReachCache_ (declared in the impl header); passed in by
-// pointer so this anonymous-namespace class can share the engine's map without owning it.
-using ZReachCacheMap = std::unordered_map<uint64_t, std::pair<BotEngine::ZReachSet, int64_t>>;
-
-class LocalReach {
-public:
-	// cache/hits/misses are optional: pass nullptr to force a private flood. Nothing does that
-	// any more -- the ad-hoc unlabelled-anchor path used to, on the false premise that its
-	// origins were one-off. They are portal positions, which recur across every plan.
-	LocalReach(Position origin, int32_t radius, uint32_t budget,
-	           ZReachCacheMap* cache = nullptr, uint64_t* hits = nullptr, uint64_t* misses = nullptr,
-	           int64_t ttlMs = 0, size_t cacheMax = 0) :
-		origin_(origin), radius_(radius), budget_(budget), cache_(cache), hits_(hits),
-		misses_(misses), ttlMs_(ttlMs), cacheMax_(cacheMax) { }
-
-	bool reachable(const Position& p) {
-		if (p.z != origin_.z || botnav::zCheb(origin_, p) > radius_) {
-			return false;
-		}
-		ensure();
-		if (!set_) {
-			return false;
-		}
-		if (set_->count(botTileKey(p))) {
-			return true;
-		}
-		// p may be a stair/FC tile the flood never enters — accept an adjacent reachable tile,
-		// the same rule the build-time anchor projection uses.
-		for (const auto& d : kNbrOffsets) {
-			Position np(static_cast<uint16_t>(static_cast<int32_t>(p.x) + d[0]),
-			            static_cast<uint16_t>(static_cast<int32_t>(p.y) + d[1]), p.z);
-			if (set_->count(botTileKey(np))) {
+	// Snap a landing to the best walkable tile around (x,y) on floor lz.
+	// preferSouth = the moveUpstairs() order (ladders/ropes); otherwise the
+	// stairs/hole order (same column first).
+	bool zSnapLanding(int32_t x, int32_t y, int32_t lz, bool preferSouth, Position &out) {
+		static const int32_t downOrder[][2] = {
+			{ 0, 0 }, { 0, 1 }, { 0, -1 }, { -1, 0 }, { 1, 0 }, { 0, -2 }, { -2, 0 }, { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 1 }
+		};
+		static const int32_t upOrder[][2] = {
+			{ 0, 1 }, { 0, 0 }, { 0, -1 }, { 1, 0 }, { -1, 0 }, { 0, 2 }, { 2, 0 }, { 1, 1 }, { -1, 1 }, { 1, -1 }, { -1, -1 }
+		};
+		const auto* order = preferSouth ? upOrder : downOrder;
+		for (size_t i = 0; i < 11; ++i) {
+			const int32_t cx = x + order[i][0];
+			const int32_t cy = y + order[i][1];
+			if (zWalkableAt(cx, cy, lz)) {
+				out = Position(static_cast<uint16_t>(cx), static_cast<uint16_t>(cy), static_cast<uint8_t>(lz));
 				return true;
 			}
 		}
 		return false;
 	}
 
-	uint32_t cellsVisited() const {
-		return set_ ? static_cast<uint32_t>(set_->size()) : 0;
-	}
-
-	bool wasCacheHit() const {
-		return cacheHit_;
-	}
-
-	// BOT_AMBIENT_ROAM: the flood set itself. Every other consumer only ever asks "is THIS tile
-	// reachable", so `set_` stayed private; roam has to ENUMERATE the reachable tiles to pick a
-	// random one, which is the one question a membership test cannot answer. Returns nullptr if
-	// the flood produced nothing.
-	const std::unordered_set<uint64_t>* cells() {
-		ensure();
-		return set_ ? set_.get() : nullptr;
-	}
-
-	uint8_t originZ() const {
-		return origin_.z;
-	}
-
-private:
-	void ensure() {
-		if (computed_) {
-			return;
+	// House id owning this tile, or 0 for public ground.
+	//
+	// Bots must not treat somebody's house or garden as a shortcut: those are private, usually behind
+	// a door they have no key for, and walking a stranger's bot through them is exactly the kind of
+	// thing a real player would not do. Route planning therefore refuses house tiles UNLESS the
+	// destination is inside that same house — a bot delivering itself to a house it owns, or to an NPC
+	// standing indoors, still works.
+	uint32_t zHouseIdAt(int32_t x, int32_t y, int32_t z) {
+		ZCell c = zCellAt(x, y, z);
+		if (c.tile) {
+			const auto &house = c.tile->getHouse();
+			return house ? house->getId() : 0;
 		}
-		computed_ = true;
-		const uint64_t originKey = botTileKey(origin_);
-		const int64_t now = OTSYS_TIME();
+		// Fall back to the static map cache. This used to return 0 for every unmaterialized cell, on
+		// the reasoning that such a tile "carries no house data" — but BasicTile::houseId is populated
+		// at map load for every cell, materialized or not (mapcache.cpp getOrCreateTileFromCache reads
+		// it to decide whether to build a HouseTile at all). The old answer therefore made this guard
+		// silently INERT for any house nobody had walked into: routes were free to cut straight through
+		// a stranger's living room as long as the map cache had never been materialized there, which
+		// for most of the map is the normal state.
+		//
+		// Consequence of fixing it: a guard that was doing nothing starts doing its job, so a route
+		// that used to cross an untouched house is now refused and falls through to the next planner
+		// tier. That reaches every goToWithDoors caller (hunts, city routes, dwell roams) via
+		// zFindBlockingDoor -> tryBridgeDoorLeg, not just the scoped planner — watch DOOR_BRIDGE
+		// give-up counters and route path-fail rates after deploy, not only [ZPLAN].
+		if (c.cached) {
+			return c.cached->houseId;
+		}
+		return 0;
+	}
 
-		if (cache_) {
-			auto it = cache_->find(originKey);
-			if (it != cache_->end()) {
-				if (now < it->second.second) {
-					set_ = it->second.first;
-					cacheHit_ = true;
-					if (hits_) {
-						++*hits_;
+	// BOT_HOUSE_VISIT: classify one house cell for the interior index.
+	//
+	// Reads the SAME dual {live tile, BasicTile} pair everything else in this sweep reads, and — this
+	// is the load-bearing part — classifies furniture through the id table (`Item::items[id]`) rather
+	// than through TILESTATE flags. A cached tile's flags are not backfilled the way a live tile's
+	// are, so a TILESTATE_DEPOT test would silently miss every locker in a house nobody has walked
+	// into, which is most of them. The live depot scans elsewhere in the engine legitimately use the
+	// flag; a cache-sourced harvest cannot.
+	//
+	// `walkable` means "a bot could stand here and idle": real ground, not a floor change or teleport,
+	// nothing blocking. A tile holding a dummy or a locker is reported as such and NOT as an idle
+	// candidate — those are destinations to stand NEXT to, not on.
+	void zClassifyHouseCell(const ZCell &c, bool &outWalkable, bool &outDummy, bool &outLocker) {
+		outWalkable = outDummy = outLocker = false;
+		if (c.tile) {
+			for (const auto* items = c.tile->getItemList(); items != nullptr;) {
+				for (const auto &item : *items) {
+					const ItemType &t = Item::items[item->getID()];
+					if (t.isDummy()) {
+						outDummy = true;
 					}
-					return;
-				}
-				cache_->erase(it); // expired
-			}
-			if (misses_) {
-				++*misses_;
-			}
-		}
-
-		auto owned = std::make_shared<std::unordered_set<uint64_t>>();
-		if (zFloodPassableAt(origin_.x, origin_.y, origin_.z)) {
-			flood(*owned, origin_.x, origin_.y);
-		} else {
-			// Origin itself unwalkable (mid-transition, or snapped onto a portal tile) — seed from
-			// the first passable neighbour instead.
-			for (const auto& d : kNbrOffsets) {
-				const int32_t nx = static_cast<int32_t>(origin_.x) + d[0];
-				const int32_t ny = static_cast<int32_t>(origin_.y) + d[1];
-				if (zFloodPassableAt(nx, ny, origin_.z)) {
-					flood(*owned, nx, ny);
-					break;
-				}
-			}
-		}
-		set_ = owned;
-
-		if (cache_ && cacheMax_ > 0) {
-			// Crude size bound: once full, drop the oldest-expiring entry. Floods are all
-			// equally valid, so eviction order barely matters — only the memory ceiling does.
-			if (cache_->size() >= cacheMax_) {
-				auto oldest = cache_->begin();
-				for (auto i = cache_->begin(); i != cache_->end(); ++i) {
-					if (i->second.second < oldest->second.second) {
-						oldest = i;
+					if (t.isDepot()) {
+						outLocker = true;
 					}
 				}
-				cache_->erase(oldest);
+				break;
 			}
-			(*cache_)[originKey] = { set_, now + ttlMs_ };
+			outWalkable = c.tile->getGround() != nullptr
+				&& !c.tile->hasFlag(TILESTATE_FLOORCHANGE)
+				&& !c.tile->hasFlag(TILESTATE_TELEPORT)
+				&& !c.tile->hasFlag(TILESTATE_BLOCKSOLID)
+				&& !c.tile->hasFlag(TILESTATE_BLOCKPATH);
+		} else if (c.cached) {
+			if (!c.cached->ground || cachedFcFlags(c.cached) != 0) {
+				return;
+			}
+			bool blocked = Item::items[c.cached->ground->id].blockSolid;
+			for (const auto &it : c.cached->items) {
+				const ItemType &t = Item::items[it->id];
+				if (t.isDummy()) {
+					outDummy = true;
+				}
+				if (t.isDepot()) {
+					outLocker = true;
+				}
+				if (t.blockSolid || t.blockPathFind) {
+					blocked = true;
+				}
+				if (it->destX != 0 || it->destY != 0) {
+					return; // teleport tile
+				}
+			}
+			outWalkable = !blocked;
+		}
+		if (outDummy || outLocker) {
+			outWalkable = false; // stand beside these, not on them
 		}
 	}
 
-	void flood(std::unordered_set<uint64_t>& visited, int32_t sx, int32_t sy) {
-		auto keyOf = [this](int32_t x, int32_t y) {
-			return botTileKey(Position(static_cast<uint16_t>(x), static_cast<uint16_t>(y), origin_.z));
+	// Shared 8-neighbour offsets. Both the component build and LocalReach need "this tile itself
+	// isn't floodable (it's a stair/FC tile you stand NEXT to) — check its neighbours".
+	constexpr int32_t kNbrOffsets[8][2] = {
+		{ 0, 1 }, { 0, -1 }, { 1, 0 }, { -1, 0 }, { 1, 1 }, { 1, -1 }, { -1, 1 }, { -1, -1 }
+	};
+
+	// Like zWalkableAt, but a DOOR tile counts as passable regardless of its current open/closed
+	// state, because goToWithDoors opens doors on demand at walk time. A component build that
+	// respected the LIVE door state would mark a portal one shut door away as "disconnected" —
+	// the same class of false verdict this whole fix exists to remove, just inverted.
+	//
+	// zWalkableAt itself is deliberately UNCHANGED: it gates portal LANDING validation, where a
+	// bare door tile really is a bad place to land.
+	bool zFloodPassableAt(int32_t x, int32_t y, int32_t z) {
+		ZCell c = zCellAt(x, y, z);
+		if (c.tile) {
+			if (!c.tile->getGround() || c.tile->hasFlag(TILESTATE_FLOORCHANGE) || c.tile->hasFlag(TILESTATE_TELEPORT)) {
+				return false;
+			}
+			if (!c.tile->hasFlag(TILESTATE_BLOCKSOLID)) {
+				return true;
+			}
+			if (const auto* items = c.tile->getItemList()) {
+				for (const auto &item : *items) {
+					const uint16_t id = item->getID();
+					// OPENABLE means "in the door table", not merely ItemType::isDoor(). Tibia types a
+					// great many solid, permanently-shut things as doors — a stone window (6445) is
+					// literally `type="door"` in items.xml — so isDoor() let the flood walk THROUGH
+					// WINDOWS. That produced phantom routes: the flood reported a target reachable, the
+					// door collector below reported zero doors (it has always keyed on the door table,
+					// so it never recognised the window), no DOOR waypoint was ever created, and A*
+					// then refused the route because you cannot walk through a window. Measured at
+					// Carlin 'Park Lane 3a': flood said reachable, `/cavebot route` said NO PATH over
+					// 6 tiles, and the bot either halted 3 tiles short or bounced up and down stairs
+					// hunting for a floor route that was never needed.
+					//
+					// getDoorTable() is already the definition of "openable" used by the door
+					// collector and by tryOpenDoorAt, so this makes the flood agree with the two
+					// places that act on its answer rather than inventing a third opinion.
+					//
+					// Key-locked doors stay impassable: a bot carries no keys, so treating them as
+					// open would recreate the optimism this whole predicate exists to remove.
+					if (BotEngine::getDoorTable().count(id) && !BotEngine::isKeyLockedDoorId(id)) {
+						return true;
+					}
+				}
+			}
+			return false;
+		}
+		if (c.cached) {
+			if (!c.cached->ground || cachedFcFlags(c.cached) != 0) {
+				return false;
+			}
+			bool blocked = Item::items[c.cached->ground->id].blockSolid;
+			bool openableDoor = false;
+			for (const auto &it : c.cached->items) {
+				const ItemType &t = Item::items[it->id];
+				// Same correction as the live branch above: openable means "in the door table". An
+				// open door is not blockSolid and so never needs this escape at all; what this branch
+				// decides is whether a SOLID door-typed item may be treated as a way through, and for
+				// a window the answer is no.
+				if (BotEngine::getDoorTable().count(it->id) && !BotEngine::isKeyLockedDoorId(it->id)) {
+					openableDoor = true;
+				}
+				if (t.blockSolid || t.blockPathFind) {
+					blocked = true;
+				}
+				if (it->destX != 0 || it->destY != 0) {
+					return false; // teleport tile
+				}
+			}
+			return !blocked || openableDoor;
+		}
+		return false;
+	}
+
+	// Component id of (x,y) in a freshly-built per-floor label map, falling back to a labelled
+	// neighbour when (x,y) is itself an FC/teleport tile (stairs never get flooded through, so they
+	// carry no direct label). -1 when nothing is adjacent either.
+	int32_t zLabelOf(const std::unordered_map<uint32_t, uint32_t> &label, int32_t x, int32_t y) {
+		auto key = [](int32_t kx, int32_t ky) {
+			return (static_cast<uint32_t>(kx) << 16) | static_cast<uint32_t>(ky);
 		};
-		std::vector<std::pair<int32_t, int32_t>> queue;
-		visited.insert(keyOf(sx, sy));
-		queue.push_back({ sx, sy });
-		while (!queue.empty() && visited.size() < budget_) {
-			auto [cx, cy] = queue.back();
-			queue.pop_back();
-			if (std::max(std::abs(cx - static_cast<int32_t>(origin_.x)),
-			             std::abs(cy - static_cast<int32_t>(origin_.y))) >= radius_) {
-				continue; // hit the leg-max boundary
-			}
-			for (const auto& d : kNbrOffsets) {
-				const int32_t nx = cx + d[0], ny = cy + d[1];
-				const uint64_t nk = keyOf(nx, ny);
-				if (visited.size() >= budget_ || visited.count(nk) || !zFloodPassableAt(nx, ny, origin_.z)) {
-					continue;
-				}
-				visited.insert(nk);
-				queue.push_back({ nx, ny });
+		auto direct = label.find(key(x, y));
+		if (direct != label.end()) {
+			return static_cast<int32_t>(direct->second);
+		}
+		for (const auto &d : kNbrOffsets) {
+			auto it = label.find(key(x + d[0], y + d[1]));
+			if (it != label.end()) {
+				return static_cast<int32_t>(it->second);
 			}
 		}
+		return -1;
 	}
 
-	Position origin_;
-	int32_t radius_;
-	uint32_t budget_;
-	ZReachCacheMap* cache_ = nullptr;
-	uint64_t* hits_ = nullptr;
-	uint64_t* misses_ = nullptr;
-	int64_t ttlMs_ = 0;
-	size_t cacheMax_ = 0;
-	bool computed_ = false;
-	bool cacheHit_ = false;
-	BotEngine::ZReachSet set_; // shared with the cache when cached
-};
+	// Bounded local-BFS reachability oracle for the two END legs of a route (start->candidate
+	// portal, last landing->target). Those positions are arbitrary and were never labelled at build
+	// time, so they get ONE flood each — computed lazily and reused for every candidate anchored at
+	// the same origin, never re-run per candidate. Capped by Chebyshev radius AND a hard cell budget
+	// so a wide-open floor cannot blow the planning tick.
+	// Cache handle type mirrors BotEngine::zReachCache_ (declared in the impl header); passed in by
+	// pointer so this anonymous-namespace class can share the engine's map without owning it.
+	using ZReachCacheMap = std::unordered_map<uint64_t, std::pair<BotEngine::ZReachSet, int64_t>>;
 
-// ============================================================================
-// BOT_ROUTE_SPLICE — the walkability probe behind city-route detour splicing.
-//
-// An authored city route often walks INTO the temple and straight back out, because
-// `farmine|carpet~depot` is literally `carpet~temple` + `temple~depot` concatenated. The splice
-// pass elides such a z-excursion and jumps the bot from the waypoint before it to the waypoint
-// after it. That jump is unwaypointed, so before blessing one we must prove the bot can actually
-// walk it. These are the three gates that prove it.
-//
-// EVERYTHING HERE IS PLAYER-FREE, and that is a hard requirement, not a convenience.
-// loadCityRouteCore runs for HIBERNATED bots, which have no Player at all. A probe needing one
-// would splice for awake bots and not for hibernated ones — the live/virtual divergence that made
-// a24c5b909 largely inert in production. It also rules out the real A* kernel: Map::canWalkTo
-// returns nullptr for a null creature (map.cpp:658-661), so botnav::findPath with no creature
-// reports every tile unwalkable and would silently decline every splice.
-//
-// All three gates are conservative by construction: a failure DECLINES the splice and the bot
-// walks today's authored route unchanged. The only error this probe can make cheaply is refusing
-// a gap that was in fact fine.
-// ============================================================================
+	class LocalReach {
+	public:
+		// cache/hits/misses are optional: pass nullptr to force a private flood. Nothing does that
+		// any more -- the ad-hoc unlabelled-anchor path used to, on the false premise that its
+		// origins were one-off. They are portal positions, which recur across every plan.
+		LocalReach(Position origin, int32_t radius, uint32_t budget, ZReachCacheMap* cache = nullptr, uint64_t* hits = nullptr, uint64_t* misses = nullptr, int64_t ttlMs = 0, size_t cacheMax = 0) :
+			origin_(origin), radius_(radius), budget_(budget), cache_(cache), hits_(hits),
+			misses_(misses), ttlMs_(ttlMs), cacheMax_(cacheMax) { }
 
-// Strict cousin of zFloodPassableAt. It is deliberately NOT that function, and the difference is
-// the whole point:
-//
-//   DOORS. zFloodPassableAt treats an openable door tile as passable, on the stated premise that
-//   "goToWithDoors opens doors on demand at walk time" (see its comment above). That premise is
-//   false for THIS consumer. A spliced gap is walked by followWaypoints' plain-goTo branch, and
-//   the door fallback there is excluded for NODE waypoints outright:
-//       if (waypoint.type != WaypointType::NODE) { if (tryOpenDoors(...)) ... }   [bot_waypoint.cpp]
-//   So nothing would ever open a door on a spliced gap. A splice across a door would A*-fail into
-//   it for perWpStuckMs (30 s) and then skip the waypoint — for every bot, on every trip, forever,
-//   because the splice is cached. Hence: any door-table item at all disqualifies the tile,
-//   INCLUDING an open one, since an open door can be shut later and no waypoint exists to reopen it.
-//
-//   HOUSES. The "never route through somebody's home" rule lives in the planner tiers
-//   (zFindDoorsOnPathImpl's houseGuard), not in the flood. Without this check a corner-cut through
-//   a stranger's living room would be blessed here.
-//
-// It inherits zFloodPassableAt's rejection of FC and teleport tiles, which is what makes an anchor
-// sitting on a stair tile decline automatically rather than producing a gap A* can never complete.
-bool botSpliceWalkableAt(int32_t x, int32_t y, int32_t z) {
-	if (!zFloodPassableAt(x, y, z)) {
-		return false; // not walkable even under the permissive rules
-	}
-	if (zHouseIdAt(x, y, z) != 0) {
-		return false; // somebody's house
-	}
-	// zFloodPassableAt may have accepted this tile *because* of its door escape. Re-inspect and
-	// reject anything carrying a door-table item, open or shut.
-	const ZCell c = zCellAt(x, y, z);
-	if (c.tile) {
-		if (const auto* items = c.tile->getItemList()) {
-			for (const auto& item : *items) {
-				if (BotEngine::getDoorTable().count(item->getID())) {
+		bool reachable(const Position &p) {
+			if (p.z != origin_.z || botnav::zCheb(origin_, p) > radius_) {
+				return false;
+			}
+			ensure();
+			if (!set_) {
+				return false;
+			}
+			if (set_->count(botTileKey(p))) {
+				return true;
+			}
+			// p may be a stair/FC tile the flood never enters — accept an adjacent reachable tile,
+			// the same rule the build-time anchor projection uses.
+			for (const auto &d : kNbrOffsets) {
+				Position np(static_cast<uint16_t>(static_cast<int32_t>(p.x) + d[0]), static_cast<uint16_t>(static_cast<int32_t>(p.y) + d[1]), p.z);
+				if (set_->count(botTileKey(np))) {
+					return true;
+				}
+			}
+			return false;
+		}
+
+		uint32_t cellsVisited() const {
+			return set_ ? static_cast<uint32_t>(set_->size()) : 0;
+		}
+
+		bool wasCacheHit() const {
+			return cacheHit_;
+		}
+
+		// BOT_AMBIENT_ROAM: the flood set itself. Every other consumer only ever asks "is THIS tile
+		// reachable", so `set_` stayed private; roam has to ENUMERATE the reachable tiles to pick a
+		// random one, which is the one question a membership test cannot answer. Returns nullptr if
+		// the flood produced nothing.
+		const std::unordered_set<uint64_t>* cells() {
+			ensure();
+			return set_ ? set_.get() : nullptr;
+		}
+
+		uint8_t originZ() const {
+			return origin_.z;
+		}
+
+	private:
+		void ensure() {
+			if (computed_) {
+				return;
+			}
+			computed_ = true;
+			const uint64_t originKey = botTileKey(origin_);
+			const int64_t now = OTSYS_TIME();
+
+			if (cache_) {
+				auto it = cache_->find(originKey);
+				if (it != cache_->end()) {
+					if (now < it->second.second) {
+						set_ = it->second.first;
+						cacheHit_ = true;
+						if (hits_) {
+							++*hits_;
+						}
+						return;
+					}
+					cache_->erase(it); // expired
+				}
+				if (misses_) {
+					++*misses_;
+				}
+			}
+
+			auto owned = std::make_shared<std::unordered_set<uint64_t>>();
+			if (zFloodPassableAt(origin_.x, origin_.y, origin_.z)) {
+				flood(*owned, origin_.x, origin_.y);
+			} else {
+				// Origin itself unwalkable (mid-transition, or snapped onto a portal tile) — seed from
+				// the first passable neighbour instead.
+				for (const auto &d : kNbrOffsets) {
+					const int32_t nx = static_cast<int32_t>(origin_.x) + d[0];
+					const int32_t ny = static_cast<int32_t>(origin_.y) + d[1];
+					if (zFloodPassableAt(nx, ny, origin_.z)) {
+						flood(*owned, nx, ny);
+						break;
+					}
+				}
+			}
+			set_ = owned;
+
+			if (cache_ && cacheMax_ > 0) {
+				// Crude size bound: once full, drop the oldest-expiring entry. Floods are all
+				// equally valid, so eviction order barely matters — only the memory ceiling does.
+				if (cache_->size() >= cacheMax_) {
+					auto oldest = cache_->begin();
+					for (auto i = cache_->begin(); i != cache_->end(); ++i) {
+						if (i->second.second < oldest->second.second) {
+							oldest = i;
+						}
+					}
+					cache_->erase(oldest);
+				}
+				(*cache_)[originKey] = { set_, now + ttlMs_ };
+			}
+		}
+
+		void flood(std::unordered_set<uint64_t> &visited, int32_t sx, int32_t sy) {
+			auto keyOf = [this](int32_t x, int32_t y) {
+				return botTileKey(Position(static_cast<uint16_t>(x), static_cast<uint16_t>(y), origin_.z));
+			};
+			std::vector<std::pair<int32_t, int32_t>> queue;
+			visited.insert(keyOf(sx, sy));
+			queue.push_back({ sx, sy });
+			while (!queue.empty() && visited.size() < budget_) {
+				auto [cx, cy] = queue.back();
+				queue.pop_back();
+				if (std::max(std::abs(cx - static_cast<int32_t>(origin_.x)), std::abs(cy - static_cast<int32_t>(origin_.y))) >= radius_) {
+					continue; // hit the leg-max boundary
+				}
+				for (const auto &d : kNbrOffsets) {
+					const int32_t nx = cx + d[0], ny = cy + d[1];
+					const uint64_t nk = keyOf(nx, ny);
+					if (visited.size() >= budget_ || visited.count(nk) || !zFloodPassableAt(nx, ny, origin_.z)) {
+						continue;
+					}
+					visited.insert(nk);
+					queue.push_back({ nx, ny });
+				}
+			}
+		}
+
+		Position origin_;
+		int32_t radius_;
+		uint32_t budget_;
+		ZReachCacheMap* cache_ = nullptr;
+		uint64_t* hits_ = nullptr;
+		uint64_t* misses_ = nullptr;
+		int64_t ttlMs_ = 0;
+		size_t cacheMax_ = 0;
+		bool computed_ = false;
+		bool cacheHit_ = false;
+		BotEngine::ZReachSet set_; // shared with the cache when cached
+	};
+
+	// ============================================================================
+	// BOT_ROUTE_SPLICE — the walkability probe behind city-route detour splicing.
+	//
+	// An authored city route often walks INTO the temple and straight back out, because
+	// `farmine|carpet~depot` is literally `carpet~temple` + `temple~depot` concatenated. The splice
+	// pass elides such a z-excursion and jumps the bot from the waypoint before it to the waypoint
+	// after it. That jump is unwaypointed, so before blessing one we must prove the bot can actually
+	// walk it. These are the three gates that prove it.
+	//
+	// EVERYTHING HERE IS PLAYER-FREE, and that is a hard requirement, not a convenience.
+	// loadCityRouteCore runs for HIBERNATED bots, which have no Player at all. A probe needing one
+	// would splice for awake bots and not for hibernated ones — the live/virtual divergence that made
+	// a24c5b909 largely inert in production. It also rules out the real A* kernel: Map::canWalkTo
+	// returns nullptr for a null creature (map.cpp:658-661), so botnav::findPath with no creature
+	// reports every tile unwalkable and would silently decline every splice.
+	//
+	// All three gates are conservative by construction: a failure DECLINES the splice and the bot
+	// walks today's authored route unchanged. The only error this probe can make cheaply is refusing
+	// a gap that was in fact fine.
+	// ============================================================================
+
+	// Strict cousin of zFloodPassableAt. It is deliberately NOT that function, and the difference is
+	// the whole point:
+	//
+	//   DOORS. zFloodPassableAt treats an openable door tile as passable, on the stated premise that
+	//   "goToWithDoors opens doors on demand at walk time" (see its comment above). That premise is
+	//   false for THIS consumer. A spliced gap is walked by followWaypoints' plain-goTo branch, and
+	//   the door fallback there is excluded for NODE waypoints outright:
+	//       if (waypoint.type != WaypointType::NODE) { if (tryOpenDoors(...)) ... }   [bot_waypoint.cpp]
+	//   So nothing would ever open a door on a spliced gap. A splice across a door would A*-fail into
+	//   it for perWpStuckMs (30 s) and then skip the waypoint — for every bot, on every trip, forever,
+	//   because the splice is cached. Hence: any door-table item at all disqualifies the tile,
+	//   INCLUDING an open one, since an open door can be shut later and no waypoint exists to reopen it.
+	//
+	//   HOUSES. The "never route through somebody's home" rule lives in the planner tiers
+	//   (zFindDoorsOnPathImpl's houseGuard), not in the flood. Without this check a corner-cut through
+	//   a stranger's living room would be blessed here.
+	//
+	// It inherits zFloodPassableAt's rejection of FC and teleport tiles, which is what makes an anchor
+	// sitting on a stair tile decline automatically rather than producing a gap A* can never complete.
+	bool botSpliceWalkableAt(int32_t x, int32_t y, int32_t z) {
+		if (!zFloodPassableAt(x, y, z)) {
+			return false; // not walkable even under the permissive rules
+		}
+		if (zHouseIdAt(x, y, z) != 0) {
+			return false; // somebody's house
+		}
+		// zFloodPassableAt may have accepted this tile *because* of its door escape. Re-inspect and
+		// reject anything carrying a door-table item, open or shut.
+		const ZCell c = zCellAt(x, y, z);
+		if (c.tile) {
+			if (const auto* items = c.tile->getItemList()) {
+				for (const auto &item : *items) {
+					if (BotEngine::getDoorTable().count(item->getID())) {
+						return false;
+					}
+				}
+			}
+			return true;
+		}
+		if (c.cached) {
+			for (const auto &it : c.cached->items) {
+				if (BotEngine::getDoorTable().count(it->id)) {
 					return false;
 				}
 			}
+			return true;
 		}
-		return true;
-	}
-	if (c.cached) {
-		for (const auto& it : c.cached->items) {
-			if (BotEngine::getDoorTable().count(it->id)) {
-				return false;
-			}
-		}
-		return true;
-	}
-	return false;
-}
-
-// Gate 6b. Same-floor 8-connected BFS from `from` to `to` over botSpliceWalkableAt, returning the
-// STEP COUNT, or -1 if unreachable.
-//
-// Step count, not mere reachability: gate 6c compares the walk against its own straight line, and
-// a membership test (which is all LocalReach offers) cannot answer that. A tile 6 away that needs
-// a 40-step walk around a wall is reachable and is still a bad splice.
-//
-// The Chebyshev radius bound is load-bearing, not just a budget: a path that leaves the box and
-// comes back is deliberately NOT found. If the bot would have to walk well outside the corridor
-// the authored route establishes, we do not want that splice at all.
-//
-// Note the deliberate DIVERGENCE from LocalReach::reachable, which accepts a target via an
-// 8-neighbour fallback when the target tile itself is one the flood will not enter. We do the
-// opposite and require BOTH endpoints to be strictly walkable. LocalReach is asking "is this
-// region connected", where projecting onto a neighbour is the right answer for a stair tile; we
-// are asking "will the walker arrive ON this exact tile", and for a FC tile the answer is no,
-// because A* refuses to path onto one.
-int32_t botSpliceStepDist(const Position& from, const Position& to, int32_t radius, uint32_t budget) {
-	if (from.z != to.z) {
-		return -1;
-	}
-	if (botnav::zCheb(from, to) > radius) {
-		return -1;
-	}
-	if (from.x == to.x && from.y == to.y) {
-		return 0;
-	}
-	// Both endpoints must themselves be walkable under the strict predicate. Without this an
-	// anchor sitting on a FLOORCHANGE tile (typed `stand` in imported data, invisible to any
-	// offline check) would yield a gap the live A* can never complete, since A* refuses FC tiles.
-	if (!botSpliceWalkableAt(from.x, from.y, from.z) || !botSpliceWalkableAt(to.x, to.y, to.z)) {
-		return -1;
-	}
-
-	const uint64_t goal = botTileKey(to);
-	std::unordered_set<uint64_t> visited;
-	std::vector<std::pair<Position, int32_t>> queue; // tile + steps from `from`
-	size_t head = 0;
-	visited.insert(botTileKey(from));
-	queue.emplace_back(from, 0);
-
-	while (head < queue.size()) {
-		const auto [cur, steps] = queue[head++];
-		for (const auto& d : kNbrOffsets) {
-			const int32_t nx = static_cast<int32_t>(cur.x) + d[0];
-			const int32_t ny = static_cast<int32_t>(cur.y) + d[1];
-			const Position np(static_cast<uint16_t>(nx), static_cast<uint16_t>(ny), from.z);
-			if (botnav::zCheb(from, np) > radius) {
-				continue; // outside the corridor we are willing to bless
-			}
-			const uint64_t nk = botTileKey(np);
-			if (visited.count(nk)) {
-				continue;
-			}
-			if (nk == goal) {
-				return steps + 1;
-			}
-			if (visited.size() >= budget) {
-				return -1; // budget exhausted before reaching the goal
-			}
-			if (!botSpliceWalkableAt(nx, ny, from.z)) {
-				continue;
-			}
-			visited.insert(nk);
-			queue.emplace_back(np, steps + 1);
-		}
-	}
-	return -1;
-}
-
-// Find the CLOSED, OPENABLE door that stands between the bot and `target`.
-//
-// Why a BFS and not "nearest door by distance": a cluster of six doors sits around the Thais
-// castle approach, and picking the raw nearest flips between doors on opposite sides of the bot as
-// it shuffles — a ping-pong. Expanding outward from the bot through door-PERMISSIVE terrain visits
-// tiles in true walking order, so the first door found is genuinely the first one in the way.
-//
-// The progress filter matters as much: a door is only a candidate if standing at it gets the bot
-// CLOSER to the target than it is now. Without it the BFS happily returns a door behind the bot.
-//
-// Deliberately reuses zFloodPassableAt, the same predicate the portal-graph components are built
-// from, so "the planner thought this was connected" and "the bot can bridge to it" agree by
-// construction. Bounded by radius and cell budget like every other flood here.
-// Every closed-but-openable door that lies ON the actual route from `from` to `target`,
-// in walking order.
-//
-// The previous version returned any openable door found in a 24-tile flood that happened to be
-// closer to the target than the start. That is not "in the way" — it is "vaguely over there", so
-// the bot detoured to doors off to the side of its route and tried to open them. Worse, the caller
-// then re-ran the search FROM that door, wandering further off course each time.
-//
-// This reconstructs the real path instead: BFS over door-permissive terrain with parent links,
-// then walk the chain back from the target and keep only the door tiles the path actually crosses.
-// A door the route never touches is never returned, so the bot only opens what genuinely blocks it.
-//
-// `houseGuard` rejects tiles belonging to a house other than the ones this route legitimately
-// touches, so a route is never planned through somebody's home or garden — see zHouseIdAt.
-//
-// TWO houses are admitted, not one. The destination's house is the obvious case: a bot walking to
-// an NPC indoors, or to a house it is visiting, must be allowed inside. The house the bot is
-// STANDING IN is the non-obvious one, and omitting it is fatal the moment a bot can be indoors at
-// all: leaving a house for a public destination gives allowedHouse == 0, every neighbour of the
-// bot's own tile is house ground with hid != 0, and the flood dies on its first step — unable to
-// reach the very door it needs to open. That went unnoticed for as long as it did because nothing
-// could put a bot inside a house in the first place (HouseTile::queryAdd refuses an uninvited
-// player), so this guard had only ever been exercised walking IN.
-bool zFindDoorsOnPathImpl(const Position& from, const Position& target, int32_t radius,
-                          uint32_t budget, uint32_t allowedHouseId, uint32_t fromHouseId,
-                          std::vector<Position>& outDoors) {
-	outDoors.clear();
-	if (from.z != target.z) {
 		return false;
 	}
-	std::unordered_map<uint64_t, uint64_t> parent; // tile key -> predecessor key
-	std::unordered_map<uint64_t, Position> posOf;
-	std::vector<Position> queue;
-	const uint64_t fromKey = botTileKey(from);
-	parent[fromKey] = fromKey;
-	posOf[fromKey] = from;
-	queue.push_back(from);
 
-	const uint64_t targetKey = botTileKey(target);
-	bool reached = false;
-	size_t head = 0;
-	while (head < queue.size() && parent.size() < budget) {
-		const Position cur = queue[head++];
-		if (botTileKey(cur) == targetKey) {
-			reached = true;
-			break;
+	// Gate 6b. Same-floor 8-connected BFS from `from` to `to` over botSpliceWalkableAt, returning the
+	// STEP COUNT, or -1 if unreachable.
+	//
+	// Step count, not mere reachability: gate 6c compares the walk against its own straight line, and
+	// a membership test (which is all LocalReach offers) cannot answer that. A tile 6 away that needs
+	// a 40-step walk around a wall is reachable and is still a bad splice.
+	//
+	// The Chebyshev radius bound is load-bearing, not just a budget: a path that leaves the box and
+	// comes back is deliberately NOT found. If the bot would have to walk well outside the corridor
+	// the authored route establishes, we do not want that splice at all.
+	//
+	// Note the deliberate DIVERGENCE from LocalReach::reachable, which accepts a target via an
+	// 8-neighbour fallback when the target tile itself is one the flood will not enter. We do the
+	// opposite and require BOTH endpoints to be strictly walkable. LocalReach is asking "is this
+	// region connected", where projecting onto a neighbour is the right answer for a stair tile; we
+	// are asking "will the walker arrive ON this exact tile", and for a FC tile the answer is no,
+	// because A* refuses to path onto one.
+	int32_t botSpliceStepDist(const Position &from, const Position &to, int32_t radius, uint32_t budget) {
+		if (from.z != to.z) {
+			return -1;
 		}
-		for (const auto& d : kNbrOffsets) {
-			const int32_t nx = static_cast<int32_t>(cur.x) + d[0];
-			const int32_t ny = static_cast<int32_t>(cur.y) + d[1];
-			const Position np(static_cast<uint16_t>(nx), static_cast<uint16_t>(ny), from.z);
-			const uint64_t nk = botTileKey(np);
-			if (parent.count(nk)) {
-				continue;
-			}
-			if (std::max(std::abs(nx - static_cast<int32_t>(from.x)),
-			             std::abs(ny - static_cast<int32_t>(from.y))) > radius) {
-				continue;
-			}
-			// The target itself is admitted even when it is an FC/portal tile: that is the tile
-			// we are trying to REACH, and portals are never flood-passable by construction.
-			const bool isTarget = (nk == targetKey);
-			if (!isTarget) {
-				if (!zFloodPassableAt(nx, ny, from.z)) {
+		if (botnav::zCheb(from, to) > radius) {
+			return -1;
+		}
+		if (from.x == to.x && from.y == to.y) {
+			return 0;
+		}
+		// Both endpoints must themselves be walkable under the strict predicate. Without this an
+		// anchor sitting on a FLOORCHANGE tile (typed `stand` in imported data, invisible to any
+		// offline check) would yield a gap the live A* can never complete, since A* refuses FC tiles.
+		if (!botSpliceWalkableAt(from.x, from.y, from.z) || !botSpliceWalkableAt(to.x, to.y, to.z)) {
+			return -1;
+		}
+
+		const uint64_t goal = botTileKey(to);
+		std::unordered_set<uint64_t> visited;
+		std::vector<std::pair<Position, int32_t>> queue; // tile + steps from `from`
+		size_t head = 0;
+		visited.insert(botTileKey(from));
+		queue.emplace_back(from, 0);
+
+		while (head < queue.size()) {
+			const auto [cur, steps] = queue[head++];
+			for (const auto &d : kNbrOffsets) {
+				const int32_t nx = static_cast<int32_t>(cur.x) + d[0];
+				const int32_t ny = static_cast<int32_t>(cur.y) + d[1];
+				const Position np(static_cast<uint16_t>(nx), static_cast<uint16_t>(ny), from.z);
+				if (botnav::zCheb(from, np) > radius) {
+					continue; // outside the corridor we are willing to bless
+				}
+				const uint64_t nk = botTileKey(np);
+				if (visited.count(nk)) {
 					continue;
 				}
-				const uint32_t hid = zHouseIdAt(nx, ny, from.z);
-				if (hid != 0 && hid != allowedHouseId && hid != fromHouseId) {
-					continue; // someone else's house — not a shortcut
+				if (nk == goal) {
+					return steps + 1;
 				}
+				if (visited.size() >= budget) {
+					return -1; // budget exhausted before reaching the goal
+				}
+				if (!botSpliceWalkableAt(nx, ny, from.z)) {
+					continue;
+				}
+				visited.insert(nk);
+				queue.emplace_back(np, steps + 1);
 			}
-			parent[nk] = botTileKey(cur);
-			posOf[nk] = np;
-			queue.push_back(np);
 		}
+		return -1;
 	}
-	if (!reached) {
-		return false;
-	}
-	// Walk back from the target collecting doors, then reverse into walking order.
-	uint64_t k = targetKey;
-	while (true) {
-		const uint64_t pk = parent[k];
-		const Position p = posOf[k];
-		if (k != targetKey && k != fromKey) {
-			// A closed openable door: not plain-walkable (A* refuses it) but flood-passable.
-			if (!zWalkableAt(p.x, p.y, p.z) && zFloodPassableAt(p.x, p.y, p.z)) {
-				const auto& tile = g_game().map.getTile(p);
-				if (tile) {
-					if (const auto* items = tile->getItemList()) {
-						for (const auto& item : *items) {
-							const uint16_t id = item->getID();
-							if (BotEngine::getDoorTable().count(id) && !BotEngine::isKeyLockedDoorId(id)) {
-								outDoors.push_back(p);
-								break;
+
+	// Find the CLOSED, OPENABLE door that stands between the bot and `target`.
+	//
+	// Why a BFS and not "nearest door by distance": a cluster of six doors sits around the Thais
+	// castle approach, and picking the raw nearest flips between doors on opposite sides of the bot as
+	// it shuffles — a ping-pong. Expanding outward from the bot through door-PERMISSIVE terrain visits
+	// tiles in true walking order, so the first door found is genuinely the first one in the way.
+	//
+	// The progress filter matters as much: a door is only a candidate if standing at it gets the bot
+	// CLOSER to the target than it is now. Without it the BFS happily returns a door behind the bot.
+	//
+	// Deliberately reuses zFloodPassableAt, the same predicate the portal-graph components are built
+	// from, so "the planner thought this was connected" and "the bot can bridge to it" agree by
+	// construction. Bounded by radius and cell budget like every other flood here.
+	// Every closed-but-openable door that lies ON the actual route from `from` to `target`,
+	// in walking order.
+	//
+	// The previous version returned any openable door found in a 24-tile flood that happened to be
+	// closer to the target than the start. That is not "in the way" — it is "vaguely over there", so
+	// the bot detoured to doors off to the side of its route and tried to open them. Worse, the caller
+	// then re-ran the search FROM that door, wandering further off course each time.
+	//
+	// This reconstructs the real path instead: BFS over door-permissive terrain with parent links,
+	// then walk the chain back from the target and keep only the door tiles the path actually crosses.
+	// A door the route never touches is never returned, so the bot only opens what genuinely blocks it.
+	//
+	// `houseGuard` rejects tiles belonging to a house other than the ones this route legitimately
+	// touches, so a route is never planned through somebody's home or garden — see zHouseIdAt.
+	//
+	// TWO houses are admitted, not one. The destination's house is the obvious case: a bot walking to
+	// an NPC indoors, or to a house it is visiting, must be allowed inside. The house the bot is
+	// STANDING IN is the non-obvious one, and omitting it is fatal the moment a bot can be indoors at
+	// all: leaving a house for a public destination gives allowedHouse == 0, every neighbour of the
+	// bot's own tile is house ground with hid != 0, and the flood dies on its first step — unable to
+	// reach the very door it needs to open. That went unnoticed for as long as it did because nothing
+	// could put a bot inside a house in the first place (HouseTile::queryAdd refuses an uninvited
+	// player), so this guard had only ever been exercised walking IN.
+	bool zFindDoorsOnPathImpl(const Position &from, const Position &target, int32_t radius, uint32_t budget, uint32_t allowedHouseId, uint32_t fromHouseId, std::vector<Position> &outDoors) {
+		outDoors.clear();
+		if (from.z != target.z) {
+			return false;
+		}
+		std::unordered_map<uint64_t, uint64_t> parent; // tile key -> predecessor key
+		std::unordered_map<uint64_t, Position> posOf;
+		std::vector<Position> queue;
+		const uint64_t fromKey = botTileKey(from);
+		parent[fromKey] = fromKey;
+		posOf[fromKey] = from;
+		queue.push_back(from);
+
+		const uint64_t targetKey = botTileKey(target);
+		bool reached = false;
+		size_t head = 0;
+		while (head < queue.size() && parent.size() < budget) {
+			const Position cur = queue[head++];
+			if (botTileKey(cur) == targetKey) {
+				reached = true;
+				break;
+			}
+			for (const auto &d : kNbrOffsets) {
+				const int32_t nx = static_cast<int32_t>(cur.x) + d[0];
+				const int32_t ny = static_cast<int32_t>(cur.y) + d[1];
+				const Position np(static_cast<uint16_t>(nx), static_cast<uint16_t>(ny), from.z);
+				const uint64_t nk = botTileKey(np);
+				if (parent.count(nk)) {
+					continue;
+				}
+				if (std::max(std::abs(nx - static_cast<int32_t>(from.x)), std::abs(ny - static_cast<int32_t>(from.y))) > radius) {
+					continue;
+				}
+				// The target itself is admitted even when it is an FC/portal tile: that is the tile
+				// we are trying to REACH, and portals are never flood-passable by construction.
+				const bool isTarget = (nk == targetKey);
+				if (!isTarget) {
+					if (!zFloodPassableAt(nx, ny, from.z)) {
+						continue;
+					}
+					const uint32_t hid = zHouseIdAt(nx, ny, from.z);
+					if (hid != 0 && hid != allowedHouseId && hid != fromHouseId) {
+						continue; // someone else's house — not a shortcut
+					}
+				}
+				parent[nk] = botTileKey(cur);
+				posOf[nk] = np;
+				queue.push_back(np);
+			}
+		}
+		if (!reached) {
+			return false;
+		}
+		// Walk back from the target collecting doors, then reverse into walking order.
+		uint64_t k = targetKey;
+		while (true) {
+			const uint64_t pk = parent[k];
+			const Position p = posOf[k];
+			if (k != targetKey && k != fromKey) {
+				// A closed openable door: not plain-walkable (A* refuses it) but flood-passable.
+				if (!zWalkableAt(p.x, p.y, p.z) && zFloodPassableAt(p.x, p.y, p.z)) {
+					const auto &tile = g_game().map.getTile(p);
+					if (tile) {
+						if (const auto* items = tile->getItemList()) {
+							for (const auto &item : *items) {
+								const uint16_t id = item->getID();
+								if (BotEngine::getDoorTable().count(id) && !BotEngine::isKeyLockedDoorId(id)) {
+									outDoors.push_back(p);
+									break;
+								}
 							}
 						}
 					}
 				}
 			}
+			if (pk == k) {
+				break;
+			}
+			k = pk;
 		}
-		if (pk == k) {
-			break;
-		}
-		k = pk;
+		std::reverse(outDoors.begin(), outDoors.end());
+		return true;
 	}
-	std::reverse(outDoors.begin(), outDoors.end());
-	return true;
-}
 
-// Replica of Tile::queryDestination (tile.cpp:932) for the DOWN direction —
-// including the offset-tile SOUTH_ALT/EAST_ALT checks the dead
-// computeFloorChangeDest missed. Falls back to snapping when the computed
-// tile is not walkable.
-bool zStairsDownLanding(int32_t x, int32_t y, int32_t z, Position& out) {
-	const int32_t dz = z + 1;
-	// queryDestination checks (x, y-1, dz) for SOUTH_ALT and (x-1, y, dz) for EAST_ALT first.
-	if (zFcFlagsAt(x, y - 1, dz) & TILESTATE_FLOORCHANGE_SOUTH_ALT) {
-		if (zWalkableAt(x, y - 2, dz)) {
-			out = Position(static_cast<uint16_t>(x), static_cast<uint16_t>(y - 2), static_cast<uint8_t>(dz));
-			return true;
+	// Replica of Tile::queryDestination (tile.cpp:932) for the DOWN direction —
+	// including the offset-tile SOUTH_ALT/EAST_ALT checks the dead
+	// computeFloorChangeDest missed. Falls back to snapping when the computed
+	// tile is not walkable.
+	bool zStairsDownLanding(int32_t x, int32_t y, int32_t z, Position &out) {
+		const int32_t dz = z + 1;
+		// queryDestination checks (x, y-1, dz) for SOUTH_ALT and (x-1, y, dz) for EAST_ALT first.
+		if (zFcFlagsAt(x, y - 1, dz) & TILESTATE_FLOORCHANGE_SOUTH_ALT) {
+			if (zWalkableAt(x, y - 2, dz)) {
+				out = Position(static_cast<uint16_t>(x), static_cast<uint16_t>(y - 2), static_cast<uint8_t>(dz));
+				return true;
+			}
+		} else if (zFcFlagsAt(x - 1, y, dz) & TILESTATE_FLOORCHANGE_EAST_ALT) {
+			if (zWalkableAt(x - 2, y, dz)) {
+				out = Position(static_cast<uint16_t>(x - 2), static_cast<uint16_t>(y), static_cast<uint8_t>(dz));
+				return true;
+			}
+		} else {
+			int32_t dx = x, dy = y;
+			const uint32_t below = zFcFlagsAt(x, y, dz);
+			if (below & TILESTATE_FLOORCHANGE_NORTH) {
+				++dy;
+			}
+			if (below & TILESTATE_FLOORCHANGE_SOUTH) {
+				--dy;
+			}
+			if (below & TILESTATE_FLOORCHANGE_SOUTH_ALT) {
+				dy -= 2;
+			}
+			if (below & TILESTATE_FLOORCHANGE_EAST) {
+				--dx;
+			}
+			if (below & TILESTATE_FLOORCHANGE_EAST_ALT) {
+				dx -= 2;
+			}
+			if (below & TILESTATE_FLOORCHANGE_WEST) {
+				++dx;
+			}
+			if (zWalkableAt(dx, dy, dz)) {
+				out = Position(static_cast<uint16_t>(dx), static_cast<uint16_t>(dy), static_cast<uint8_t>(dz));
+				return true;
+			}
 		}
-	} else if (zFcFlagsAt(x - 1, y, dz) & TILESTATE_FLOORCHANGE_EAST_ALT) {
-		if (zWalkableAt(x - 2, y, dz)) {
-			out = Position(static_cast<uint16_t>(x - 2), static_cast<uint16_t>(y), static_cast<uint8_t>(dz));
-			return true;
-		}
-	} else {
+		return zSnapLanding(x, y, dz, false, out);
+	}
+
+	// Replica of the UP branch of queryDestination (own-tile flags decide the offset).
+	bool zStairsUpLanding(int32_t x, int32_t y, int32_t z, uint32_t ownFlags, Position &out) {
+		const int32_t dz = z - 1;
 		int32_t dx = x, dy = y;
-		const uint32_t below = zFcFlagsAt(x, y, dz);
-		if (below & TILESTATE_FLOORCHANGE_NORTH) {
-			++dy;
-		}
-		if (below & TILESTATE_FLOORCHANGE_SOUTH) {
+		if (ownFlags & TILESTATE_FLOORCHANGE_NORTH) {
 			--dy;
 		}
-		if (below & TILESTATE_FLOORCHANGE_SOUTH_ALT) {
-			dy -= 2;
+		if (ownFlags & TILESTATE_FLOORCHANGE_SOUTH) {
+			++dy;
 		}
-		if (below & TILESTATE_FLOORCHANGE_EAST) {
+		if (ownFlags & TILESTATE_FLOORCHANGE_EAST) {
+			++dx;
+		}
+		if (ownFlags & TILESTATE_FLOORCHANGE_WEST) {
 			--dx;
 		}
-		if (below & TILESTATE_FLOORCHANGE_EAST_ALT) {
-			dx -= 2;
+		if (ownFlags & TILESTATE_FLOORCHANGE_SOUTH_ALT) {
+			dy += 2;
 		}
-		if (below & TILESTATE_FLOORCHANGE_WEST) {
-			++dx;
+		if (ownFlags & TILESTATE_FLOORCHANGE_EAST_ALT) {
+			dx += 2;
 		}
 		if (zWalkableAt(dx, dy, dz)) {
 			out = Position(static_cast<uint16_t>(dx), static_cast<uint16_t>(dy), static_cast<uint8_t>(dz));
 			return true;
 		}
+		return zSnapLanding(x, y, dz, false, out);
 	}
-	return zSnapLanding(x, y, dz, false, out);
-}
 
-// Replica of the UP branch of queryDestination (own-tile flags decide the offset).
-bool zStairsUpLanding(int32_t x, int32_t y, int32_t z, uint32_t ownFlags, Position& out) {
-	const int32_t dz = z - 1;
-	int32_t dx = x, dy = y;
-	if (ownFlags & TILESTATE_FLOORCHANGE_NORTH) {
-		--dy;
+	bool idInVector(const std::vector<uint16_t> &v, uint16_t id) {
+		return std::find(v.begin(), v.end(), id) != v.end();
 	}
-	if (ownFlags & TILESTATE_FLOORCHANGE_SOUTH) {
-		++dy;
-	}
-	if (ownFlags & TILESTATE_FLOORCHANGE_EAST) {
-		++dx;
-	}
-	if (ownFlags & TILESTATE_FLOORCHANGE_WEST) {
-		--dx;
-	}
-	if (ownFlags & TILESTATE_FLOORCHANGE_SOUTH_ALT) {
-		dy += 2;
-	}
-	if (ownFlags & TILESTATE_FLOORCHANGE_EAST_ALT) {
-		dx += 2;
-	}
-	if (zWalkableAt(dx, dy, dz)) {
-		out = Position(static_cast<uint16_t>(dx), static_cast<uint16_t>(dy), static_cast<uint8_t>(dz));
-		return true;
-	}
-	return zSnapLanding(x, y, dz, false, out);
-}
 
-bool idInVector(const std::vector<uint16_t>& v, uint16_t id) {
-	return std::find(v.begin(), v.end(), id) != v.end();
-}
+	// Classify one column cell into 0..n directed portals. Shared by the graph
+	// build and the dumpnav-v2 region collector.
+	void zClassifyCell(int32_t x, int32_t y, int32_t z, const ZCell &c, std::vector<botnav::ZPortal> &out) {
+		uint32_t fcFlags = 0;
+		bool ladder = false, sewer = false, shovel = false, rope = false;
+		Position teleportDest {};
+		bool teleport = false;
 
-// Classify one column cell into 0..n directed portals. Shared by the graph
-// build and the dumpnav-v2 region collector.
-void zClassifyCell(int32_t x, int32_t y, int32_t z, const ZCell& c, std::vector<botnav::ZPortal>& out) {
-	uint32_t fcFlags = 0;
-	bool ladder = false, sewer = false, shovel = false, rope = false;
-	Position teleportDest {};
-	bool teleport = false;
-
-	if (c.tile) {
-		fcFlags = zFcFlagsAt(x, y, z); // live flags
-		if (auto ground = c.tile->getGround()) {
-			const uint16_t gid = ground->getID();
-			ladder |= ground->isLadder() || isLadderItemId(gid);
-			sewer |= gid == SEWER_ITEM_ID;
-			shovel |= idInVector(SHOVEL_HOLE_IDS, gid);
-			rope |= idInVector(ROPE_SPOT_IDS, gid);
-		}
-		if (const auto* items = c.tile->getItemList()) {
-			for (const auto& item : *items) {
-				const uint16_t id = item->getID();
-				ladder |= item->isLadder() || isLadderItemId(id);
+		if (c.tile) {
+			fcFlags = zFcFlagsAt(x, y, z); // live flags
+			if (auto ground = c.tile->getGround()) {
+				const uint16_t gid = ground->getID();
+				ladder |= ground->isLadder() || isLadderItemId(gid);
+				sewer |= gid == SEWER_ITEM_ID;
+				shovel |= idInVector(SHOVEL_HOLE_IDS, gid);
+				rope |= idInVector(ROPE_SPOT_IDS, gid);
+			}
+			if (const auto* items = c.tile->getItemList()) {
+				for (const auto &item : *items) {
+					const uint16_t id = item->getID();
+					ladder |= item->isLadder() || isLadderItemId(id);
+					sewer |= id == SEWER_ITEM_ID;
+					rope |= id == 12935;
+				}
+			}
+			if (const auto &tp = c.tile->getTeleportItem()) {
+				teleportDest = tp->getDestPos();
+				teleport = teleportDest.x != 0 || teleportDest.y != 0;
+			}
+		} else if (c.cached) {
+			fcFlags = cachedFcFlags(c.cached);
+			auto classifyId = [&](uint16_t id) {
+				const ItemType &it = Item::items[id];
+				ladder |= it.isLadder() || isLadderItemId(id);
 				sewer |= id == SEWER_ITEM_ID;
 				rope |= id == 12935;
+			};
+			if (c.cached->ground) {
+				const uint16_t gid = c.cached->ground->id;
+				classifyId(gid);
+				shovel |= idInVector(SHOVEL_HOLE_IDS, gid);
+				rope |= idInVector(ROPE_SPOT_IDS, gid);
+			}
+			for (const auto &bi : c.cached->items) {
+				classifyId(bi->id);
+				if (bi->destX != 0 || bi->destY != 0) {
+					teleportDest = Position(bi->destX, bi->destY, bi->destZ);
+					teleport = true;
+				}
+			}
+		} else {
+			return;
+		}
+
+		const Position pos(static_cast<uint16_t>(x), static_cast<uint16_t>(y), static_cast<uint8_t>(z));
+		Position land;
+
+		// A portal can only go up if there IS a floor above, and down if there is one below.
+		// Without these, z==0 computes a landing at z-1 == -1, which `static_cast<uint8_t>`
+		// wraps to 255 — and every consumer then indexes a MAP_MAX_LAYERS-sized array with it.
+		// That is a real 239-byte stack smash in buildZPortalGraph (found by ASan); it corrupted
+		// a neighbouring local and surfaced later as a SIGSEGV in unrelated code.
+		const bool canGoUp = z > 0;
+		const bool canGoDown = z + 1 < MAP_MAX_LAYERS;
+
+		if (teleport) {
+			if (zWalkableAt(teleportDest.x, teleportDest.y, teleportDest.z) || zSnapLanding(teleportDest.x, teleportDest.y, teleportDest.z, false, teleportDest)) {
+				out.push_back({ pos, teleportDest, botnav::ZPortalKind::TELEPORT, teleportDest.z > z });
+			}
+			return; // a teleport tile is nothing else
+		}
+
+		if (fcFlags & TILESTATE_FLOORCHANGE_DOWN) {
+			if (canGoDown && zStairsDownLanding(x, y, z, land)) {
+				out.push_back({ pos, land, botnav::ZPortalKind::HOLE, true });
+			}
+		} else if (fcFlags != 0) {
+			// UP-flag transition (stairs/ramps with N/S/E/W or *_ALT flags)
+			if (canGoUp && zStairsUpLanding(x, y, z, fcFlags, land)) {
+				out.push_back({ pos, land, botnav::ZPortalKind::STAIRS, false });
 			}
 		}
-		if (const auto& tp = c.tile->getTeleportItem()) {
-			teleportDest = tp->getDestPos();
-			teleport = teleportDest.x != 0 || teleportDest.y != 0;
-		}
-	} else if (c.cached) {
-		fcFlags = cachedFcFlags(c.cached);
-		auto classifyId = [&](uint16_t id) {
-			const ItemType& it = Item::items[id];
-			ladder |= it.isLadder() || isLadderItemId(id);
-			sewer |= id == SEWER_ITEM_ID;
-			rope |= id == 12935;
+
+		// USE-item mechanisms (these carry no FLOORCHANGE tile flags — the exact
+		// gap that makes them invisible to A* and to navdump v1).
+		//
+		// zSnapLandingT replaces the old zSnapLanding for these four kinds. The old one tried
+		// candidates the real mechanics never try (the self tile, radius-2 neighbours) and REJECTED
+		// the portal when nothing was walkable — where the actual scripts force-place the player.
+		// That silently dropped or mis-landed ladder/rope/sewer/shovel portals. It always succeeds
+		// now, and reports whether the landing was forced so the planner can check that exact tile
+		// instead of trusting a neighbour's reachability.
+		auto walkable = [](int32_t wx, int32_t wy, int32_t wz) {
+			return zWalkableAt(wx, wy, wz);
 		};
-		if (c.cached->ground) {
-			const uint16_t gid = c.cached->ground->id;
-			classifyId(gid);
-			shovel |= idInVector(SHOVEL_HOLE_IDS, gid);
-			rope |= idInVector(ROPE_SPOT_IDS, gid);
+		bool forced = false;
+		if (ladder && canGoUp) {
+			botnav::zSnapLandingT(x, y, z - 1, botnav::ZSnapMode::UP_SCAN, walkable, land, forced);
+			out.push_back({ pos, land, botnav::ZPortalKind::LADDER, false, forced });
 		}
-		for (const auto& bi : c.cached->items) {
-			classifyId(bi->id);
-			if (bi->destX != 0 || bi->destY != 0) {
-				teleportDest = Position(bi->destX, bi->destY, bi->destZ);
-				teleport = true;
-			}
+		if (rope && canGoUp) {
+			botnav::zSnapLandingT(x, y, z - 1, botnav::ZSnapMode::UP_SCAN, walkable, land, forced);
+			out.push_back({ pos, land, botnav::ZPortalKind::ROPE_SPOT, false, forced });
 		}
-	} else {
-		return;
-	}
-
-	const Position pos(static_cast<uint16_t>(x), static_cast<uint16_t>(y), static_cast<uint8_t>(z));
-	Position land;
-
-	// A portal can only go up if there IS a floor above, and down if there is one below.
-	// Without these, z==0 computes a landing at z-1 == -1, which `static_cast<uint8_t>`
-	// wraps to 255 — and every consumer then indexes a MAP_MAX_LAYERS-sized array with it.
-	// That is a real 239-byte stack smash in buildZPortalGraph (found by ASan); it corrupted
-	// a neighbouring local and surfaced later as a SIGSEGV in unrelated code.
-	const bool canGoUp = z > 0;
-	const bool canGoDown = z + 1 < MAP_MAX_LAYERS;
-
-	if (teleport) {
-		if (zWalkableAt(teleportDest.x, teleportDest.y, teleportDest.z) || zSnapLanding(teleportDest.x, teleportDest.y, teleportDest.z, false, teleportDest)) {
-			out.push_back({ pos, teleportDest, botnav::ZPortalKind::TELEPORT, teleportDest.z > z });
+		if (sewer && canGoDown && !(fcFlags & TILESTATE_FLOORCHANGE_DOWN)) {
+			botnav::zSnapLandingT(x, y, z + 1, botnav::ZSnapMode::DOWN_FORCED, walkable, land, forced);
+			out.push_back({ pos, land, botnav::ZPortalKind::SEWER, true, forced });
 		}
-		return; // a teleport tile is nothing else
-	}
-
-	if (fcFlags & TILESTATE_FLOORCHANGE_DOWN) {
-		if (canGoDown && zStairsDownLanding(x, y, z, land)) {
-			out.push_back({ pos, land, botnav::ZPortalKind::HOLE, true });
-		}
-	} else if (fcFlags != 0) {
-		// UP-flag transition (stairs/ramps with N/S/E/W or *_ALT flags)
-		if (canGoUp && zStairsUpLanding(x, y, z, fcFlags, land)) {
-			out.push_back({ pos, land, botnav::ZPortalKind::STAIRS, false });
+		if (shovel && canGoDown && !(fcFlags & TILESTATE_FLOORCHANGE_DOWN)) {
+			botnav::zSnapLandingT(x, y, z + 1, botnav::ZSnapMode::DOWN_FORCED, walkable, land, forced);
+			out.push_back({ pos, land, botnav::ZPortalKind::SHOVEL_HOLE, true, forced });
 		}
 	}
-
-	// USE-item mechanisms (these carry no FLOORCHANGE tile flags — the exact
-	// gap that makes them invisible to A* and to navdump v1).
-	//
-	// zSnapLandingT replaces the old zSnapLanding for these four kinds. The old one tried
-	// candidates the real mechanics never try (the self tile, radius-2 neighbours) and REJECTED
-	// the portal when nothing was walkable — where the actual scripts force-place the player.
-	// That silently dropped or mis-landed ladder/rope/sewer/shovel portals. It always succeeds
-	// now, and reports whether the landing was forced so the planner can check that exact tile
-	// instead of trusting a neighbour's reachability.
-	auto walkable = [](int32_t wx, int32_t wy, int32_t wz) {
-		return zWalkableAt(wx, wy, wz);
-	};
-	bool forced = false;
-	if (ladder && canGoUp) {
-		botnav::zSnapLandingT(x, y, z - 1, botnav::ZSnapMode::UP_SCAN, walkable, land, forced);
-		out.push_back({ pos, land, botnav::ZPortalKind::LADDER, false, forced });
-	}
-	if (rope && canGoUp) {
-		botnav::zSnapLandingT(x, y, z - 1, botnav::ZSnapMode::UP_SCAN, walkable, land, forced);
-		out.push_back({ pos, land, botnav::ZPortalKind::ROPE_SPOT, false, forced });
-	}
-	if (sewer && canGoDown && !(fcFlags & TILESTATE_FLOORCHANGE_DOWN)) {
-		botnav::zSnapLandingT(x, y, z + 1, botnav::ZSnapMode::DOWN_FORCED, walkable, land, forced);
-		out.push_back({ pos, land, botnav::ZPortalKind::SEWER, true, forced });
-	}
-	if (shovel && canGoDown && !(fcFlags & TILESTATE_FLOORCHANGE_DOWN)) {
-		botnav::zSnapLandingT(x, y, z + 1, botnav::ZSnapMode::DOWN_FORCED, walkable, land, forced);
-		out.push_back({ pos, land, botnav::ZPortalKind::SHOVEL_HOLE, true, forced });
-	}
-}
 
 } // namespace
 
@@ -1128,34 +1133,34 @@ void zClassifyCell(int32_t x, int32_t y, int32_t z, const ZCell& c, std::vector<
 // `inline`, not bare `static` — per CLAUDE.md a file-scope `static` in a shared header forks per
 // TU. These are constexpr and immutable so a fork would be harmless, but the codebase has one rule
 // here and this follows it.
-inline constexpr bool     BOT_SPLICE_ENABLED    = true;
-inline constexpr int32_t  BOT_SPLICE_MAX_GAP    = 10;  // furthest same-floor jump we will bless
-inline constexpr int32_t  BOT_SPLICE_MIN_SAVE   = 8;   // authored cost the jump must actually save
-inline constexpr int32_t  BOT_SPLICE_LOOKAHEAD  = 8;   // waypoints scanned ahead for a return
-inline constexpr int32_t  BOT_SPLICE_Z_PENALTY  = 8;   // modelled cost of one floor change
-inline constexpr int32_t  BOT_SPLICE_DIRECTNESS = 2;   // gap walk may cost at most 2x its straight line
-inline constexpr uint32_t BOT_SPLICE_BUDGET     = 600; // BFS cell ceiling; (2*10+1)^2 = 441
+inline constexpr bool BOT_SPLICE_ENABLED = true;
+inline constexpr int32_t BOT_SPLICE_MAX_GAP = 10; // furthest same-floor jump we will bless
+inline constexpr int32_t BOT_SPLICE_MIN_SAVE = 8; // authored cost the jump must actually save
+inline constexpr int32_t BOT_SPLICE_LOOKAHEAD = 8; // waypoints scanned ahead for a return
+inline constexpr int32_t BOT_SPLICE_Z_PENALTY = 8; // modelled cost of one floor change
+inline constexpr int32_t BOT_SPLICE_DIRECTNESS = 2; // gap walk may cost at most 2x its straight line
+inline constexpr uint32_t BOT_SPLICE_BUDGET = 600; // BFS cell ceiling; (2*10+1)^2 = 441
 
 namespace {
 
-// A waypoint is "plain" if removing it, or anchoring a jump on it, loses nothing. Every other type
-// does work — USE_WITH, LADDER, ROPE, HOLE, DOOR, ACTION, LEVITATE_*, MACHETE, NPC_INTERACT,
-// TELEPORT — and a non-empty extraData carries a side effect even on a NODE/STAND (the shrine
-// return marker followWaypoints stamps, and the ice-fishing markers).
-//
-// The ANCHORS must be plain too, not merely the interior. Otherwise a window ending at a USE_WITH
-// could elide the positioning STAND placed immediately before it — Farmine has exactly that shape
-// (stand 32991,31539,1 then use_with 32992,31539,1).
-bool botSpliceWpPlain(const Waypoint& w) {
-	return (w.type == WaypointType::NODE || w.type == WaypointType::STAND)
-		&& w.itemId == 0 && w.extraData.empty();
-}
+	// A waypoint is "plain" if removing it, or anchoring a jump on it, loses nothing. Every other type
+	// does work — USE_WITH, LADDER, ROPE, HOLE, DOOR, ACTION, LEVITATE_*, MACHETE, NPC_INTERACT,
+	// TELEPORT — and a non-empty extraData carries a side effect even on a NODE/STAND (the shrine
+	// return marker followWaypoints stamps, and the ice-fishing markers).
+	//
+	// The ANCHORS must be plain too, not merely the interior. Otherwise a window ending at a USE_WITH
+	// could elide the positioning STAND placed immediately before it — Farmine has exactly that shape
+	// (stand 32991,31539,1 then use_with 32992,31539,1).
+	bool botSpliceWpPlain(const Waypoint &w) {
+		return (w.type == WaypointType::NODE || w.type == WaypointType::STAND)
+			&& w.itemId == 0 && w.extraData.empty();
+	}
 
-// What the authored route pays to walk W[k] -> W[k+1]. A floor change is not free: the FC state
-// machine has to find a stair, step on it, and sit out zChangeGraceMs.
-int32_t botSpliceLegCost(const Waypoint& a, const Waypoint& b) {
-	return botnav::zCheb(a.pos, b.pos) + (a.pos.z != b.pos.z ? BOT_SPLICE_Z_PENALTY : 0);
-}
+	// What the authored route pays to walk W[k] -> W[k+1]. A floor change is not free: the FC state
+	// machine has to find a stair, step on it, and sit out zChangeGraceMs.
+	int32_t botSpliceLegCost(const Waypoint &a, const Waypoint &b) {
+		return botnav::zCheb(a.pos, b.pos) + (a.pos.z != b.pos.z ? BOT_SPLICE_Z_PENALTY : 0);
+	}
 
 } // namespace
 
@@ -1169,9 +1174,7 @@ int32_t botSpliceLegCost(const Waypoint& a, const Waypoint& b) {
 // Scanning is shortest-jump-first (smallest qualifying j, not largest). That keeps each
 // unwaypointed gap as short as it can be, which minimises the surface on which this probe and the
 // real walker can disagree.
-size_t BotEngine::spliceRouteDetours(std::vector<Waypoint>& wps, const std::string& tag,
-                                     std::vector<std::string>* outLog,
-                                     std::vector<std::string>* rejectLog) {
+size_t BotEngine::spliceRouteDetours(std::vector<Waypoint> &wps, const std::string &tag, std::vector<std::string>* outLog, std::vector<std::string>* rejectLog) {
 	if (!BOT_SPLICE_ENABLED || wps.size() < 3) {
 		return 0;
 	}
@@ -1180,8 +1183,8 @@ size_t BotEngine::spliceRouteDetours(std::vector<Waypoint>& wps, const std::stri
 	while (i + 2 < wps.size()) {
 		const size_t limit = std::min(i + static_cast<size_t>(BOT_SPLICE_LOOKAHEAD), wps.size() - 1);
 		for (size_t j = i + 2; j <= limit; j++) {
-			const Waypoint& a = wps[i];
-			const Waypoint& b = wps[j];
+			const Waypoint &a = wps[i];
+			const Waypoint &b = wps[j];
 			// 1. same floor
 			if (a.pos.z != b.pos.z) {
 				continue;
@@ -1272,7 +1275,8 @@ size_t BotEngine::spliceRouteDetours(std::vector<Waypoint>& wps, const std::stri
 					tag, i, j, gap, elided,
 					reachOk ? fmt::format("{}", gapCost) : "FAIL",
 					saveOk ? "ok" : "FAIL", directOk ? "ok" : "FAIL",
-					g_game().map.isSightClear(a.pos, b.pos, true) ? "ok" : "FAIL"));
+					g_game().map.isSightClear(a.pos, b.pos, true) ? "ok" : "FAIL"
+				));
 				continue;
 			}
 			if (!reachOk || !saveOk) {
@@ -1293,10 +1297,10 @@ size_t BotEngine::spliceRouteDetours(std::vector<Waypoint>& wps, const std::stri
 				outLog->push_back(fmt::format(
 					"{} [{}]({},{},{}) -> [{}]({},{},{}) gap={} cost={} elided={} cut={} interior={}",
 					tag, i, a.pos.x, a.pos.y, a.pos.z, j, b.pos.x, b.pos.y, b.pos.z,
-					gap, gapCost, elided, j - i - 1, interior));
+					gap, gapCost, elided, j - i - 1, interior
+				));
 			}
-			wps.erase(wps.begin() + static_cast<std::ptrdiff_t>(i) + 1,
-			          wps.begin() + static_cast<std::ptrdiff_t>(j));
+			wps.erase(wps.begin() + static_cast<std::ptrdiff_t>(i) + 1, wps.begin() + static_cast<std::ptrdiff_t>(j));
 			removed += j - i - 1;
 			break;
 		}
@@ -1313,11 +1317,10 @@ size_t BotEngine::spliceRouteDetours(std::vector<Waypoint>& wps, const std::stri
 // Doors ON the route, in walking order. `target` is usually a portal tile; if it sits inside a
 // house, that house is whitelisted so the bot may enter to reach it — and so is the house the bot
 // is currently standing in, so it can find its way back OUT. See zFindDoorsOnPathImpl.
-bool BotEngine::zFindDoorsOnPath(const Position& from, const Position& target, std::vector<Position>& outDoors) {
+bool BotEngine::zFindDoorsOnPath(const Position &from, const Position &target, std::vector<Position> &outDoors) {
 	const uint32_t allowedHouse = zHouseIdAt(target.x, target.y, target.z);
 	const uint32_t fromHouse = zHouseIdAt(from.x, from.y, from.z);
-	return zFindDoorsOnPathImpl(from, target, Z_DOOR_BRIDGE_RADIUS, Z_DOOR_BRIDGE_BUDGET,
-	                            allowedHouse, fromHouse, outDoors);
+	return zFindDoorsOnPathImpl(from, target, Z_DOOR_BRIDGE_RADIUS, Z_DOOR_BRIDGE_BUDGET, allowedHouse, fromHouse, outDoors);
 }
 
 // Scoped route planner's same-floor leg query: is `target` reachable on this floor when every
@@ -1332,8 +1335,7 @@ bool BotEngine::zFindDoorsOnPath(const Position& from, const Position& target, s
 // Shared across bots and cached on the (from,to) pair. The BFS is a pure function of those two
 // tiles plus the map and current door states; it carries none of the per-bot coupling that keeps
 // finished ROUTES uncacheable (portal blacklist, just-used-portal guard).
-bool BotEngine::plannerLegDoors(const Position& from, const Position& target, std::vector<Position>& outDoors,
-                                bool bypassCache) {
+bool BotEngine::plannerLegDoors(const Position &from, const Position &target, std::vector<Position> &outDoors, bool bypassCache) {
 	outDoors.clear();
 	if (from.z != target.z) {
 		return false;
@@ -1367,8 +1369,7 @@ bool BotEngine::plannerLegDoors(const Position& from, const Position& target, st
 	// route it was not computed for.
 	const uint32_t allowedHouse = zHouseIdAt(target.x, target.y, target.z);
 	const uint32_t fromHouse = zHouseIdAt(from.x, from.y, from.z);
-	const bool reachable = zFindDoorsOnPathImpl(from, target, PLANNER_LEG_RADIUS, PLANNER_LEG_BUDGET,
-	                                            allowedHouse, fromHouse, outDoors);
+	const bool reachable = zFindDoorsOnPathImpl(from, target, PLANNER_LEG_RADIUS, PLANNER_LEG_BUDGET, allowedHouse, fromHouse, outDoors);
 
 	// Cheap bound: drop the whole table rather than tracking LRU. Entries are 60s-lived and this
 	// runs for two rare callers, so a wipe costs one extra BFS for whoever asks next.
@@ -1388,7 +1389,7 @@ bool BotEngine::plannerLegDoors(const Position& from, const Position& target, st
 // Kept for goToWithDoors' same-floor callers: the FIRST door on the route, or false if the route
 // is clear. Now backed by the path reconstruction, so it can no longer point at a door off to the
 // side that the bot was never going to walk past.
-bool BotEngine::zFindBlockingDoor(const Position& from, const Position& target, Position& outDoor) {
+bool BotEngine::zFindBlockingDoor(const Position &from, const Position &target, Position &outDoor) {
 	std::vector<Position> doors;
 	if (!zFindDoorsOnPath(from, target, doors) || doors.empty()) {
 		return false;
@@ -1403,82 +1404,82 @@ bool BotEngine::zFindBlockingDoor(const Position& from, const Position& target, 
 
 namespace {
 
-// ---- Portal-graph disk cache --------------------------------------------------------------
-//
-// Rebuilding the graph costs ~21s (ZGRAPH ~3s + ZCOMP ~18s flood-filling 4M cells) and runs
-// SYNCHRONOUSLY on the single dispatcher thread, so every /cavebot reload froze the whole server
-// for ~22s — long enough for clients to time out and report "connection failed", which is
-// indistinguishable from a crash. The graph is a pure function of the MAP, which does not change
-// on reload, so persist it and reload it instead.
-//
-// Keyed on the map file's size+mtime: replacing the .otbm invalidates the cache automatically.
-// If the map cannot be stat'd we neither read nor write a cache and simply rebuild — a stale
-// graph would mis-route every bot, so "cannot verify" must mean "rebuild", never "assume valid".
-constexpr uint32_t ZCACHE_MAGIC = 0x5A474331; // 'ZGC1'
-// v2 appends the fishing-spot index (BOT_SUPPLY_REALISM). v3 dropped isolated islets; v4 adds
-// the per-floor component reachability filter. v9 harvests fishing water via zCellIsClearWater
-// instead of the raw ground-id test, so a ship — an item stacked ON water ground — is excluded at
-// harvest instead of only in the live scan; every cache through v8 was built before that
-// predicate existed and still hands out ship tiles on load. Bumping the version is what makes an
-// existing cache rebuild rather than be read back with a stale/absent section.
-//
-// v10 appends the house-interior index (BOT_HOUSE_VISIT) and excludes water inside houses from the
-// fishing harvest. Note the constant lives in this .so TU, so the one-off rebuild it forces fires
-// on the first `/cavebot reload` after the deploy as well as on the restart — and that rebuild is
-// SYNCHRONOUS on the dispatcher thread, i.e. a deliberate ~21s freeze of the whole server, not a
-// deadlock. Expect fishing-spot counts to drop slightly on that rebuild: that is the house-water
-// exclusion, not a regression.
-// v11 stops the flood walking through WINDOWS. zFloodPassableAt's door escape keyed on
-// ItemType::isDoor(), and Tibia types many solid, permanently-shut things as doors — a stone
-// window (6445) is `type="door"` in items.xml. Because the SAME predicate builds the per-floor
-// component labels below, windows have been silently merging components map-wide, which is why
-// the planner could believe in same-floor routes that A* refuses and in floor hops that lead
-// nowhere. Every cached graph through v10 was built with that flaw baked into its components, so
-// the version must move or the fix would be invisible on any machine with a warm cache.
-constexpr uint32_t ZCACHE_VERSION = 11;
+	// ---- Portal-graph disk cache --------------------------------------------------------------
+	//
+	// Rebuilding the graph costs ~21s (ZGRAPH ~3s + ZCOMP ~18s flood-filling 4M cells) and runs
+	// SYNCHRONOUSLY on the single dispatcher thread, so every /cavebot reload froze the whole server
+	// for ~22s — long enough for clients to time out and report "connection failed", which is
+	// indistinguishable from a crash. The graph is a pure function of the MAP, which does not change
+	// on reload, so persist it and reload it instead.
+	//
+	// Keyed on the map file's size+mtime: replacing the .otbm invalidates the cache automatically.
+	// If the map cannot be stat'd we neither read nor write a cache and simply rebuild — a stale
+	// graph would mis-route every bot, so "cannot verify" must mean "rebuild", never "assume valid".
+	constexpr uint32_t ZCACHE_MAGIC = 0x5A474331; // 'ZGC1'
+	// v2 appends the fishing-spot index (BOT_SUPPLY_REALISM). v3 dropped isolated islets; v4 adds
+	// the per-floor component reachability filter. v9 harvests fishing water via zCellIsClearWater
+	// instead of the raw ground-id test, so a ship — an item stacked ON water ground — is excluded at
+	// harvest instead of only in the live scan; every cache through v8 was built before that
+	// predicate existed and still hands out ship tiles on load. Bumping the version is what makes an
+	// existing cache rebuild rather than be read back with a stale/absent section.
+	//
+	// v10 appends the house-interior index (BOT_HOUSE_VISIT) and excludes water inside houses from the
+	// fishing harvest. Note the constant lives in this .so TU, so the one-off rebuild it forces fires
+	// on the first `/cavebot reload` after the deploy as well as on the restart — and that rebuild is
+	// SYNCHRONOUS on the dispatcher thread, i.e. a deliberate ~21s freeze of the whole server, not a
+	// deadlock. Expect fishing-spot counts to drop slightly on that rebuild: that is the house-water
+	// exclusion, not a regression.
+	// v11 stops the flood walking through WINDOWS. zFloodPassableAt's door escape keyed on
+	// ItemType::isDoor(), and Tibia types many solid, permanently-shut things as doors — a stone
+	// window (6445) is `type="door"` in items.xml. Because the SAME predicate builds the per-floor
+	// component labels below, windows have been silently merging components map-wide, which is why
+	// the planner could believe in same-floor routes that A* refuses and in floor hops that lead
+	// nowhere. Every cached graph through v10 was built with that flaw baked into its components, so
+	// the version must move or the fix would be invisible on any machine with a warm cache.
+	constexpr uint32_t ZCACHE_VERSION = 11;
 
-std::string zCachePath() {
-	return "libbot_engine.zgraph.cache";
-}
+	std::string zCachePath() {
+		return "libbot_engine.zgraph.cache";
+	}
 
-// size+mtime of the loaded map, or false when it cannot be determined.
-bool zMapFingerprint(int64_t& outSize, int64_t& outMtime) {
-	const std::string mapName = g_configManager().getString(MAP_NAME);
-	if (mapName.empty()) {
+	// size+mtime of the loaded map, or false when it cannot be determined.
+	bool zMapFingerprint(int64_t &outSize, int64_t &outMtime) {
+		const std::string mapName = g_configManager().getString(MAP_NAME);
+		if (mapName.empty()) {
+			return false;
+		}
+		const std::string dataDir = g_configManager().getString(DATA_DIRECTORY);
+		// Canary composes the map path the same way in Map::load.
+		const std::vector<std::string> candidates = {
+			dataDir + "/world/" + mapName + ".otbm",
+			"data-otservbr-global/world/" + mapName + ".otbm",
+			mapName + ".otbm",
+		};
+		for (const auto &p : candidates) {
+			std::error_code ec;
+			const auto sz = std::filesystem::file_size(p, ec);
+			if (ec) {
+				continue;
+			}
+			const auto mt = std::filesystem::last_write_time(p, ec);
+			if (ec) {
+				continue;
+			}
+			outSize = static_cast<int64_t>(sz);
+			outMtime = static_cast<int64_t>(mt.time_since_epoch().count());
+			return true;
+		}
 		return false;
 	}
-	const std::string dataDir = g_configManager().getString(DATA_DIRECTORY);
-	// Canary composes the map path the same way in Map::load.
-	const std::vector<std::string> candidates = {
-		dataDir + "/world/" + mapName + ".otbm",
-		"data-otservbr-global/world/" + mapName + ".otbm",
-		mapName + ".otbm",
-	};
-	for (const auto& p : candidates) {
-		std::error_code ec;
-		const auto sz = std::filesystem::file_size(p, ec);
-		if (ec) {
-			continue;
-		}
-		const auto mt = std::filesystem::last_write_time(p, ec);
-		if (ec) {
-			continue;
-		}
-		outSize = static_cast<int64_t>(sz);
-		outMtime = static_cast<int64_t>(mt.time_since_epoch().count());
-		return true;
-	}
-	return false;
-}
 
-template <class T>
-void zcWrite(std::ofstream& o, const T& v) {
-	o.write(reinterpret_cast<const char*>(&v), sizeof(T));
-}
-template <class T>
-bool zcRead(std::ifstream& i, T& v) {
-	return static_cast<bool>(i.read(reinterpret_cast<char*>(&v), sizeof(T)));
-}
+	template <class T>
+	void zcWrite(std::ofstream &o, const T &v) {
+		o.write(reinterpret_cast<const char*>(&v), sizeof(T));
+	}
+	template <class T>
+	bool zcRead(std::ifstream &i, T &v) {
+		return static_cast<bool>(i.read(reinterpret_cast<char*>(&v), sizeof(T)));
+	}
 
 } // namespace
 
@@ -1492,7 +1493,7 @@ bool zcRead(std::ifstream& i, T& v) {
 // assignment is an O(towns) temple-distance scan per candidate and there are ~2M water cells,
 // so doing it before thinning would be ~60M distance computations for an index we cap at
 // botFishMaxSpotsPerTown entries per town.
-void BotEngine::buildFishingSpotIndex(const std::vector<Position>& waterCells) {
+void BotEngine::buildFishingSpotIndex(const std::vector<Position> &waterCells) {
 	const int64_t t0 = botMonoMs();
 	fishingSpots_.clear();
 	zFishDropped_ = 0;
@@ -1519,7 +1520,7 @@ void BotEngine::buildFishingSpotIndex(const std::vector<Position>& waterCells) {
 	constexpr int32_t ISLET_MIN_TILES = 80;
 	std::unordered_set<uint64_t> seen;
 	std::vector<std::pair<int32_t, int32_t>> stack;
-	auto standsOnRealTerrain = [&](const Position& p) {
+	auto standsOnRealTerrain = [&](const Position &p) {
 		seen.clear();
 		stack.clear();
 		stack.push_back({ static_cast<int32_t>(p.x), static_cast<int32_t>(p.y) });
@@ -1555,10 +1556,12 @@ void BotEngine::buildFishingSpotIndex(const std::vector<Position>& waterCells) {
 	// thinning the survivors keeps one GOOD spot per cell instead of gambling on one arbitrary
 	// one. The sweep's shoreline pre-filter already cut the input from ~2M to ~135k, so the extra
 	// probes are affordable.
-	struct Cand { Position water, stand; };
+	struct Cand {
+		Position water, stand;
+	};
 	std::vector<Cand> valid;
 	valid.reserve(waterCells.size() / 8 + 16);
-	for (const auto& w : waterCells) {
+	for (const auto &w : waterCells) {
 		// A walkable neighbour to stand on. Cardinals first (a straight cast reads better than a
 		// diagonal one), then diagonals.
 		static const int32_t kDx[8] = { 0, 0, -1, 1, -1, 1, -1, 1 };
@@ -1592,7 +1595,7 @@ void BotEngine::buildFishingSpotIndex(const std::vector<Position>& waterCells) {
 	std::unordered_set<uint64_t> gridSeen;
 	std::vector<Cand> thinned;
 	thinned.reserve(valid.size() / 4 + 16);
-	for (const auto& c : valid) {
+	for (const auto &c : valid) {
 		const uint64_t gk = (static_cast<uint64_t>(c.water.x / GRID) << 40)
 			| (static_cast<uint64_t>(c.water.y / GRID) << 8) | static_cast<uint64_t>(c.water.z);
 		if (!gridSeen.insert(gk).second) {
@@ -1608,13 +1611,13 @@ void BotEngine::buildFishingSpotIndex(const std::vector<Position>& waterCells) {
 	// already-thinned set, so a full shuffle is cheap; same idiom as bot_combat.cpp's candidate
 	// shuffle.
 	{
-		auto rng = std::mt19937(std::random_device{}());
+		auto rng = std::mt19937(std::random_device {}());
 		std::shuffle(thinned.begin(), thinned.end(), rng);
 	}
 
-	for (const auto& cand : thinned) {
-		const Position& w = cand.water;
-		const Position& stand = cand.stand;
+	for (const auto &cand : thinned) {
+		const Position &w = cand.water;
+		const Position &stand = cand.stand;
 		if (!standsOnRealTerrain(stand)) {
 			islet++;
 			continue;
@@ -1625,7 +1628,7 @@ void BotEngine::buildFishingSpotIndex(const std::vector<Position>& waterCells) {
 		// on another floor.
 		uint32_t bestTown = 0;
 		int32_t bestDist = INT32_MAX;
-		for (const auto& [townId, town] : g_game().map.towns.getTowns()) {
+		for (const auto &[townId, town] : g_game().map.towns.getTowns()) {
 			if (!town) {
 				continue;
 			}
@@ -1651,13 +1654,14 @@ void BotEngine::buildFishingSpotIndex(const std::vector<Position>& waterCells) {
 			const auto tpos = town->getTemplePosition();
 			const int32_t cheb = std::max(
 				std::abs(static_cast<int32_t>(w.x) - static_cast<int32_t>(tpos.x)),
-				std::abs(static_cast<int32_t>(w.y) - static_cast<int32_t>(tpos.y)));
+				std::abs(static_cast<int32_t>(w.y) - static_cast<int32_t>(tpos.y))
+			);
 			if (cheb > MAX_SPOT_DIST_FROM_TOWN) {
 				noTown++;
 				continue;
 			}
 		}
-		auto& list = fishingSpots_[bestTown];
+		auto &list = fishingSpots_[bestTown];
 		if (static_cast<int32_t>(list.size()) >= perTownCap) {
 			continue;
 		}
@@ -1665,13 +1669,12 @@ void BotEngine::buildFishingSpotIndex(const std::vector<Position>& waterCells) {
 	}
 
 	uint32_t total = 0;
-	for (const auto& [t, v] : fishingSpots_) {
+	for (const auto &[t, v] : fishingSpots_) {
 		total += static_cast<uint32_t>(v.size());
 	}
 	g_logger().info("[BotFish] indexed {} spots across {} towns (water cells={} "
 	                "validated={} thinned={} noStandTile={} islet={} noTown={}) in {} ms",
-	                total, fishingSpots_.size(), waterCells.size(), valid.size(), thinned.size(),
-	                noStandTile, islet, noTown, botMonoMs() - t0);
+	                total, fishingSpots_.size(), waterCells.size(), valid.size(), thinned.size(), noStandTile, islet, noTown, botMonoMs() - t0);
 }
 
 // BOT_HOUSE_VISIT: bucket the sweep's raw house cells into houseInteriors_, keyed house -> floor.
@@ -1684,16 +1687,16 @@ void BotEngine::buildFishingSpotIndex(const std::vector<Position>& waterCells) {
 //
 // townId and entry are filled in here from the live House object rather than the sweep: they are
 // per-house facts, not per-tile ones, and Houses::getHouses() is a few hundred entries.
-void BotEngine::buildHouseInteriorIndex(const std::vector<HouseCell>& cells) {
+void BotEngine::buildHouseInteriorIndex(const std::vector<HouseCell> &cells) {
 	const int64_t t0 = botMonoMs();
 	houseInteriors_.clear();
 	if (cells.empty()) {
 		return;
 	}
 
-	for (const auto& hc : cells) {
-		auto& interior = houseInteriors_[hc.houseId];
-		auto& floor = interior.floors[hc.pos.z];
+	for (const auto &hc : cells) {
+		auto &interior = houseInteriors_[hc.houseId];
+		auto &floor = interior.floors[hc.pos.z];
 		if (hc.dummy) {
 			floor.dummyTiles.push_back(hc.pos);
 		} else if (hc.locker) {
@@ -1704,20 +1707,19 @@ void BotEngine::buildHouseInteriorIndex(const std::vector<HouseCell>& cells) {
 	}
 
 	uint32_t idle = 0, dummies = 0, lockers = 0;
-	for (auto& [houseId, interior] : houseInteriors_) {
-		if (const auto& house = g_game().map.houses.getHouse(houseId)) {
+	for (auto &[houseId, interior] : houseInteriors_) {
+		if (const auto &house = g_game().map.houses.getHouse(houseId)) {
 			interior.townId = house->getTownId();
 			interior.entry = house->getEntryPosition();
 		}
-		for (const auto& [z, floor] : interior.floors) {
+		for (const auto &[z, floor] : interior.floors) {
 			idle += static_cast<uint32_t>(floor.idleTiles.size());
 			dummies += static_cast<uint32_t>(floor.dummyTiles.size());
 			lockers += static_cast<uint32_t>(floor.lockerTiles.size());
 		}
 	}
 
-	g_logger().info("[HOUSE_INDEX] {} houses (cells={} idle={} dummies={} lockers={}) in {} ms",
-	                houseInteriors_.size(), cells.size(), idle, dummies, lockers, botMonoMs() - t0);
+	g_logger().info("[HOUSE_INDEX] {} houses (cells={} idle={} dummies={} lockers={}) in {} ms", houseInteriors_.size(), cells.size(), idle, dummies, lockers, botMonoMs() - t0);
 }
 
 // BOT_SUPPLY_REALISM: find the genuinely nearest CASTABLE water for a bot standing at `from`, and
@@ -1778,7 +1780,7 @@ void BotEngine::buildHouseInteriorIndex(const std::vector<HouseCell>& cells) {
 // with no walkable tile touching the water at all (a raised bank, a rocky edge) has nothing
 // indexed. The index stays useful as a coarse "this town has water, walk roughly there" hint for
 // bots this function finds nothing for at all (selectFishingSpot's fallback).
-bool BotEngine::findNearbyFishingSpot(const Position& from, int32_t maxRadius, FishingSpot& out) const {
+bool BotEngine::findNearbyFishingSpot(const Position &from, int32_t maxRadius, FishingSpot &out) const {
 	int32_t losBudget = FISH_LOS_PROBE_BUDGET;
 	return findNearbyFishingSpot(from, maxRadius, out, losBudget);
 }
@@ -1787,8 +1789,7 @@ bool BotEngine::findNearbyFishingSpot(const Position& from, int32_t maxRadius, F
 // bot_engine_impl.hpp for why the portal-anchored cross-floor phase needs that. Identical
 // algorithm to the 3-arg overload; only the budget's origin differs, so the commentary on the
 // search itself lives on the header above rather than being duplicated here.
-bool BotEngine::findNearbyFishingSpot(const Position& from, int32_t maxRadius, FishingSpot& out,
-                                      int32_t& losBudget) const {
+bool BotEngine::findNearbyFishingSpot(const Position &from, int32_t maxRadius, FishingSpot &out, int32_t &losBudget) const {
 	std::vector<Position> castable;
 	castable.reserve(16);
 
@@ -1813,14 +1814,14 @@ bool BotEngine::findNearbyFishingSpot(const Position& from, int32_t maxRadius, F
 		}
 		// Nearest-first within the ring (Chebyshev ties the whole ring; this breaks the tie) —
 		// same discipline the old water-first version used on its ring survivors.
-		std::sort(ringStands.begin(), ringStands.end(), [&](const Position& a, const Position& b) {
+		std::sort(ringStands.begin(), ringStands.end(), [&](const Position &a, const Position &b) {
 			const int32_t da = std::abs(static_cast<int32_t>(a.x) - static_cast<int32_t>(from.x))
 				+ std::abs(static_cast<int32_t>(a.y) - static_cast<int32_t>(from.y));
 			const int32_t db = std::abs(static_cast<int32_t>(b.x) - static_cast<int32_t>(from.x))
 				+ std::abs(static_cast<int32_t>(b.y) - static_cast<int32_t>(from.y));
 			return da < db;
 		});
-		for (const auto& stand : ringStands) {
+		for (const auto &stand : ringStands) {
 			collectCastableWater(stand, castable, losBudget);
 			if (!castable.empty()) {
 				// Existence proven at this ring. Anchor phase two on the water tile CLOSEST TO
@@ -1830,7 +1831,7 @@ bool BotEngine::findNearbyFishingSpot(const Position& from, int32_t maxRadius, F
 				// monotonic; see zClosestStandForWater's contract).
 				Position water = castable.front();
 				int32_t bestWaterDist = botnav::zCheb(stand, water);
-				for (const auto& w : castable) {
+				for (const auto &w : castable) {
 					const int32_t d = botnav::zCheb(stand, w);
 					if (d < bestWaterDist) {
 						bestWaterDist = d;
@@ -1867,7 +1868,7 @@ bool BotEngine::loadZGraphCache() {
 		return false;
 	}
 	if (magic != ZCACHE_MAGIC || version != ZCACHE_VERSION
-		|| cachedSize != mapSize || cachedMtime != mapMtime) {
+	    || cachedSize != mapSize || cachedMtime != mapMtime) {
 		return false; // different map, or a format change — rebuild
 	}
 	uint32_t nPortals = 0, nForced = 0, nComp = 0;
@@ -1880,8 +1881,8 @@ bool BotEngine::loadZGraphCache() {
 		int32_t px = 0, py = 0, pz = 0, lx = 0, ly = 0, lz = 0;
 		uint8_t kind = 0, down = 0, forced = 0;
 		if (!zcRead(in, px) || !zcRead(in, py) || !zcRead(in, pz)
-			|| !zcRead(in, lx) || !zcRead(in, ly) || !zcRead(in, lz)
-			|| !zcRead(in, kind) || !zcRead(in, down) || !zcRead(in, forced)) {
+		    || !zcRead(in, lx) || !zcRead(in, ly) || !zcRead(in, lz)
+		    || !zcRead(in, kind) || !zcRead(in, down) || !zcRead(in, forced)) {
 			zGraph_.clear();
 			return false;
 		}
@@ -1944,12 +1945,12 @@ bool BotEngine::loadZGraphCache() {
 		if (!zcRead(in, townId) || !zcRead(in, nSpots)) {
 			return bailFish();
 		}
-		auto& list = fishingSpots_[townId];
+		auto &list = fishingSpots_[townId];
 		list.reserve(nSpots);
 		for (uint32_t i = 0; i < nSpots; ++i) {
 			int32_t wx = 0, wy = 0, wz = 0, sx = 0, sy = 0, sz = 0;
 			if (!zcRead(in, wx) || !zcRead(in, wy) || !zcRead(in, wz)
-				|| !zcRead(in, sx) || !zcRead(in, sy) || !zcRead(in, sz)) {
+			    || !zcRead(in, sx) || !zcRead(in, sy) || !zcRead(in, sz)) {
 				return bailFish();
 			}
 			list.push_back(FishingSpot {
@@ -1973,19 +1974,18 @@ bool BotEngine::loadZGraphCache() {
 		uint32_t houseId = 0, townId = 0, nFloors = 0;
 		int32_t ex = 0, ey = 0, ez = 0;
 		if (!zcRead(in, houseId) || !zcRead(in, townId)
-			|| !zcRead(in, ex) || !zcRead(in, ey) || !zcRead(in, ez) || !zcRead(in, nFloors)) {
+		    || !zcRead(in, ex) || !zcRead(in, ey) || !zcRead(in, ez) || !zcRead(in, nFloors)) {
 			return bailHouse();
 		}
-		auto& interior = houseInteriors_[houseId];
+		auto &interior = houseInteriors_[houseId];
 		interior.townId = townId;
-		interior.entry = Position(static_cast<uint16_t>(ex), static_cast<uint16_t>(ey),
-		                          static_cast<uint8_t>(ez));
+		interior.entry = Position(static_cast<uint16_t>(ex), static_cast<uint16_t>(ey), static_cast<uint8_t>(ez));
 		for (uint32_t f = 0; f < nFloors; ++f) {
 			uint8_t z = 0;
 			if (!zcRead(in, z)) {
 				return bailHouse();
 			}
-			auto& floor = interior.floors[z];
+			auto &floor = interior.floors[z];
 			// idle, dummy, locker — same order as the writer.
 			std::vector<Position>* lists[3] = { &floor.idleTiles, &floor.dummyTiles, &floor.lockerTiles };
 			for (auto* list : lists) {
@@ -2009,11 +2009,10 @@ bool BotEngine::loadZGraphCache() {
 	zGraphReady_ = !zGraph_.empty();
 	if (zGraphReady_) {
 		uint32_t total = 0;
-		for (const auto& [t, v] : fishingSpots_) {
+		for (const auto &[t, v] : fishingSpots_) {
 			total += static_cast<uint32_t>(v.size());
 		}
-		g_logger().info("[BotFish] loaded {} spots across {} towns from cache",
-		                total, fishingSpots_.size());
+		g_logger().info("[BotFish] loaded {} spots across {} towns from cache", total, fishingSpots_.size());
 		g_logger().info("[HOUSE_INDEX] loaded {} houses from cache", houseInteriors_.size());
 	}
 	return zGraphReady_;
@@ -2036,9 +2035,9 @@ void BotEngine::saveZGraphCache() {
 		zcWrite(o, ZCACHE_VERSION);
 		zcWrite(o, mapSize);
 		zcWrite(o, mapMtime);
-		const auto& portals = zGraph_.portals();
+		const auto &portals = zGraph_.portals();
 		zcWrite(o, static_cast<uint32_t>(portals.size()));
-		for (const auto& p : portals) {
+		for (const auto &p : portals) {
 			zcWrite(o, static_cast<int32_t>(p.pos.x));
 			zcWrite(o, static_cast<int32_t>(p.pos.y));
 			zcWrite(o, static_cast<int32_t>(p.pos.z));
@@ -2054,16 +2053,16 @@ void BotEngine::saveZGraphCache() {
 			zcWrite(o, key);
 		}
 		zcWrite(o, static_cast<uint32_t>(zPortalComponent_.size()));
-		for (const auto& [key, comp] : zPortalComponent_) {
+		for (const auto &[key, comp] : zPortalComponent_) {
 			zcWrite(o, key);
 			zcWrite(o, comp);
 		}
 		// ---- v2: fishing-spot index ----
 		zcWrite(o, static_cast<uint32_t>(fishingSpots_.size()));
-		for (const auto& [townId, spots] : fishingSpots_) {
+		for (const auto &[townId, spots] : fishingSpots_) {
 			zcWrite(o, static_cast<uint32_t>(townId));
 			zcWrite(o, static_cast<uint32_t>(spots.size()));
-			for (const auto& s : spots) {
+			for (const auto &s : spots) {
 				zcWrite(o, static_cast<int32_t>(s.water.x));
 				zcWrite(o, static_cast<int32_t>(s.water.y));
 				zcWrite(o, static_cast<int32_t>(s.water.z));
@@ -2076,19 +2075,19 @@ void BotEngine::saveZGraphCache() {
 		// z is written once per floor and the tiles carry only x/y, since a floor bucket is by
 		// definition single-z. The three lists are written in a fixed order the reader mirrors.
 		zcWrite(o, static_cast<uint32_t>(houseInteriors_.size()));
-		for (const auto& [houseId, interior] : houseInteriors_) {
+		for (const auto &[houseId, interior] : houseInteriors_) {
 			zcWrite(o, static_cast<uint32_t>(houseId));
 			zcWrite(o, static_cast<uint32_t>(interior.townId));
 			zcWrite(o, static_cast<int32_t>(interior.entry.x));
 			zcWrite(o, static_cast<int32_t>(interior.entry.y));
 			zcWrite(o, static_cast<int32_t>(interior.entry.z));
 			zcWrite(o, static_cast<uint32_t>(interior.floors.size()));
-			for (const auto& [z, floor] : interior.floors) {
+			for (const auto &[z, floor] : interior.floors) {
 				zcWrite(o, static_cast<uint8_t>(z));
 				const std::vector<Position>* lists[3] = { &floor.idleTiles, &floor.dummyTiles, &floor.lockerTiles };
 				for (const auto* list : lists) {
 					zcWrite(o, static_cast<uint32_t>(list->size()));
-					for (const auto& p : *list) {
+					for (const auto &p : *list) {
 						zcWrite(o, static_cast<int32_t>(p.x));
 						zcWrite(o, static_cast<int32_t>(p.y));
 					}
@@ -2113,8 +2112,7 @@ void BotEngine::buildZPortalGraph() {
 	// Reuse the cached graph when the map has not changed. This is what keeps /cavebot reload
 	// from freezing the server for ~22s.
 	if (loadZGraphCache()) {
-		g_logger().info("[ZGRAPH] loaded from cache: portals={} anchors={} in {} ms (map unchanged)",
-		                zGraph_.size(), zPortalComponent_.size(), botMonoMs() - t0);
+		g_logger().info("[ZGRAPH] loaded from cache: portals={} anchors={} in {} ms (map unchanged)", zGraph_.size(), zPortalComponent_.size(), botMonoMs() - t0);
 		return;
 	}
 	zGraph_.clear();
@@ -2143,14 +2141,14 @@ void BotEngine::buildZPortalGraph() {
 			}
 			sectorsSeen++;
 			for (uint8_t z = 0; z < MAP_MAX_LAYERS; ++z) {
-				const auto& floor = sector->getFloor(z);
+				const auto &floor = sector->getFloor(z);
 				if (!floor) {
 					continue;
 				}
-				const auto& tiles = floor->getTiles();
+				const auto &tiles = floor->getTiles();
 				for (int32_t i = 0; i < SECTOR_SIZE; ++i) {
 					for (int32_t j = 0; j < SECTOR_SIZE; ++j) {
-						const auto& pairTC = tiles[i][j];
+						const auto &pairTC = tiles[i][j];
 						if (!pairTC.first && !pairTC.second) {
 							continue;
 						}
@@ -2158,7 +2156,7 @@ void BotEngine::buildZPortalGraph() {
 						ZCell c { pairTC.first, pairTC.second };
 						cellPortals.clear();
 						zClassifyCell(sx + i, sy + j, z, c, cellPortals);
-						for (const auto& p : cellPortals) {
+						for (const auto &p : cellPortals) {
 							zGraph_.add(p);
 						}
 						// BOT_HOUSE_VISIT: harvest house interiors from this same sweep, for the
@@ -2173,8 +2171,7 @@ void BotEngine::buildZPortalGraph() {
 						if (houseId != 0) {
 							HouseCell hc;
 							hc.houseId = houseId;
-							hc.pos = Position(static_cast<uint16_t>(sx + i),
-							                  static_cast<uint16_t>(sy + j), z);
+							hc.pos = Position(static_cast<uint16_t>(sx + i), static_cast<uint16_t>(sy + j), z);
 							zClassifyHouseCell(c, hc.walkable, hc.dummy, hc.locker);
 							if (hc.walkable || hc.dummy || hc.locker) {
 								houseCells.push_back(hc);
@@ -2218,8 +2215,7 @@ void BotEngine::buildZPortalGraph() {
 								}
 							}
 							if (isShore) {
-								waterCells.push_back(Position(static_cast<uint16_t>(sx + i),
-								                             static_cast<uint16_t>(sy + j), z));
+								waterCells.push_back(Position(static_cast<uint16_t>(sx + i), static_cast<uint16_t>(sy + j), z));
 							}
 						}
 					}
@@ -2230,8 +2226,7 @@ void BotEngine::buildZPortalGraph() {
 
 	zGraph_.finalize();
 	zGraphReady_ = !zGraph_.empty();
-	g_logger().info("[ZGRAPH] portals={} sectors={} cells={} built in {} ms",
-	                zGraph_.size(), sectorsSeen, cellsSeen, botMonoMs() - t0);
+	g_logger().info("[ZGRAPH] portals={} sectors={} cells={} built in {} ms", zGraph_.size(), sectorsSeen, cellsSeen, botMonoMs() - t0);
 
 	buildFishingSpotIndex(waterCells);
 	buildHouseInteriorIndex(houseCells);
@@ -2239,7 +2234,7 @@ void BotEngine::buildZPortalGraph() {
 	// Index the force-placed landings so legCost can gate them cheaply (set lookup first, the
 	// tile probe only on a hit).
 	zForcedLandings_.clear();
-	for (const auto& p : zGraph_.portals()) {
+	for (const auto &p : zGraph_.portals()) {
 		if (p.landingForced) {
 			zForcedLandings_.insert(botTileKey(p.landing));
 		}
@@ -2266,14 +2261,14 @@ void BotEngine::buildZPortalGraph() {
 			++droppedOutOfRange;
 		}
 	};
-	for (const auto& p : zGraph_.portals()) {
+	for (const auto &p : zGraph_.portals()) {
 		markFloor(p.pos.z);
 		markFloor(p.landing.z);
 	}
 	if (droppedOutOfRange > 0) {
 		g_logger().error("[ZGRAPH] {} portal endpoint(s) had an out-of-range z (>= {}) — dropped from "
-			"the per-floor component pass; this indicates a portal-producer bug",
-			droppedOutOfRange, static_cast<int>(MAP_MAX_LAYERS));
+		                 "the per-floor component pass; this indicates a portal-producer bug",
+		                 droppedOutOfRange, static_cast<int>(MAP_MAX_LAYERS));
 	}
 	auto key2d = [](int32_t kx, int32_t ky) {
 		return (static_cast<uint32_t>(kx) << 16) | static_cast<uint32_t>(ky);
@@ -2306,7 +2301,7 @@ void BotEngine::buildZPortalGraph() {
 						while (!queue.empty()) {
 							auto [cx, cy] = queue.back();
 							queue.pop_back();
-							for (const auto& d : kNbrOffsets) {
+							for (const auto &d : kNbrOffsets) {
 								const int32_t nx = cx + d[0], ny = cy + d[1];
 								if (label.count(key2d(nx, ny)) || !zFloodPassableAt(nx, ny, z)) {
 									continue;
@@ -2319,7 +2314,7 @@ void BotEngine::buildZPortalGraph() {
 				}
 			}
 		}
-		for (const auto& p : zGraph_.portals()) {
+		for (const auto &p : zGraph_.portals()) {
 			if (p.pos.z == z) {
 				const int32_t cid = zLabelOf(label, p.pos.x, p.pos.y);
 				if (cid >= 0) {
@@ -2352,8 +2347,8 @@ void BotEngine::buildZPortalGraph() {
 			// positions bots genuinely walk to, so "same component as a POI of this town on this
 			// floor" is exactly the property we need.
 			std::unordered_map<uint32_t, std::unordered_set<int32_t>> refCompByTown;
-			for (const auto& [tid, pois] : cityPOIs_) {
-				for (const auto& poi : pois) {
+			for (const auto &[tid, pois] : cityPOIs_) {
+				for (const auto &poi : pois) {
 					if (poi.pos.z != z) {
 						continue;
 					}
@@ -2363,7 +2358,7 @@ void BotEngine::buildZPortalGraph() {
 					}
 				}
 			}
-			for (const auto& [tid, town] : g_game().map.towns.getTowns()) {
+			for (const auto &[tid, town] : g_game().map.towns.getTowns()) {
 				if (!town) {
 					continue;
 				}
@@ -2377,7 +2372,7 @@ void BotEngine::buildZPortalGraph() {
 				}
 			}
 			std::unordered_set<int32_t> anchoredComp;
-			for (const auto& p : zGraph_.portals()) {
+			for (const auto &p : zGraph_.portals()) {
 				if (p.pos.z == z) {
 					const int32_t c = zLabelOf(label, p.pos.x, p.pos.y);
 					if (c >= 0) {
@@ -2391,10 +2386,10 @@ void BotEngine::buildZPortalGraph() {
 					}
 				}
 			}
-			for (auto& [townId, spots] : fishingSpots_) {
+			for (auto &[townId, spots] : fishingSpots_) {
 				auto tIt = refCompByTown.find(townId);
 				const size_t before = spots.size();
-				std::erase_if(spots, [&](const FishingSpot& s) {
+				std::erase_if(spots, [&](const FishingSpot &s) {
 					if (s.stand.z != z) {
 						return false; // not this floor's problem
 					}
@@ -2425,15 +2420,15 @@ void BotEngine::buildZPortalGraph() {
 		labeledCells += static_cast<uint32_t>(label.size());
 		componentsTotal += nextComponent;
 	}
-	g_logger().info("[ZCOMP] floors={} components={} anchors={} labeledCells={} in {} ms",
-	                floorsLabeled, componentsTotal, zPortalComponent_.size(), labeledCells, botMonoMs() - t1);
+	g_logger().info("[ZCOMP] floors={} components={} anchors={} labeledCells={} in {} ms", floorsLabeled, componentsTotal, zPortalComponent_.size(), labeledCells, botMonoMs() - t1);
 	{
 		uint32_t kept = 0;
-		for (const auto& [t, v] : fishingSpots_) {
+		for (const auto &[t, v] : fishingSpots_) {
 			kept += static_cast<uint32_t>(v.size());
 		}
 		g_logger().info("[BotFish] reachability filter: dropped {} unreachable spot(s), {} remain "
-		                "across {} town(s)", zFishDropped_, kept, fishingSpots_.size());
+		                "across {} town(s)",
+		                zFishDropped_, kept, fishingSpots_.size());
 	}
 	// Persist so the next reload (and the next restart) skips all of the above.
 	saveZGraphCache();
@@ -2443,7 +2438,7 @@ void BotEngine::buildZPortalGraph() {
 // Planner + blacklist
 // ============================================================================
 
-bool BotEngine::zPortalBlacklisted(const Position& portalPos) {
+bool BotEngine::zPortalBlacklisted(const Position &portalPos) {
 	auto it = s_zPortalBlacklist.find(botTileKey(portalPos));
 	if (it == s_zPortalBlacklist.end()) {
 		return false;
@@ -2455,13 +2450,12 @@ bool BotEngine::zPortalBlacklisted(const Position& portalPos) {
 	return true;
 }
 
-void BotEngine::zBlacklistPortal(const Position& portalPos, const char* site) {
+void BotEngine::zBlacklistPortal(const Position &portalPos, const char* site) {
 	s_zPortalBlacklist[botTileKey(portalPos)] = OTSYS_TIME() + Z_BLACKLIST_MS;
 	// Quarantining a portal can delete the ONLY route between two areas, so every entry is worth
 	// seeing. `site` names the call site so a spurious-blacklist source is identifiable from the
 	// journal alone.
-	g_logger().warn("[ZBLACKLIST] portal=({},{},{}) site={} total={}",
-	                portalPos.x, portalPos.y, portalPos.z, site, s_zPortalBlacklist.size());
+	g_logger().warn("[ZBLACKLIST] portal=({},{},{}) site={} total={}", portalPos.x, portalPos.y, portalPos.z, site, s_zPortalBlacklist.size());
 }
 
 // ---- Failed-z-plan negative cache (2026-08-21) ----
@@ -2505,44 +2499,44 @@ void BotEngine::zBlacklistPortal(const Position& portalPos, const char* site) {
 // graph is built once per engine load and there is no generation counter to key against).
 namespace {
 
-// Source is quantized because the failing bot drifts between attempts -- (32958,32053) and
-// (32960,32060) above are the same bot two seconds apart. Without quantization each step mints a
-// fresh cache miss and the spin continues. z is kept RAW: reachability changes completely
-// between floors, and the evidence spans z=6 and z=7 for one destination.
-constexpr int32_t Z_NEG_SRC_QUANTUM = 24;
-constexpr int64_t Z_NEG_TTL_MS = 90 * 1000;
-constexpr size_t Z_NEG_CACHE_MAX = 256;
+	// Source is quantized because the failing bot drifts between attempts -- (32958,32053) and
+	// (32960,32060) above are the same bot two seconds apart. Without quantization each step mints a
+	// fresh cache miss and the spin continues. z is kept RAW: reachability changes completely
+	// between floors, and the evidence spans z=6 and z=7 for one destination.
+	constexpr int32_t Z_NEG_SRC_QUANTUM = 24;
+	constexpr int64_t Z_NEG_TTL_MS = 90 * 1000;
+	constexpr size_t Z_NEG_CACHE_MAX = 256;
 
-struct ZNegEntry {
-	uint64_t srcKey = 0;    // stored so a hash collision is detected rather than acted on
-	uint64_t tgtKey = 0;
-	bool forceGraph = false;
-	int64_t expiresAt = 0;
-	// 0 = global verdict (unreachable for everyone). Non-zero = this bot only, because the
-	// failure was caused by its own justUsed guard. Verified on lookup: a per-bot entry must
-	// never suppress another bot's plan, which would be the stranding bug this design avoids.
-	uint32_t guid = 0;
-};
+	struct ZNegEntry {
+		uint64_t srcKey = 0; // stored so a hash collision is detected rather than acted on
+		uint64_t tgtKey = 0;
+		bool forceGraph = false;
+		int64_t expiresAt = 0;
+		// 0 = global verdict (unreachable for everyone). Non-zero = this bot only, because the
+		// failure was caused by its own justUsed guard. Verified on lookup: a per-bot entry must
+		// never suppress another bot's plan, which would be the stranding bug this design avoids.
+		uint32_t guid = 0;
+	};
 
-std::unordered_map<uint64_t, ZNegEntry> s_zNegCache;
-uint64_t s_zNegHits = 0;
-int64_t s_zNegLastLogMs = 0;
+	std::unordered_map<uint64_t, ZNegEntry> s_zNegCache;
+	uint64_t s_zNegHits = 0;
+	int64_t s_zNegLastLogMs = 0;
 
-inline uint64_t zNegSrcKey(const Position& from) {
-	const int32_t qx = (static_cast<int32_t>(from.x) / Z_NEG_SRC_QUANTUM) * Z_NEG_SRC_QUANTUM;
-	const int32_t qy = (static_cast<int32_t>(from.y) / Z_NEG_SRC_QUANTUM) * Z_NEG_SRC_QUANTUM;
-	return (static_cast<uint64_t>(qx) << 24) ^ (static_cast<uint64_t>(qy) << 8)
-		^ static_cast<uint64_t>(from.z);
-}
+	inline uint64_t zNegSrcKey(const Position &from) {
+		const int32_t qx = (static_cast<int32_t>(from.x) / Z_NEG_SRC_QUANTUM) * Z_NEG_SRC_QUANTUM;
+		const int32_t qy = (static_cast<int32_t>(from.y) / Z_NEG_SRC_QUANTUM) * Z_NEG_SRC_QUANTUM;
+		return (static_cast<uint64_t>(qx) << 24) ^ (static_cast<uint64_t>(qy) << 8)
+			^ static_cast<uint64_t>(from.z);
+	}
 
-inline uint64_t zNegHash(uint64_t srcKey, uint64_t tgtKey, bool forceGraph) {
-	return srcKey * 1000003ull ^ (tgtKey + 0x9e3779b97f4a7c15ull)
-		^ (forceGraph ? 0x5bf03635ull : 0ull);
-}
+	inline uint64_t zNegHash(uint64_t srcKey, uint64_t tgtKey, bool forceGraph) {
+		return srcKey * 1000003ull ^ (tgtKey + 0x9e3779b97f4a7c15ull)
+			^ (forceGraph ? 0x5bf03635ull : 0ull);
+	}
 
 } // namespace
 
-bool BotEngine::zPlanFullRoute(const Position& from, const Position& target, std::vector<botnav::ZRouteHop>& hops, bool forceGraph, uint32_t forGuid) {
+bool BotEngine::zPlanFullRoute(const Position &from, const Position &target, std::vector<botnav::ZRouteHop> &hops, bool forceGraph, uint32_t forGuid) {
 	if (!zGraphReady_ || zGraph_.empty()) {
 		return false;
 	}
@@ -2586,7 +2580,7 @@ bool BotEngine::zPlanFullRoute(const Position& from, const Position& target, std
 	if (forGuid != 0 && s_tickBodyStartMs > 0
 	    && botMonoMs() - s_tickBodyStartMs > Z_PLAN_TICK_BUDGET_MS) {
 		s_zPlanDeferrals++;
-		auto& st = s_zPlanDeferStreak[forGuid];
+		auto &st = s_zPlanDeferStreak[forGuid];
 		st.count++;
 		st.lastMs = OTSYS_TIME();
 		if (st.count > s_zPlanDeferWorstStreak) {
@@ -2616,30 +2610,26 @@ bool BotEngine::zPlanFullRoute(const Position& from, const Position& target, std
 			continue;
 		}
 		{
-		const ZNegEntry& e = it->second;
-		if (e.expiresAt <= negNow) {
-			s_zNegCache.erase(it);
-		} else if (e.srcKey == negSrc && e.tgtKey == negTgt && e.forceGraph == forceGraph
-		           && (e.guid == 0 || e.guid == forGuid)) {
-			// Verified match, not just a hash hit -- a collision must never strand a bot.
-			s_zNegHits++;
-			if (negNow - s_zNegLastLogMs > 30000) {
-				s_zNegLastLogMs = negNow;
-				g_logger().info("[ZPLAN_NEGCACHE] {} suppressed re-plans, {} entries "
-					"(latest ({},{},{})->({},{},{}))",
-					s_zNegHits, s_zNegCache.size(), from.x, from.y, from.z,
-					target.x, target.y, target.z);
-			}
-			return false;
+			const ZNegEntry &e = it->second;
+			if (e.expiresAt <= negNow) {
+				s_zNegCache.erase(it);
+			} else if (e.srcKey == negSrc && e.tgtKey == negTgt && e.forceGraph == forceGraph && (e.guid == 0 || e.guid == forGuid)) {
+				// Verified match, not just a hash hit -- a collision must never strand a bot.
+				s_zNegHits++;
+				if (negNow - s_zNegLastLogMs > 30000) {
+					s_zNegLastLogMs = negNow;
+					g_logger().info("[ZPLAN_NEGCACHE] {} suppressed re-plans, {} entries "
+					                "(latest ({},{},{})->({},{},{}))",
+					                s_zNegHits, s_zNegCache.size(), from.x, from.y, from.z, target.x, target.y, target.z);
+				}
+				return false;
 			}
 		}
 	}
 
-	LocalReach startReach(from, Z_LEG_MAX, Z_END_LEG_BUDGET, &zReachCache_, &zReachHits_,
-	                      &zReachMisses_, Z_REACH_TTL_MS, Z_REACH_CACHE_MAX);
-	LocalReach targetReach(target, Z_LEG_MAX, Z_END_LEG_BUDGET, &zReachCache_, &zReachHits_,
-	                       &zReachMisses_, Z_REACH_TTL_MS, Z_REACH_CACHE_MAX);
-	auto legCost = [&, forceGraph](const Position& a, const Position& b) -> int32_t {
+	LocalReach startReach(from, Z_LEG_MAX, Z_END_LEG_BUDGET, &zReachCache_, &zReachHits_, &zReachMisses_, Z_REACH_TTL_MS, Z_REACH_CACHE_MAX);
+	LocalReach targetReach(target, Z_LEG_MAX, Z_END_LEG_BUDGET, &zReachCache_, &zReachHits_, &zReachMisses_, Z_REACH_TTL_MS, Z_REACH_CACHE_MAX);
+	auto legCost = [&, forceGraph](const Position &a, const Position &b) -> int32_t {
 		if (forceGraph && a == from && b == target) {
 			return -1;
 		}
@@ -2684,8 +2674,7 @@ bool BotEngine::zPlanFullRoute(const Position& from, const Position& target, std
 				// planZRoute is plain Dijkstra with a 4096-portal settle budget, so a deeper goal
 				// settles more portals, and every unlabelled one paid its own up-to-30k-cell
 				// flood. The budget caps expansions, never the cost per expansion.
-				LocalReach adhoc(a, Z_LEG_MAX, Z_END_LEG_BUDGET, &zReachCache_, &zReachHits_,
-				                 &zReachMisses_, Z_REACH_TTL_MS, Z_REACH_CACHE_MAX);
+				LocalReach adhoc(a, Z_LEG_MAX, Z_END_LEG_BUDGET, &zReachCache_, &zReachHits_, &zReachMisses_, Z_REACH_TTL_MS, Z_REACH_CACHE_MAX);
 				cost = adhoc.reachable(b) ? 10 * botnav::zCheb(a, b) : -1;
 			}
 		}
@@ -2707,7 +2696,8 @@ bool BotEngine::zPlanFullRoute(const Position& from, const Position& target, std
 				cb == zPortalComponent_.end() ? -1 : static_cast<int64_t>(cb->second),
 				zFloodPassableAt(b.x, b.y, b.z) ? "Y" : "N",
 				zForcedLandings_.count(botTileKey(b)) ? "Y" : "N",
-				zPortalBlacklisted(b) ? "Y" : "N");
+				zPortalBlacklisted(b) ? "Y" : "N"
+			);
 		}
 		return cost;
 	};
@@ -2715,7 +2705,7 @@ bool BotEngine::zPlanFullRoute(const Position& from, const Position& target, std
 	// optimistic leg model happily plans "go back down the stairs you just climbed", and the
 	// bot ping-pongs across one staircase forever.
 	uint64_t justUsed = 0;
-	int64_t justUsedExpiry = 0;   // when the per-bot guard lapses; caps the per-bot negative below
+	int64_t justUsedExpiry = 0; // when the per-bot guard lapses; caps the per-bot negative below
 	if (forGuid != 0) {
 		auto lu = s_zLastPortalUsed.find(forGuid);
 		if (lu != s_zLastPortalUsed.end()) {
@@ -2733,7 +2723,7 @@ bool BotEngine::zPlanFullRoute(const Position& from, const Position& target, std
 	// fresh uncached flood. Exact test, not a heuristic: skipping only when nothing was excluded
 	// cannot change any outcome.
 	uint32_t blacklistExclusions = 0;
-	auto exclude = [this, justUsed, &blacklistExclusions](const botnav::ZPortal& p) {
+	auto exclude = [this, justUsed, &blacklistExclusions](const botnav::ZPortal &p) {
 		if (justUsed != 0 && botTileKey(p.pos) == justUsed) {
 			return true;
 		}
@@ -2770,7 +2760,7 @@ bool BotEngine::zPlanFullRoute(const Position& from, const Position& target, std
 	// prevents the z6<->z7 same-staircase oscillation that caused the earlier revert. Lifting only
 	// the blacklist half therefore cannot resurrect that bug.
 	if (!ok && !planAborted && !s_zPortalBlacklist.empty() && blacklistExclusions > 0) {
-		auto excludeJustUsedOnly = [justUsed](const botnav::ZPortal& p) {
+		auto excludeJustUsedOnly = [justUsed](const botnav::ZPortal &p) {
 			return justUsed != 0 && botTileKey(p.pos) == justUsed;
 		};
 		std::vector<botnav::ZRouteHop> hops2;
@@ -2779,8 +2769,7 @@ bool BotEngine::zPlanFullRoute(const Position& from, const Position& target, std
 			ok = true;
 			g_logger().warn("[ZPLAN_RECOVER] ({},{},{})->({},{},{}) routable only after ignoring {} "
 			                "blacklisted portal(s)",
-			                from.x, from.y, from.z, target.x, target.y, target.z,
-			                s_zPortalBlacklist.size());
+			                from.x, from.y, from.z, target.x, target.y, target.z, s_zPortalBlacklist.size());
 		}
 	}
 	// Record a confirmed-unreachable pair so the next tick does not pay for the same discovery.
@@ -2808,7 +2797,7 @@ bool BotEngine::zPlanFullRoute(const Position& from, const Position& target, std
 		const int64_t expiry = std::min(nowMs + Z_NEG_TTL_MS, justUsedExpiry);
 		if (expiry > nowMs) {
 			if (s_zNegCache.size() >= Z_NEG_CACHE_MAX) {
-				std::erase_if(s_zNegCache, [nowMs](const auto& kv) { return kv.second.expiresAt <= nowMs; });
+				std::erase_if(s_zNegCache, [nowMs](const auto &kv) { return kv.second.expiresAt <= nowMs; });
 				if (s_zNegCache.size() >= Z_NEG_CACHE_MAX) {
 					s_zNegCache.clear();
 				}
@@ -2823,7 +2812,7 @@ bool BotEngine::zPlanFullRoute(const Position& from, const Position& target, std
 			// a miss-cost optimisation, not a correctness structure -- losing it costs one slow
 			// plan, so an LRU is not worth the bookkeeping.
 			const int64_t nowMs = OTSYS_TIME();
-			std::erase_if(s_zNegCache, [nowMs](const auto& kv) { return kv.second.expiresAt <= nowMs; });
+			std::erase_if(s_zNegCache, [nowMs](const auto &kv) { return kv.second.expiresAt <= nowMs; });
 			if (s_zNegCache.size() >= Z_NEG_CACHE_MAX) {
 				s_zNegCache.clear();
 			}
@@ -2833,7 +2822,7 @@ bool BotEngine::zPlanFullRoute(const Position& from, const Position& target, std
 
 	if (planAborted) {
 		s_zPlanDeferrals++;
-		auto& st = s_zPlanDeferStreak[forGuid];
+		auto &st = s_zPlanDeferStreak[forGuid];
 		st.count++;
 		st.lastMs = OTSYS_TIME();
 		if (st.count > s_zPlanDeferWorstStreak) {
@@ -2845,15 +2834,12 @@ bool BotEngine::zPlanFullRoute(const Position& from, const Position& target, std
 	if (planMs >= Z_PLAN_SLOW_MS) {
 		// The end-leg floods are the only unbounded-ish cost here; report their actual size so
 		// Z_END_LEG_BUDGET can be tuned from evidence rather than guessed at again.
-		g_logger().warn("[ZPLAN_SLOW]{} {}ms ({},{},{})->({},{},{}) hops={} startFlood={} targetFlood={}",
-			planAborted ? " ABORTED" : "",
-			planMs, from.x, from.y, from.z, target.x, target.y, target.z,
-			hops.size(), startReach.cellsVisited(), targetReach.cellsVisited());
+		g_logger().warn("[ZPLAN_SLOW]{} {}ms ({},{},{})->({},{},{}) hops={} startFlood={} targetFlood={}", planAborted ? " ABORTED" : "", planMs, from.x, from.y, from.z, target.x, target.y, target.z, hops.size(), startReach.cellsVisited(), targetReach.cellsVisited());
 	}
 	return ok;
 }
 
-bool BotEngine::zPlanNextHop(BotState& bot, const Position& target, ZPlannedHop& out, bool forceGraph) {
+bool BotEngine::zPlanNextHop(BotState &bot, const Position &target, ZPlannedHop &out, bool forceGraph) {
 	std::vector<botnav::ZRouteHop> hops;
 	if (!zPlanFullRoute(bot.currentPos, target, hops, forceGraph, bot.guid) || hops.empty()) {
 		s_zPlanFail++;
@@ -2862,11 +2848,7 @@ bool BotEngine::zPlanNextHop(BotState& bot, const Position& target, ZPlannedHop&
 	s_zPlanOk++;
 	out.portal = hops.front().portal;
 	out.plannedAt = OTSYS_TIME();
-	castLog(bot, fmt::format("ZROUTE: {} hop(s) to ({},{},{}) — next: {} {} at ({},{},{}) lands ({},{},{})",
-		hops.size(), target.x, target.y, target.z,
-		botnav::zPortalKindName(out.portal.kind), out.portal.goesDown ? "DOWN" : "UP",
-		out.portal.pos.x, out.portal.pos.y, out.portal.pos.z,
-		out.portal.landing.x, out.portal.landing.y, out.portal.landing.z));
+	castLog(bot, fmt::format("ZROUTE: {} hop(s) to ({},{},{}) — next: {} {} at ({},{},{}) lands ({},{},{})", hops.size(), target.x, target.y, target.z, botnav::zPortalKindName(out.portal.kind), out.portal.goesDown ? "DOWN" : "UP", out.portal.pos.x, out.portal.pos.y, out.portal.pos.z, out.portal.landing.x, out.portal.landing.y, out.portal.landing.z));
 	return true;
 }
 
@@ -2874,7 +2856,7 @@ bool BotEngine::zPlanNextHop(BotState& bot, const Position& target, ZPlannedHop&
 // dumpnav v2 portal collector (exact — same classifier as the graph build)
 // ============================================================================
 
-void BotEngine::collectNavPortalsInRegion(int32_t x1, int32_t y1, int32_t z1, int32_t x2, int32_t y2, int32_t z2, std::vector<botnav::NavPortal>& out) {
+void BotEngine::collectNavPortalsInRegion(int32_t x1, int32_t y1, int32_t z1, int32_t x2, int32_t y2, int32_t z2, std::vector<botnav::NavPortal> &out) {
 	std::vector<botnav::ZPortal> cellPortals;
 	for (int32_t z = z1; z <= z2; ++z) {
 		for (int32_t y = y1; y <= y2; ++y) {
@@ -2885,7 +2867,7 @@ void BotEngine::collectNavPortalsInRegion(int32_t x1, int32_t y1, int32_t z1, in
 				}
 				cellPortals.clear();
 				zClassifyCell(x, y, z, c, cellPortals);
-				for (const auto& p : cellPortals) {
+				for (const auto &p : cellPortals) {
 					botnav::NavPortal np;
 					np.x = p.pos.x;
 					np.y = p.pos.y;
@@ -2917,7 +2899,7 @@ void BotEngine::collectNavPortalsInRegion(int32_t x1, int32_t y1, int32_t z1, in
 // FLOORCHANGE and TELEPORT tiles (rightly — nobody should dwell on a staircase), so the flood is
 // strictly same-floor by construction and stairs have to be re-introduced deliberately.
 // ============================================================================
-const BotEngine::RoamRegion* BotEngine::getRoamRegion(const Position& anchor) {
+const BotEngine::RoamRegion* BotEngine::getRoamRegion(const Position &anchor) {
 	const int64_t now = OTSYS_TIME();
 	const int32_t radius = std::max(4, static_cast<int32_t>(g_configManager().getNumber(BOT_ROAM_RADIUS)));
 	const int32_t maxDz = std::clamp(static_cast<int32_t>(g_configManager().getNumber(BOT_ROAM_MAX_DZ)), 0, 3);
@@ -2928,8 +2910,7 @@ const BotEngine::RoamRegion* BotEngine::getRoamRegion(const Position& anchor) {
 	// Quantize the cache key so a player taking a single step does not orphan the region. The
 	// TTL alone cannot do this: at moveTiles=10 a walking anchor would otherwise mint a new key
 	// every step and never reuse a flood, which is exactly the case the cache exists for.
-	const Position centre(static_cast<uint16_t>(anchor.x / moveTiles * moveTiles),
-	                      static_cast<uint16_t>(anchor.y / moveTiles * moveTiles), anchor.z);
+	const Position centre(static_cast<uint16_t>(anchor.x / moveTiles * moveTiles), static_cast<uint16_t>(anchor.y / moveTiles * moveTiles), anchor.z);
 	const uint64_t cacheKey = botTileKey(centre);
 
 	auto cached = roamRegions_.find(cacheKey);
@@ -2970,21 +2951,29 @@ const BotEngine::RoamRegion* BotEngine::getRoamRegion(const Position& anchor) {
 	//     the step, so the planner routes to the door and the bot batters it;
 	//   - the flood counts an openable door tile as passable, and a bot dwelling half a minute
 	//     inside a doorframe is not the look this feature is for.
-	auto admitTile = [&](const Position& p) -> bool {
+	auto admitTile = [&](const Position &p) -> bool {
 		auto tile = g_game().map.getTile(p);
-		if (!tile) return false;
-		if (tile->getHouse() != nullptr) return false;
+		if (!tile) {
+			return false;
+		}
+		if (tile->getHouse() != nullptr) {
+			return false;
+		}
 		if (const auto* items = tile->getItemList()) {
-			for (const auto& item : *items) {
-				if (getDoorTable().count(item->getID())) return false;
+			for (const auto &item : *items) {
+				if (getDoorTable().count(item->getID())) {
+					return false;
+				}
 			}
 		}
 		return true;
 	};
 
-	auto harvest = [&](LocalReach& reach, uint8_t z) {
+	auto harvest = [&](LocalReach &reach, uint8_t z) {
 		const auto* cells = reach.cells();
-		if (!cells) return;
+		if (!cells) {
+			return;
+		}
 		region.cells += static_cast<uint32_t>(cells->size());
 		for (uint64_t k : *cells) {
 			// botTileKey packs x<<24 | y<<8 | z (see the impl header); unpack rather than
@@ -2992,8 +2981,12 @@ const BotEngine::RoamRegion* BotEngine::getRoamRegion(const Position& anchor) {
 			const uint16_t x = static_cast<uint16_t>((k >> 24) & 0xFFFF);
 			const uint16_t y = static_cast<uint16_t>((k >> 8) & 0xFFFF);
 			const Position p(x, y, z);
-			if (botnav::zCheb(centre, p) > radius) continue;
-			if (!admitTile(p)) continue;
+			if (botnav::zCheb(centre, p) > radius) {
+				continue;
+			}
+			if (!admitTile(p)) {
+				continue;
+			}
 			region.dests.push_back(p);
 		}
 	};
@@ -3020,23 +3013,28 @@ const BotEngine::RoamRegion* BotEngine::getRoamRegion(const Position& anchor) {
 		for (int32_t r = 1; r <= 6 && !found; ++r) {
 			for (int32_t dy = -r; dy <= r && !found; ++dy) {
 				for (int32_t dx = -r; dx <= r && !found; ++dx) {
-					if (std::max(std::abs(dx), std::abs(dy)) != r) continue;  // ring r only
+					if (std::max(std::abs(dx), std::abs(dy)) != r) {
+						continue; // ring r only
+					}
 					const int32_t nx = static_cast<int32_t>(centre.x) + dx;
 					const int32_t ny = static_cast<int32_t>(centre.y) + dy;
-					if (nx < 1 || ny < 1 || nx > 65000 || ny > 65000) continue;
-					if (!zFloodPassableAt(nx, ny, centre.z)) continue;
+					if (nx < 1 || ny < 1 || nx > 65000 || ny > 65000) {
+						continue;
+					}
+					if (!zFloodPassableAt(nx, ny, centre.z)) {
+						continue;
+					}
 					floodFrom = Position(static_cast<uint16_t>(nx), static_cast<uint16_t>(ny), centre.z);
 					found = true;
 				}
 			}
 		}
 		if (!found) {
-			floodFrom = anchor;  // last resort: correctness over cache locality
+			floodFrom = anchor; // last resort: correctness over cache locality
 		}
 	}
 
-	LocalReach base(floodFrom, radius, budget, &roamReachCache_, &roamReachHits_, &roamReachMisses_,
-	                ROAM_FLOOD_TTL_MS, ROAM_FLOOD_CACHE_MAX);
+	LocalReach base(floodFrom, radius, budget, &roamReachCache_, &roamReachHits_, &roamReachMisses_, ROAM_FLOOD_TTL_MS, ROAM_FLOOD_CACHE_MAX);
 	harvest(base, floodFrom.z);
 
 	// Cross-floor. Only portals the planner would actually accept are admitted, because a
@@ -3044,18 +3042,29 @@ const BotEngine::RoamRegion* BotEngine::getRoamRegion(const Position& anchor) {
 	//   - blacklisted portals are quarantined for Z_BLACKLIST_MS after a failed traversal;
 	//   - a FORCED landing was never confirmed walkable, only assumed.
 	if (maxDz > 0 && !zGraph_.empty()) {
-		zGraph_.forEachOnFloorNear(centre.z, centre, radius, [&](uint32_t, const botnav::ZPortal& p) {
+		zGraph_.forEachOnFloorNear(centre.z, centre, radius, [&](uint32_t, const botnav::ZPortal &p) {
 			// Tight on purpose: every admitted portal costs a whole extra flood, and the cold
 			// build is the dominant per-step cost while the anchor is moving.
-			if (region.portals >= ROAM_MAX_PORTAL_FLOODS) return;
-			if (p.landingForced) return;
-			if (std::abs(static_cast<int32_t>(p.landing.z) - static_cast<int32_t>(centre.z)) > maxDz) return;
-			if (p.landing.z == centre.z) return;   // same-floor portal adds no new territory
-			if (zPortalBlacklisted(p.pos)) return;
-			if (!base.reachable(p.pos)) return;    // the portal must be reachable on foot from here
+			if (region.portals >= ROAM_MAX_PORTAL_FLOODS) {
+				return;
+			}
+			if (p.landingForced) {
+				return;
+			}
+			if (std::abs(static_cast<int32_t>(p.landing.z) - static_cast<int32_t>(centre.z)) > maxDz) {
+				return;
+			}
+			if (p.landing.z == centre.z) {
+				return; // same-floor portal adds no new territory
+			}
+			if (zPortalBlacklisted(p.pos)) {
+				return;
+			}
+			if (!base.reachable(p.pos)) {
+				return; // the portal must be reachable on foot from here
+			}
 			region.portals++;
-			LocalReach landing(p.landing, radius, budget, &roamReachCache_, &roamReachHits_,
-			                   &roamReachMisses_, ROAM_FLOOD_TTL_MS, ROAM_FLOOD_CACHE_MAX);
+			LocalReach landing(p.landing, radius, budget, &roamReachCache_, &roamReachHits_, &roamReachMisses_, ROAM_FLOOD_TTL_MS, ROAM_FLOOD_CACHE_MAX);
 			harvest(landing, p.landing.z);
 		});
 	}
@@ -3063,7 +3072,7 @@ const BotEngine::RoamRegion* BotEngine::getRoamRegion(const Position& anchor) {
 	region.buildMs = botMonoMs() - t0;
 
 	// De-duplicate: two portals landing on the same floor harvest overlapping discs.
-	std::sort(region.dests.begin(), region.dests.end(), [](const Position& a, const Position& b) {
+	std::sort(region.dests.begin(), region.dests.end(), [](const Position &a, const Position &b) {
 		return botTileKey(a) < botTileKey(b);
 	});
 	region.dests.erase(std::unique(region.dests.begin(), region.dests.end()), region.dests.end());

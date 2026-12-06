@@ -5,10 +5,14 @@
 -- Look up town by name (case-insensitive, supports partial match)
 local function findTown(name)
 	local town = Town(name)
-	if town then return town end
+	if town then
+		return town
+	end
 	-- Try capitalized
-	town = Town(name:sub(1,1):upper() .. name:sub(2):lower())
-	if town then return town end
+	town = Town(name:sub(1, 1):upper() .. name:sub(2):lower())
+	if town then
+		return town
+	end
 	return nil
 end
 
@@ -17,9 +21,14 @@ local SimulationState = {} -- [playerId] = { waypoints, currentIdx, paused, type
 
 local function simulationTick(playerId)
 	local sim = SimulationState[playerId]
-	if not sim or sim.paused then return end
+	if not sim or sim.paused then
+		return
+	end
 	local player = Player(playerId)
-	if not player then SimulationState[playerId] = nil; return end
+	if not player then
+		SimulationState[playerId] = nil
+		return
+	end
 
 	sim.currentIdx = sim.currentIdx + 1
 	if sim.currentIdx > #sim.waypoints then
@@ -33,14 +42,11 @@ local function simulationTick(playerId)
 
 	local msg
 	if sim.type == "route" then
-		msg = string.format("[sim] ROUTE: Walking to %s wp %d/%d at (%d,%d,%d)",
-			wp.wpType or "stand", sim.currentIdx, #sim.waypoints, wp.x, wp.y, wp.z)
+		msg = string.format("[sim] ROUTE: Walking to %s wp %d/%d at (%d,%d,%d)", wp.wpType or "stand", sim.currentIdx, #sim.waypoints, wp.x, wp.y, wp.z)
 	elseif sim.type == "hunt" then
-		msg = string.format("[sim] %s: wp %d/%d (%d,%d,%d) type=%s",
-			(sim.phase or "patrol"):upper(), sim.currentIdx, #sim.waypoints, wp.x, wp.y, wp.z, wp.wpType or "stand")
+		msg = string.format("[sim] %s: wp %d/%d (%d,%d,%d) type=%s", (sim.phase or "patrol"):upper(), sim.currentIdx, #sim.waypoints, wp.x, wp.y, wp.z, wp.wpType or "stand")
 	elseif sim.type == "poi" then
-		msg = string.format("[sim] POI: %d/%d '%s' [%s] (%d,%d,%d)",
-			sim.currentIdx, #sim.waypoints, wp.name or "?", wp.poiType or "?", wp.x, wp.y, wp.z)
+		msg = string.format("[sim] POI: %d/%d '%s' [%s] (%d,%d,%d)", sim.currentIdx, #sim.waypoints, wp.name or "?", wp.poiType or "?", wp.x, wp.y, wp.z)
 	end
 	player:sendTextMessage(MESSAGE_STATUS, msg)
 
@@ -60,7 +66,7 @@ function cavebotCmd.onSay(player, words, param)
 			local result = Game.botCommand("*", "party leave " .. player:getId())
 			player:sendTextMessage(MESSAGE_STATUS, result)
 			return true
-		elseif trimmedParam:sub(1,6) == "party " then
+		elseif trimmedParam:sub(1, 6) == "party " then
 			local vocList = trimmedParam:sub(7)
 			local result = Game.botCommand("*", "party create " .. player:getId() .. " " .. vocList)
 			player:sendTextMessage(MESSAGE_STATUS, result)
@@ -72,7 +78,9 @@ function cavebotCmd.onSay(player, words, param)
 			-- Claim the spawn you're standing in (kicks the bot hunting it, reserves it 1h)
 			local nameArg = trimmedParam == "claim" and "" or trimmedParam:sub(7)
 			local cmd = "claimspawn " .. player:getId()
-			if nameArg ~= "" then cmd = cmd .. " " .. nameArg end
+			if nameArg ~= "" then
+				cmd = cmd .. " " .. nameArg
+			end
 			local result = Game.botCommand("_global", cmd)
 			player:sendTextMessage(MESSAGE_STATUS, "[cavebot] " .. tostring(result))
 			return true
@@ -170,8 +178,10 @@ function cavebotCmd.onSay(player, words, param)
 			return quoted, after
 		end
 		local tokens = {}
-		for t in s:gmatch("%S+") do tokens[#tokens + 1] = t end
-		for i = 2, #tokens do            -- start at 2: the name is never empty
+		for t in s:gmatch("%S+") do
+			tokens[#tokens + 1] = t
+		end
+		for i = 2, #tokens do -- start at 2: the name is never empty
 			if PHASE_WORDS[tokens[i]:lower()] then
 				return table.concat(tokens, " ", 1, i - 1), table.concat(tokens, " ", i)
 			end
@@ -183,10 +193,22 @@ function cavebotCmd.onSay(player, words, param)
 
 	-- Waypoint types the engine's strict enum accepts for hand-entry.
 	local VALID_WP_TYPES = {
-		stand = true, node = true, ladder = true, rope = true, hole = true,
-		shovel = true, stairs_up = true, stairs_down = true, door = true,
-		action = true, machete = true, use_with = true, npc_interact = true,
-		teleport = true, levitate_up = true, levitate_down = true,
+		stand = true,
+		node = true,
+		ladder = true,
+		rope = true,
+		hole = true,
+		shovel = true,
+		stairs_up = true,
+		stairs_down = true,
+		door = true,
+		action = true,
+		machete = true,
+		use_with = true,
+		npc_interact = true,
+		teleport = true,
+		levitate_up = true,
+		levitate_down = true,
 	}
 
 	-- Trailing "[type] [x,y,z]" shared by routeadd/huntadd. Defaults to
@@ -237,11 +259,11 @@ function cavebotCmd.onSay(player, words, param)
 		local isAdd = param:lower():match("^routeadd%s+") ~= nil
 		local args = param:sub((isAdd and #"routeadd " or #"routedel ") + 1)
 		local tokens = {}
-		for t in args:gmatch("%S+") do tokens[#tokens + 1] = t end
+		for t in args:gmatch("%S+") do
+			tokens[#tokens + 1] = t
+		end
 		if #tokens < 3 then
-			player:sendTextMessage(MESSAGE_STATUS, isAdd
-				and "Usage: /cavebot routeadd <town> <src~dst> <seq> [type] [x,y,z]"
-				or  "Usage: /cavebot routedel <town> <src~dst> <seq>")
+			player:sendTextMessage(MESSAGE_STATUS, isAdd and "Usage: /cavebot routeadd <town> <src~dst> <seq> [type] [x,y,z]" or "Usage: /cavebot routedel <town> <src~dst> <seq>")
 			player:sendTextMessage(MESSAGE_STATUS, "Example: /cavebot routeadd darashia depot~boat 3 stand 32310,32210,6")
 			player:sendTextMessage(MESSAGE_STATUS, "seq is the 0-based position in the route; omit x,y,z to use where you stand.")
 			return true
@@ -269,8 +291,7 @@ function cavebotCmd.onSay(player, words, param)
 			player:sendTextMessage(MESSAGE_STATUS, string.format("Invalid type or coordinates '%s'.", bad))
 			return true
 		end
-		return csvCall(string.format("csvroutewpadd %d|%s|%s|%d|%s|%s",
-			town:getId(), src, dst, seq, wpType, posArg(pos)))
+		return csvCall(string.format("csvroutewpadd %d|%s|%s|%d|%s|%s", town:getId(), src, dst, seq, wpType, posArg(pos)))
 	end
 
 	-- ================================================================
@@ -377,7 +398,10 @@ function cavebotCmd.onSay(player, words, param)
 			local sim = SimulationState[player:getId()]
 			if sim then
 				sim.paused = true
-				if sim.eventId then stopEvent(sim.eventId); sim.eventId = nil end
+				if sim.eventId then
+					stopEvent(sim.eventId)
+					sim.eventId = nil
+				end
 				player:sendTextMessage(MESSAGE_STATUS, string.format("[sim] Paused at wp %d/%d", sim.currentIdx, #sim.waypoints))
 			else
 				player:sendTextMessage(MESSAGE_STATUS, "[sim] No active simulation.")
@@ -400,7 +424,9 @@ function cavebotCmd.onSay(player, words, param)
 		if subCmd == "stop" then
 			local sim = SimulationState[player:getId()]
 			if sim then
-				if sim.eventId then stopEvent(sim.eventId) end
+				if sim.eventId then
+					stopEvent(sim.eventId)
+				end
 				SimulationState[player:getId()] = nil
 				player:sendTextMessage(MESSAGE_STATUS, "[sim] Stopped.")
 			else
@@ -413,7 +439,9 @@ function cavebotCmd.onSay(player, words, param)
 		local posCmd, label, simPhase
 		if subCmd == "route" then
 			local tokens = {}
-			for t in simArgs:sub(#"route " + 1):gmatch("%S+") do tokens[#tokens + 1] = t end
+			for t in simArgs:sub(#"route " + 1):gmatch("%S+") do
+				tokens[#tokens + 1] = t
+			end
 			if #tokens < 2 then
 				player:sendTextMessage(MESSAGE_STATUS, "Usage: /cavebot simulate route <town> <src~dst>")
 				return true
@@ -438,7 +466,9 @@ function cavebotCmd.onSay(player, words, param)
 				return true
 			end
 			local phase = (after or ""):match("^%s*(%S+)")
-			if phase == "patrol" then phase = "hunt_patrol" end
+			if phase == "patrol" then
+				phase = "hunt_patrol"
+			end
 			simPhase = phase
 			posCmd = string.format("csvpositions hunt|%s%s", scriptName, phase and ("|" .. phase) or "")
 			label = string.format("hunt '%s'%s", scriptName, phase and (" " .. phase) or "")
@@ -474,7 +504,9 @@ function cavebotCmd.onSay(player, words, param)
 		end
 
 		local old = SimulationState[player:getId()]
-		if old and old.eventId then stopEvent(old.eventId) end
+		if old and old.eventId then
+			stopEvent(old.eventId)
+		end
 		SimulationState[player:getId()] = {
 			waypoints = waypoints,
 			currentIdx = 1,
@@ -484,9 +516,7 @@ function cavebotCmd.onSay(player, words, param)
 			phase = simPhase,
 			eventId = nil,
 		}
-		player:sendTextMessage(MESSAGE_STATUS, string.format(
-			"[sim] Walking %d waypoints of %s. /cavebot simulate pause|continue|stop",
-			#waypoints, label))
+		player:sendTextMessage(MESSAGE_STATUS, string.format("[sim] Walking %d waypoints of %s. /cavebot simulate pause|continue|stop", #waypoints, label))
 		SimulationState[player:getId()].eventId = addEvent(simulationTick, 1000, player:getId())
 		return true
 	end
@@ -504,7 +534,9 @@ function cavebotCmd.onSay(player, words, param)
 			return true
 		end
 		local phase = (rest or ""):match("^%s*(%S+)")
-		if phase == "patrol" then phase = "hunt_patrol" end
+		if phase == "patrol" then
+			phase = "hunt_patrol"
+		end
 		return csvCall(string.format("csvhuntwp %s%s", scriptName, phase and ("|" .. phase) or ""))
 	end
 
@@ -515,17 +547,19 @@ function cavebotCmd.onSay(player, words, param)
 		local args = param:sub((isAdd and #"huntadd " or #"huntdel ") + 1)
 		local scriptName, rest = takeNameBeforePhase(args)
 		local tokens = {}
-		for t in (rest or ""):gmatch("%S+") do tokens[#tokens + 1] = t end
+		for t in (rest or ""):gmatch("%S+") do
+			tokens[#tokens + 1] = t
+		end
 		if not scriptName or #tokens < 2 then
-			player:sendTextMessage(MESSAGE_STATUS, isAdd
-				and 'Usage: /cavebot huntadd "<hunt name>" <phase> <seq> [type] [x,y,z]'
-				or  'Usage: /cavebot huntdel "<hunt name>" <phase> <seq>')
+			player:sendTextMessage(MESSAGE_STATUS, isAdd and 'Usage: /cavebot huntadd "<hunt name>" <phase> <seq> [type] [x,y,z]' or 'Usage: /cavebot huntdel "<hunt name>" <phase> <seq>')
 			player:sendTextMessage(MESSAGE_STATUS, "  Phases: travel_to, patrol (hunt_patrol), travel_from")
 			player:sendTextMessage(MESSAGE_STATUS, "  seq is the 0-based position within that phase.")
 			return true
 		end
 		local phase = tokens[1]:lower()
-		if phase == "patrol" then phase = "hunt_patrol" end
+		if phase == "patrol" then
+			phase = "hunt_patrol"
+		end
 		if phase ~= "travel_to" and phase ~= "hunt_patrol" and phase ~= "travel_from" then
 			player:sendTextMessage(MESSAGE_STATUS, "Invalid phase '" .. tokens[1] .. "'. Valid: travel_to, patrol, travel_from")
 			return true
@@ -564,9 +598,7 @@ function cavebotCmd.onSay(player, words, param)
 		local scriptName, rest = takeName(args)
 		local monsterName = (rest or ""):match("^%s*(.-)%s*$")
 		if not scriptName or monsterName == "" then
-			player:sendTextMessage(MESSAGE_STATUS, isAdd
-				and 'Usage: /cavebot targetadd "<hunt name>" <monster name>'
-				or  'Usage: /cavebot targetdel "<hunt name>" <monster name>')
+			player:sendTextMessage(MESSAGE_STATUS, isAdd and 'Usage: /cavebot targetadd "<hunt name>" <monster name>' or 'Usage: /cavebot targetdel "<hunt name>" <monster name>')
 			return true
 		end
 		-- The old command accepted trailing [priority] [count]. Those columns existed
@@ -575,8 +607,7 @@ function cavebotCmd.onSay(player, words, param)
 		-- rather than silently treating them as part of the monster name.
 		local stripped = monsterName:match("^(.-)%s+%d+%s+%d+$") or monsterName:match("^(.-)%s+%d+$")
 		if stripped and stripped ~= "" then
-			player:sendTextMessage(MESSAGE_STATUS,
-				"[cavebot] Note: priority/count are not stored — the engine never read them. Using name: " .. stripped)
+			player:sendTextMessage(MESSAGE_STATUS, "[cavebot] Note: priority/count are not stored — the engine never read them. Using name: " .. stripped)
 			monsterName = stripped
 		end
 		return csvCall(string.format("csv%s %s|%s", isAdd and "targetadd" or "targetdel", scriptName, monsterName))
@@ -606,8 +637,14 @@ function cavebotCmd.onSay(player, words, param)
 		-- answered "Bot 'route' not found" — indistinguishable from the command not existing.
 		-- It only ever worked via the bot_commands MySQL queue, which bypasses this table.
 		local navGlobals = {
-			zplan = true, zgraph = true, npcapproach = true, botcfg = true,
-			pathbench = true, pathtest = true, cache = true, dumpnav = true,
+			zplan = true,
+			zgraph = true,
+			npcapproach = true,
+			botcfg = true,
+			pathbench = true,
+			pathtest = true,
+			cache = true,
+			dumpnav = true,
 			route = true,
 			-- fishspots fell into the exact same hole as route: implemented in the engine,
 			-- never registered here, so /cavebot fishspots answered "Bot 'fishspots' not found"
@@ -625,8 +662,11 @@ function cavebotCmd.onSay(player, words, param)
 			-- reason the three comments above record. `probe` covers `probe list` and
 			-- `probe clear`; the per-bot `probe on|off|teleport` forms parse through the
 			-- bot-name path below and never reach this table.
-			perfstat = true, perfphases = true, perfreset = true,
-			probe = true, hibernateall = true,
+			perfstat = true,
+			perfphases = true,
+			perfreset = true,
+			probe = true,
+			hibernateall = true,
 		}
 		if navHead and navGlobals[navHead] then
 			local result = Game.botCommand("_global", param)

@@ -33,12 +33,12 @@ public:
 	// diagnostic depends on this: tracing a leg with a bigger budget than the live walker
 	// actually gets would report routes the bot cannot walk, which is precisely the kind of
 	// diagnostic-vs-live divergence this command exists to eliminate.
-	explicit BotAStarNodes(uint32_t x, uint32_t y, int_fast32_t extraCost, int32_t maxNodes = BOT_MAX_NODES)
-		: nodes_(maxNodes), maxNodes_(maxNodes) {
+	explicit BotAStarNodes(uint32_t x, uint32_t y, int_fast32_t extraCost, int32_t maxNodes = BOT_MAX_NODES) :
+		nodes_(maxNodes), maxNodes_(maxNodes) {
 		curNode_ = 1;
 		closedNodes_ = 0;
 
-		auto& startNode = nodes_[0];
+		auto &startNode = nodes_[0];
 		startNode.parent = nullptr;
 		startNode.x = x;
 		startNode.y = y;
@@ -48,15 +48,17 @@ public:
 
 		uint32_t key = (x << 16) | y;
 		posMap_[key] = 0;
-		openHeap_.push({0, 0}); // {cost, index}
+		openHeap_.push({ 0, 0 }); // {cost, index}
 		isOpen_.resize(maxNodes, false);
 		isOpen_[0] = true;
 	}
 
 	bool createOpenNode(AStarNode* parent, uint32_t x, uint32_t y, int_fast32_t f, int_fast32_t heuristic, int_fast32_t extraCost) {
-		if (curNode_ >= maxNodes_) return false;
+		if (curNode_ >= maxNodes_) {
+			return false;
+		}
 		const int32_t retNode = curNode_++;
-		auto& node = nodes_[retNode];
+		auto &node = nodes_[retNode];
 		node.parent = parent;
 		node.x = x;
 		node.y = y;
@@ -67,7 +69,7 @@ public:
 		uint32_t key = (x << 16) | y;
 		posMap_[key] = retNode;
 		isOpen_[retNode] = true;
-		openHeap_.push({f + heuristic, retNode});
+		openHeap_.push({ f + heuristic, retNode });
 		return true;
 	}
 
@@ -83,7 +85,7 @@ public:
 					return &nodes_[idx];
 				}
 				// Stale entry — re-push with current cost
-				openHeap_.push({curCost, idx});
+				openHeap_.push({ curCost, idx });
 			}
 		}
 		return nullptr;
@@ -98,15 +100,19 @@ public:
 	void openNode(const AStarNode* node) {
 		size_t idx = node - &nodes_[0];
 		isOpen_[idx] = true;
-		openHeap_.push({nodes_[idx].f + nodes_[idx].g, static_cast<int32_t>(idx)});
+		openHeap_.push({ nodes_[idx].f + nodes_[idx].g, static_cast<int32_t>(idx) });
 	}
 
-	int32_t getClosedNodes() const { return closedNodes_; }
+	int32_t getClosedNodes() const {
+		return closedNodes_;
+	}
 
 	AStarNode* getNodeByPosition(uint32_t x, uint32_t y) {
 		uint32_t key = (x << 16) | y;
 		auto it = posMap_.find(key);
-		if (it != posMap_.end()) return &nodes_[it->second];
+		if (it != posMap_.end()) {
+			return &nodes_[it->second];
+		}
 		return nullptr;
 	}
 
@@ -114,7 +120,9 @@ private:
 	struct HeapEntry {
 		int_fast32_t cost;
 		int32_t idx;
-		bool operator>(const HeapEntry& o) const { return cost > o.cost; }
+		bool operator>(const HeapEntry &o) const {
+			return cost > o.cost;
+		}
 	};
 
 	std::vector<AStarNode> nodes_;
@@ -132,14 +140,14 @@ private:
 // `/cavebot route` diagnostic plans every leg of a multi-hop route in one shot). `creature`
 // stays the mover for walkability, so results still reflect that bot's own tile permissions.
 static bool botGetPathMatchingCond(
-	const std::shared_ptr<Creature>& creature,
-	const Position& targetPos,
-	std::vector<Direction>& dirList,
-	const FrozenPathingConditionCall& pathCondition,
-	const FindPathParams& fpp,
+	const std::shared_ptr<Creature> &creature,
+	const Position &targetPos,
+	std::vector<Direction> &dirList,
+	const FrozenPathingConditionCall &pathCondition,
+	const FindPathParams &fpp,
 	int32_t maxNodes = BotAStarNodes::BOT_MAX_NODES,
-	const Position* startOverride = nullptr)
-{
+	const Position* startOverride = nullptr
+) {
 	Position pos = startOverride ? *startOverride : creature->getPosition();
 	Position endPos;
 
@@ -172,7 +180,9 @@ static bool botGetPathMatchingCond(
 	do {
 		AStarNode* n = nodes.getBestNode();
 		if (!n) {
-			if (found) break;
+			if (found) {
+				break;
+			}
 			return false;
 		}
 
@@ -183,7 +193,9 @@ static bool botGetPathMatchingCond(
 		if (pathCondition(startPos, pos, fpp, bestMatch)) {
 			found = n;
 			endPos = pos;
-			if (bestMatch == 0) break;
+			if (bestMatch == 0) {
+				break;
+			}
 		}
 
 		++cntDirs;
@@ -224,15 +236,19 @@ static bool botGetPathMatchingCond(
 			if (neighborNode) {
 				extraCost = neighborNode->c;
 			} else {
-				const auto& tile = g_game().map.canWalkTo(creature, pos);
-				if (!tile) continue;
+				const auto &tile = g_game().map.canWalkTo(creature, pos);
+				if (!tile) {
+					continue;
+				}
 				extraCost = AStarNodes::getTileWalkCost(creature, tile);
 			}
 
 			const int_fast32_t cost = AStarNodes::getMapWalkCost(n, pos);
 			const int_fast32_t newf = f + cost + extraCost;
 			if (neighborNode) {
-				if (neighborNode->f <= newf) continue;
+				if (neighborNode->f <= newf) {
+					continue;
+				}
 				neighborNode->f = newf;
 				neighborNode->parent = n;
 				nodes.openNode(neighborNode);
@@ -240,7 +256,9 @@ static bool botGetPathMatchingCond(
 				const int_fast32_t dX = std::abs(targetPos.getX() - pos.getX());
 				const int_fast32_t dY = std::abs(targetPos.getY() - pos.getY());
 				if (!nodes.createOpenNode(n, pos.x, pos.y, newf, ((dX - sX) << 3) + ((dY - sY) << 3) + (std::max(dX, dY) << 3), extraCost)) {
-					if (found) break;
+					if (found) {
+						break;
+					}
 					return false;
 				}
 			}
@@ -248,7 +266,9 @@ static bool botGetPathMatchingCond(
 		nodes.closeNode(n);
 	} while (fpp.maxSearchDist != 0 || nodes.getClosedNodes() < 100);
 
-	if (!found) return false;
+	if (!found) {
+		return false;
+	}
 
 	int_fast32_t prevx = endPos.x;
 	int_fast32_t prevy = endPos.y;
@@ -263,9 +283,11 @@ static bool botGetPathMatchingCond(
 		prevx = pos.x;
 		prevy = pos.y;
 		if (dx == 1) {
-			dirList.emplace_back(dy == 1 ? DIRECTION_NORTHWEST : dy == -1 ? DIRECTION_SOUTHWEST : DIRECTION_WEST);
+			dirList.emplace_back(dy == 1 ? DIRECTION_NORTHWEST : dy == -1 ? DIRECTION_SOUTHWEST
+			                                                              : DIRECTION_WEST);
 		} else if (dx == -1) {
-			dirList.emplace_back(dy == 1 ? DIRECTION_NORTHEAST : dy == -1 ? DIRECTION_SOUTHEAST : DIRECTION_EAST);
+			dirList.emplace_back(dy == 1 ? DIRECTION_NORTHEAST : dy == -1 ? DIRECTION_SOUTHEAST
+			                                                              : DIRECTION_EAST);
 		} else if (dy == 1) {
 			dirList.emplace_back(DIRECTION_NORTH);
 		} else if (dy == -1) {
@@ -283,10 +305,11 @@ static bool botGetPathMatchingCond(
 // the command: reproduce live reachability instead of an optimistic approximation of it.
 //
 // `outTiles` receives every tile of the walk, start-exclusive and end-inclusive.
-bool BotEngine::botTraceLegPath(const std::shared_ptr<Player>& mover, const Position& from, const Position& to,
-	int32_t arrivalDist, std::vector<Position>& outTiles, bool wide) {
+bool BotEngine::botTraceLegPath(const std::shared_ptr<Player> &mover, const Position &from, const Position &to, int32_t arrivalDist, std::vector<Position> &outTiles, bool wide) {
 	outTiles.clear();
-	if (!mover) return false;
+	if (!mover) {
+		return false;
+	}
 
 	FindPathParams fpp;
 	fpp.fullPathSearch = true;
@@ -301,13 +324,18 @@ bool BotEngine::botTraceLegPath(const std::shared_ptr<Player>& mover, const Posi
 	// same whitelist goTo() applies. Without it every stair/ladder portal reads as unreachable,
 	// which is exactly the false negative that made the offline dump disagree with the server.
 	const bool allowFc = (arrivalDist == 0 && isWalkOnFcTile(to));
-	if (allowFc) mover->setBotAllowFcPos(to);
+	if (allowFc) {
+		mover->setBotAllowFcPos(to);
+	}
 
 	std::vector<Direction> dirList;
-	const bool ok = botGetPathMatchingCond(mover, to, dirList, FrozenPathingConditionCall(to), fpp,
-		wide ? BotAStarNodes::BOT_MAX_NODES : STOCK_PATH_MAX_NODES, &from);
-	if (allowFc) mover->clearBotAllowFcPos();
-	if (!ok) return false;
+	const bool ok = botGetPathMatchingCond(mover, to, dirList, FrozenPathingConditionCall(to), fpp, wide ? BotAStarNodes::BOT_MAX_NODES : STOCK_PATH_MAX_NODES, &from);
+	if (allowFc) {
+		mover->clearBotAllowFcPos();
+	}
+	if (!ok) {
+		return false;
+	}
 
 	// Directions come out end-first (the walker pops from the back); replay them from `from`.
 	Position at = from;
@@ -326,8 +354,7 @@ bool BotEngine::botTraceLegPath(const std::shared_ptr<Player>& mover, const Posi
 //
 // Mirrors goTo()'s chunk arithmetic and its true-target retry so the diagnostic and the walker
 // stay behaviorally identical. `outTiles` accumulates the full tile-by-tile walk.
-bool BotEngine::botTraceLegWalk(const std::shared_ptr<Player>& mover, const Position& from, const Position& to,
-	int32_t arrivalDist, std::vector<Position>& outTiles, std::string& outNote) {
+bool BotEngine::botTraceLegWalk(const std::shared_ptr<Player> &mover, const Position &from, const Position &to, int32_t arrivalDist, std::vector<Position> &outTiles, std::string &outNote) {
 	outTiles.clear();
 	outNote.clear();
 	Position at = from;
@@ -366,8 +393,7 @@ bool BotEngine::botTraceLegWalk(const std::shared_ptr<Player>& mover, const Posi
 		// planScopedWalk()'s tier 2 would find, without pretending the generic walker has it.
 		const bool ok = botTraceLegPath(mover, at, pathTarget, pathArrival, seg);
 		if (!ok || seg.empty()) {
-			outNote = fmt::format("stuck at ({},{},{}) aiming for ({},{},{}) [cheb={}]",
-				at.x, at.y, at.z, pathTarget.x, pathTarget.y, pathTarget.z, dist);
+			outNote = fmt::format("stuck at ({},{},{}) aiming for ({},{},{}) [cheb={}]", at.x, at.y, at.z, pathTarget.x, pathTarget.y, pathTarget.z, dist);
 			return false;
 		}
 		outTiles.insert(outTiles.end(), seg.begin(), seg.end());
@@ -392,32 +418,26 @@ bool BotEngine::botTraceLegWalk(const std::shared_ptr<Player>& mover, const Posi
 // Per-bot, per-session A* cost seed. Computed inline (no BotState field / ABI
 // change) from guid + the server-start epoch, mirroring personalitySeed.
 
-
-
-
-
-
 // ============================================================================
 // Navigation helpers (Phase 1+2)
 // ============================================================================
 
-bool BotEngine::goTo(BotState& bot, const Position& target, int32_t maxDist) {
+bool BotEngine::goTo(BotState &bot, const Position &target, int32_t maxDist) {
 	auto player = bot.getPlayer();
-	if (!player) return false;
+	if (!player) {
+		return false;
+	}
 
 	int32_t arrivalDist = maxDist >= 0 ? maxDist : 3; // -1 = use default 3, 0 = exact tile
 
-	if (isAtPosition(bot.currentPos, target, arrivalDist) &&
-		bot.currentPos.z == target.z) {
+	if (isAtPosition(bot.currentPos, target, arrivalDist) && bot.currentPos.z == target.z) {
 		return true;
 	}
 
 	// Different z — only start FC for non-waypoint navigation (PK/combat z-pursuit, idle return)
 	// Waypoint following (city routes, travel, patrol, leaving) handles z-transitions via
 	// the waypoint system — server handles stairs/ramps/teleports when bot steps on the tile
-	bool isFollowingWaypoints = bot.followingCityRoute ||
-		bot.state == BotAIState::TRAVELING ||
-		(bot.state == BotAIState::HUNTING && bot.huntScriptId > 0);
+	bool isFollowingWaypoints = bot.followingCityRoute || bot.state == BotAIState::TRAVELING || (bot.state == BotAIState::HUNTING && bot.huntScriptId > 0);
 	// Deliberately the SIMPLE greedy hand-off, identical to main's. goTo() runs on the per-tick
 	// movement path for every bot, so anything that plans a JOURNEY here is paid ~500x per tick.
 	// The portal-graph hop planner that used to live in this branch cost a measured 5733ms
@@ -438,7 +458,9 @@ bool BotEngine::goTo(BotState& bot, const Position& target, int32_t maxDist) {
 	// botAllowFcPos, blocking all other FC tiles as intermediate steps (prevents accidental
 	// z-transitions through nearby reverse-staircases). The flag is scoped to this pathfinding call only.
 	bool allowFc = (arrivalDist == 0 && isWalkOnFcTile(target));
-	if (allowFc) player->setBotAllowFcPos(target);
+	if (allowFc) {
+		player->setBotAllowFcPos(target);
+	}
 
 	int32_t sdx = static_cast<int32_t>(target.x) - static_cast<int32_t>(bot.currentPos.x);
 	int32_t sdy = static_cast<int32_t>(target.y) - static_cast<int32_t>(bot.currentPos.y);
@@ -474,8 +496,10 @@ bool BotEngine::goTo(BotState& bot, const Position& target, int32_t maxDist) {
 	// behavior is bit-identical to before.
 	const int32_t navJitterMask = botNavJitterMaskClamped();
 	if (navJitterMask > 0
-		&& botJitterPath(player, bot.currentPos, pathTarget, fpp, botNavSeed(bot.guid), navJitterMask, dirList)) {
-		if (allowFc) player->clearBotAllowFcPos();
+	    && botJitterPath(player, bot.currentPos, pathTarget, fpp, botNavSeed(bot.guid), navJitterMask, dirList)) {
+		if (allowFc) {
+			player->clearBotAllowFcPos();
+		}
 		botStartAutoWalk(bot, player, dirList);
 		return true;
 	}
@@ -483,8 +507,10 @@ bool BotEngine::goTo(BotState& bot, const Position& target, int32_t maxDist) {
 	// Use server's SSE-optimized getPathMatchingCond (512 nodes, bounded by maxSearchDist).
 	// With CHUNK_DIST=12, each sub-problem stays within the 512-node budget.
 	if (g_game().map.getPathMatchingCond(player, pathTarget, dirList, FrozenPathingConditionCall(pathTarget), fpp)) {
-		if (allowFc) player->clearBotAllowFcPos();
-		botStartAutoWalk(bot, player,dirList);
+		if (allowFc) {
+			player->clearBotAllowFcPos();
+		}
+		botStartAutoWalk(bot, player, dirList);
 		return true;
 	}
 
@@ -510,14 +536,18 @@ bool BotEngine::goTo(BotState& bot, const Position& target, int32_t maxDist) {
 			offsetTarget.y += static_cast<uint16_t>(uniform_random(-offsetRange, offsetRange));
 			dirList.clear();
 			if (g_game().map.getPathMatchingCond(player, offsetTarget, dirList, FrozenPathingConditionCall(offsetTarget), fpp)) {
-				if (allowFc) player->clearBotAllowFcPos();
-				botStartAutoWalk(bot, player,dirList);
+				if (allowFc) {
+					player->clearBotAllowFcPos();
+				}
+				botStartAutoWalk(bot, player, dirList);
 				return true;
 			}
 		}
 	}
 
-	if (allowFc) player->clearBotAllowFcPos();
+	if (allowFc) {
+		player->clearBotAllowFcPos();
+	}
 
 	// Give up. A same-floor target that is only reachable by leaving this floor and coming back
 	// (bridges, underpasses, castle interiors, Thais' stacked cellars) is NOT solved here — the
@@ -537,10 +567,11 @@ bool BotEngine::goTo(BotState& bot, const Position& target, int32_t maxDist) {
 //
 // Only tightens when the bot is ALREADY near the target: while still walking in from across town
 // the loose distance is used, so a long approach does not pay up to maxDist+1 A* calls per tick.
-bool BotEngine::goToClosest(BotState& bot, const Position& target, int32_t maxDist, WaypointType wpType) {
+bool BotEngine::goToClosest(BotState &bot, const Position &target, int32_t maxDist, WaypointType wpType) {
 	const int32_t cheb = std::max(
 		std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(target.x)),
-		std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(target.y)));
+		std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(target.y))
+	);
 	if (bot.currentPos.z != target.z || cheb > maxDist + 8) {
 		return goToWithDoors(bot, target, maxDist, wpType);
 	}
@@ -608,9 +639,8 @@ bool BotEngine::goToClosest(BotState& bot, const Position& target, int32_t maxDi
 //
 // Scale with the distance actually being covered, keeping 15s as the floor for near work and
 // capping well inside the leg's own 120s global timeout.
-static int64_t plannerWpStuckMs(const Position& from, const Position& to) {
-	const int64_t d = std::max(std::abs(static_cast<int32_t>(from.x) - static_cast<int32_t>(to.x)),
-	                           std::abs(static_cast<int32_t>(from.y) - static_cast<int32_t>(to.y)));
+static int64_t plannerWpStuckMs(const Position &from, const Position &to) {
+	const int64_t d = std::max(std::abs(static_cast<int32_t>(from.x) - static_cast<int32_t>(to.x)), std::abs(static_cast<int32_t>(from.y) - static_cast<int32_t>(to.y)));
 	return std::clamp<int64_t>(15000 + d * 400, 15000, 90000);
 }
 
@@ -632,7 +662,7 @@ static int64_t plannerWpStuckMs(const Position& from, const Position& to) {
 //
 // Mirrors that commit's mechanism exactly: one attempt per bot per WIDE_SEARCH_COOLDOWN_MS, and a
 // success clears the cooldown so the next genuine failure may escalate immediately.
-bool BotEngine::goToWide(BotState& bot, const Position& target, int32_t maxDist) {
+bool BotEngine::goToWide(BotState &bot, const Position &target, int32_t maxDist) {
 	auto player = bot.getPlayer();
 	if (!player || bot.currentPos.z != target.z) {
 		return false;
@@ -640,7 +670,7 @@ bool BotEngine::goToWide(BotState& bot, const Position& target, int32_t maxDist)
 	static std::unordered_map<uint32_t, int64_t> s_wideSearchNextAllowed;
 	static constexpr int64_t WIDE_SEARCH_COOLDOWN_MS = 15000;
 	const int64_t now = OTSYS_TIME();
-	auto& nextAllowed = s_wideSearchNextAllowed[bot.guid];
+	auto &nextAllowed = s_wideSearchNextAllowed[bot.guid];
 	if (now < nextAllowed) {
 		return false;
 	}
@@ -656,18 +686,20 @@ bool BotEngine::goToWide(BotState& bot, const Position& target, int32_t maxDist)
 	fpp.maxTargetDist = maxDist;
 
 	const bool allowFc = (maxDist == 0 && isWalkOnFcTile(target));
-	if (allowFc) player->setBotAllowFcPos(target);
+	if (allowFc) {
+		player->setBotAllowFcPos(target);
+	}
 	std::vector<Direction> dirList;
-	const bool ok = botGetPathMatchingCond(player, target, dirList,
-		FrozenPathingConditionCall(target), fpp, BotAStarNodes::BOT_MAX_NODES);
-	if (allowFc) player->clearBotAllowFcPos();
+	const bool ok = botGetPathMatchingCond(player, target, dirList, FrozenPathingConditionCall(target), fpp, BotAStarNodes::BOT_MAX_NODES);
+	if (allowFc) {
+		player->clearBotAllowFcPos();
+	}
 	if (!ok) {
 		return false;
 	}
 	nextAllowed = 0; // found a route — the next genuine failure may escalate at once
 	botStartAutoWalk(bot, player, dirList);
-	castLog(bot, fmt::format("PLEG: wide search rescued the leg to ({},{},{}) — {} steps",
-		target.x, target.y, target.z, dirList.size()));
+	castLog(bot, fmt::format("PLEG: wide search rescued the leg to ({},{},{}) — {} steps", target.x, target.y, target.z, dirList.size()));
 	return true;
 }
 
@@ -676,13 +708,13 @@ bool BotEngine::goToWide(BotState& bot, const Position& target, int32_t maxDist)
 // genuinely wedged bot is loud exactly once every 10s instead of 10x/second.
 //
 // O(1) per bot per tick and no allocation in the common path — cheap enough for 500 awake bots.
-void BotEngine::noteNavStartedButIdle(BotState& bot) {
+void BotEngine::noteNavStartedButIdle(BotState &bot) {
 	static constexpr int64_t WARN_AFTER_MS = 3000;
 	static constexpr int64_t WARN_REPEAT_MS = 10000;
 	const int64_t now = OTSYS_TIME();
-	auto& rec = s_navStartedButIdle[bot.guid];
+	auto &rec = s_navStartedButIdle[bot.guid];
 	if (rec.since == 0 || rec.at != bot.currentPos) {
-		rec.since = now;          // first observation, or the bot actually moved — restart the clock
+		rec.since = now; // first observation, or the bot actually moved — restart the clock
 		rec.at = bot.currentPos;
 		rec.lastWarn = 0;
 		return;
@@ -696,58 +728,54 @@ void BotEngine::noteNavStartedButIdle(BotState& bot) {
 	rec.lastWarn = now;
 	g_logger().warn("[NAV_WEDGED] guid={} name='{}' at=({},{},{}) target=({},{},{}) "
 	                "nav said started but queued nothing and has not moved for {}s",
-	                bot.guid, bot.name, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
-	                bot.walkTarget.x, bot.walkTarget.y, bot.walkTarget.z,
-	                (now - rec.since) / 1000);
-	trackNavEvent("nav_wedged", bot, 0, "", bot.townId, "",
-		fmt::format("target ({},{},{})", bot.walkTarget.x, bot.walkTarget.y, bot.walkTarget.z));
+	                bot.guid, bot.name, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, bot.walkTarget.x, bot.walkTarget.y, bot.walkTarget.z, (now - rec.since) / 1000);
+	trackNavEvent("nav_wedged", bot, 0, "", bot.townId, "", fmt::format("target ({},{},{})", bot.walkTarget.x, bot.walkTarget.y, bot.walkTarget.z));
 }
 
 // "This leg is finished." Says WHICH of the two ways it finished, because the result struct
 // cannot: reaching the last waypoint and skipping the last waypoint both exit through the same
 // "Completed all waypoints" path. Distinguishing them in the log is the single line that turns an
 // hour of cross-referencing PLAN/PLEG/IDLE-NAV timestamps into a one-glance diagnosis.
-void BotEngine::logPlannerLegSpent(BotState& bot, size_t idxBefore, size_t size, const char* prefix) {
+void BotEngine::logPlannerLegSpent(BotState &bot, size_t idxBefore, size_t size, const char* prefix) {
 	// idx advanced past the end while the bot was ON the last waypoint == genuine arrival; any
 	// other shape means the loop ran out because waypoints were skipped.
 	const bool arrived = (idxBefore + 1 >= size);
 	if (arrived) {
 		castLog(bot, fmt::format("{}: leg spent — arrived {}/{}", prefix, size, size));
 	} else {
-		castLogError(bot, fmt::format("{}: leg spent — EXHAUSTED via skip at wp {}/{} (bot at ({},{},{}))",
-			prefix, idxBefore + 1, size, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z));
-		trackNavEvent("planner_leg_exhausted", bot, 0, "", bot.townId, "",
-			fmt::format("wp {}/{}", idxBefore + 1, size));
+		castLogError(bot, fmt::format("{}: leg spent — EXHAUSTED via skip at wp {}/{} (bot at ({},{},{}))", prefix, idxBefore + 1, size, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z));
+		trackNavEvent("planner_leg_exhausted", bot, 0, "", bot.townId, "", fmt::format("wp {}/{}", idxBefore + 1, size));
 	}
 }
 
 // True once this bot has rebuilt a leg for the SAME target too many times. See the declaration:
 // the BFS is deterministic, so a rebuild finds the identical door and fails identically; without a
 // bound the only thing that ended the cycle was the unrelated 240s stale-target guard.
-bool BotEngine::plannerLegRebuildExhausted(BotState& bot, const Position& target) {
-	auto& rec = s_plannerLegRebuilds[bot.guid];
+bool BotEngine::plannerLegRebuildExhausted(BotState &bot, const Position &target) {
+	auto &rec = s_plannerLegRebuilds[bot.guid];
 	if (rec.forTarget != target) {
 		rec.forTarget = target;
 		rec.count = 0;
 	}
 	if (++rec.count > PLANNER_LEG_MAX_REBUILDS) {
-		castLogError(bot, fmt::format("PLAN: giving up on ({},{},{}) — leg rebuilt {} times without arriving",
-			target.x, target.y, target.z, rec.count - 1));
+		castLogError(bot, fmt::format("PLAN: giving up on ({},{},{}) — leg rebuilt {} times without arriving", target.x, target.y, target.z, rec.count - 1));
 		return true;
 	}
 	return false;
 }
 
-bool BotEngine::planScopedWalk(BotState& bot, const Position& target, int32_t maxDist) {
+bool BotEngine::planScopedWalk(BotState &bot, const Position &target, int32_t maxDist) {
 	auto player = bot.getPlayer();
-	if (!player) return false;
+	if (!player) {
+		return false;
+	}
 
 	// An active hop plan means tiers 1 and 2 have ALREADY been proven not to work for this
 	// target, so re-running them every tick of a 40-tile approach walk would buy nothing and
 	// pay for a 4096-node search each time. Jump straight back to tier 3.
 	auto hopIt = s_plannedHop.find(bot.guid);
 	if (hopIt != s_plannedHop.end()
-		&& (hopIt->second.forTarget != target || hopIt->second.hop.portal.pos.z != bot.currentPos.z)) {
+	    && (hopIt->second.forTarget != target || hopIt->second.hop.portal.pos.z != bot.currentPos.z)) {
 		// Retargeted, or the floor change already happened (the cached hop is on the floor we
 		// just left). Either way the plan is spent: drop it and re-enter at tier 1, which on the
 		// new floor naturally picks up the next leg.
@@ -770,7 +798,7 @@ bool BotEngine::planScopedWalk(BotState& bot, const Position& target, int32_t ma
 		if (legIt->second.forTarget != target || legIt->second.z != bot.currentPos.z) {
 			s_plannerLeg.erase(legIt); // retargeted, or we changed floor — rebuild
 		} else {
-			auto& leg = legIt->second;
+			auto &leg = legIt->second;
 			WaypointFollowConfig cfg;
 			cfg.logPrefix = "PLEG";
 			cfg.globalTimeoutMs = 120000;
@@ -831,7 +859,8 @@ bool BotEngine::planScopedWalk(BotState& bot, const Position& target, int32_t ma
 	// splitting here costs nothing and changes no behaviour for the near case.
 	const int32_t chebToTarget = std::max(
 		std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(target.x)),
-		std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(target.y)));
+		std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(target.y))
+	);
 	const bool nearTarget = chebToTarget <= maxDist + 8;
 
 	// ---- Step 3: same floor — do we need hops, and what is in the way? ----
@@ -862,7 +891,7 @@ bool BotEngine::planScopedWalk(BotState& bot, const Position& target, int32_t ma
 				// (which needs a non-empty queue) never arms either. pendingWalkPauseEventId
 				// counts as started — the observed-walk-pause defers the walk deliberately.
 				if (nearTarget && goToClosest(bot, target, maxDist)
-					&& (!player->listWalkDir.empty() || bot.pendingWalkPauseEventId != 0)) {
+				    && (!player->listWalkDir.empty() || bot.pendingWalkPauseEventId != 0)) {
 					return true;
 				}
 				// Otherwise fall through to the single direct search below — the pure OTClient
@@ -874,13 +903,12 @@ bool BotEngine::planScopedWalk(BotState& bot, const Position& target, int32_t ma
 				PlannerLeg leg;
 				leg.forTarget = target;
 				leg.z = bot.currentPos.z;
-				for (const auto& d : doors) {
+				for (const auto &d : doors) {
 					leg.wps.emplace_back(d, WaypointType::DOOR);
 				}
 				leg.wps.emplace_back(target, WaypointType::STAND);
-				castLog(bot, fmt::format("PLAN: same-floor route to ({},{},{}) — {} door(s) on the way",
-					target.x, target.y, target.z, doors.size()));
-				auto& stored = (s_plannerLeg[bot.guid] = std::move(leg));
+				castLog(bot, fmt::format("PLAN: same-floor route to ({},{},{}) — {} door(s) on the way", target.x, target.y, target.z, doors.size()));
+				auto &stored = (s_plannerLeg[bot.guid] = std::move(leg));
 				// A NEW leg needs a NEW clock. followWaypoints' global no-progress timer resets only
 				// when waypointIdx CHANGES, and every rebuilt leg starts at index 0 — so a leg built
 				// after an earlier one also stalled at 0 inherited the old timestamp and aborted on
@@ -913,8 +941,7 @@ bool BotEngine::planScopedWalk(BotState& bot, const Position& target, int32_t ma
 		} else {
 			// Unreachable on this floor even door-permissively → this same-z target needs hops.
 			// Skip the direct search entirely (it cannot succeed) and go straight to the graph.
-			castLog(bot, fmt::format("PLAN: ({},{},{}) not reachable on z={} — planning floor hops",
-				target.x, target.y, target.z, bot.currentPos.z));
+			castLog(bot, fmt::format("PLAN: ({},{},{}) not reachable on z={} — planning floor hops", target.x, target.y, target.z, bot.currentPos.z));
 			needHops = true; // skip the direct search below; it cannot succeed
 		}
 	}
@@ -951,15 +978,17 @@ bool BotEngine::planScopedWalk(BotState& bot, const Position& target, int32_t ma
 		fpp.maxTargetDist = maxDist;
 
 		const bool allowFc = (maxDist == 0 && isWalkOnFcTile(target));
-		if (allowFc) player->setBotAllowFcPos(target);
+		if (allowFc) {
+			player->setBotAllowFcPos(target);
+		}
 		std::vector<Direction> dirList;
-		const bool ok = botGetPathMatchingCond(player, target, dirList,
-			FrozenPathingConditionCall(target), fpp, BotAStarNodes::BOT_MAX_NODES);
-		if (allowFc) player->clearBotAllowFcPos();
+		const bool ok = botGetPathMatchingCond(player, target, dirList, FrozenPathingConditionCall(target), fpp, BotAStarNodes::BOT_MAX_NODES);
+		if (allowFc) {
+			player->clearBotAllowFcPos();
+		}
 		if (ok) {
 			botStartAutoWalk(bot, player, dirList);
-			castLog(bot, fmt::format("PLAN: direct route to ({},{},{}) — {} steps (wide search)",
-				target.x, target.y, target.z, dirList.size()));
+			castLog(bot, fmt::format("PLAN: direct route to ({},{},{}) — {} steps (wide search)", target.x, target.y, target.z, dirList.size()));
 			return true;
 		}
 	}
@@ -976,8 +1005,12 @@ bool BotEngine::planScopedWalk(BotState& bot, const Position& target, int32_t ma
 	// The FC machine owns the whole tick once engaged; never plan over it. Reported as success
 	// because a floor change genuinely IS in progress — returning false would inflate the
 	// caller's pathFailCount and abandon a walk that is proceeding normally.
-	if (bot.fcState != FloorChangeState::NONE) return true;
-	if (!zGraphReady_) return sameFloor ? false : goToClosest(bot, target, maxDist);
+	if (bot.fcState != FloorChangeState::NONE) {
+		return true;
+	}
+	if (!zGraphReady_) {
+		return sameFloor ? false : goToClosest(bot, target, maxDist);
+	}
 
 	if (!haveHop) {
 		std::vector<botnav::ZRouteHop> hops;
@@ -998,17 +1031,14 @@ bool BotEngine::planScopedWalk(BotState& bot, const Position& target, int32_t ma
 		ph.hop.plannedAt = OTSYS_TIME();
 		ph.forTarget = target;
 		hopIt = s_plannedHop.emplace(bot.guid, ph).first;
-		castLog(bot, fmt::format("PLAN: {} hop(s) to ({},{},{}) — next: {} {} at ({},{},{}) lands ({},{},{})",
-			hops.size(), target.x, target.y, target.z,
-			botnav::zPortalKindName(ph.hop.portal.kind), ph.hop.portal.goesDown ? "DOWN" : "UP",
-			ph.hop.portal.pos.x, ph.hop.portal.pos.y, ph.hop.portal.pos.z,
-			ph.hop.portal.landing.x, ph.hop.portal.landing.y, ph.hop.portal.landing.z));
+		castLog(bot, fmt::format("PLAN: {} hop(s) to ({},{},{}) — next: {} {} at ({},{},{}) lands ({},{},{})", hops.size(), target.x, target.y, target.z, botnav::zPortalKindName(ph.hop.portal.kind), ph.hop.portal.goesDown ? "DOWN" : "UP", ph.hop.portal.pos.x, ph.hop.portal.pos.y, ph.hop.portal.pos.z, ph.hop.portal.landing.x, ph.hop.portal.landing.y, ph.hop.portal.landing.z));
 	}
 
 	const ZPlannedHop hop = hopIt->second.hop; // by value: followWaypoints below can erase the map
 	const int32_t hopDist = std::max(
 		std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(hop.portal.pos.x)),
-		std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(hop.portal.pos.y)));
+		std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(hop.portal.pos.y))
+	);
 
 	if (hopDist > Z_FC_ENGAGE_DIST) {
 		// Portal still far: walk the approach as ordinary WAYPOINTS — the same synthetic leg the
@@ -1021,7 +1051,7 @@ bool BotEngine::planScopedWalk(BotState& bot, const Position& target, int32_t ma
 		// return; }` hands the WHOLE tick to the FC machine, so entering it for a 35-tile approach
 		// would silence self-defense, hunting and combat for the entire walk.
 		s_zLegWalks++;
-		auto& leg = ensureZLegPlan(bot, bot.currentPos, hop.portal);
+		auto &leg = ensureZLegPlan(bot, bot.currentPos, hop.portal);
 		WaypointFollowConfig cfg;
 		cfg.logPrefix = "ZLEG";
 		cfg.globalTimeoutMs = 60000;
@@ -1074,8 +1104,8 @@ bool BotEngine::planScopedWalk(BotState& bot, const Position& target, int32_t ma
 //
 // Requires BOTH "did not move" and "queue did not shrink". A bot pushed aside by another creature
 // keeps draining its queue and is not stuck; a bot walking into a closed door drains nothing.
-bool BotEngine::plannerWalkBlocked(BotState& bot, const std::shared_ptr<Player>& player) {
-	auto& st = s_plannerStuck[bot.guid];
+bool BotEngine::plannerWalkBlocked(BotState &bot, const std::shared_ptr<Player> &player) {
+	auto &st = s_plannerStuck[bot.guid];
 	const size_t q = player->listWalkDir.size();
 	const int64_t now = OTSYS_TIME();
 
@@ -1103,7 +1133,7 @@ bool BotEngine::plannerWalkBlocked(BotState& bot, const std::shared_ptr<Player>&
 //
 // Deliberately not clearPlannerWalk: that also drops s_plannerWalk, which would hand the bot back
 // to the generic chunked walker mid-journey.
-void BotEngine::plannerReplan(BotState& bot, const std::shared_ptr<Player>& player) {
+void BotEngine::plannerReplan(BotState &bot, const std::shared_ptr<Player> &player) {
 	s_plannerLeg.erase(bot.guid);
 	s_zLegPlan.erase(bot.guid);
 	s_plannedHop.erase(bot.guid);
@@ -1120,8 +1150,10 @@ void BotEngine::plannerReplan(BotState& bot, const std::shared_ptr<Player>& play
 // True only while the planner still owns the bot's CURRENT walk target. Comparing the position
 // rather than trusting a bare guid entry is what makes the claim self-invalidating — see the
 // declaration in bot_engine_impl.hpp.
-bool BotEngine::isPlannerWalk(const BotState& bot) const {
-	if (!bot.hasWalkTarget) return false;
+bool BotEngine::isPlannerWalk(const BotState &bot) const {
+	if (!bot.hasWalkTarget) {
+		return false;
+	}
 	auto it = s_plannerWalk.find(bot.guid);
 	return it != s_plannerWalk.end() && it->second == bot.walkTarget;
 }
@@ -1148,7 +1180,7 @@ void BotEngine::clearPlannerWalk(uint32_t guid) {
 	s_pendingNpcVisit.erase(guid);
 }
 
-bool BotEngine::goToWithDoors(BotState& bot, const Position& target, int32_t maxDist, WaypointType wpType) {
+bool BotEngine::goToWithDoors(BotState &bot, const Position &target, int32_t maxDist, WaypointType wpType) {
 	// For DOOR waypoints: proactively open the door BEFORE pathfinding.
 	// Without this, goTo() returns true when the bot is within maxDist (typically 1)
 	// of the door — the bot "arrives" without ever opening it, then can't path to the
@@ -1160,20 +1192,22 @@ bool BotEngine::goToWithDoors(BotState& bot, const Position& target, int32_t max
 		}
 	}
 	// Try pathfinding — if door was just opened, the path should now be clear
-	if (goTo(bot, target, maxDist)) return true;
+	if (goTo(bot, target, maxDist)) {
+		return true;
+	}
 	// goTo's internal retries all failed — try opening a door toward target
 	auto player = bot.getPlayer();
-	if (!player) return false;
+	if (!player) {
+		return false;
+	}
 	// For DOOR waypoints: try again (door might not have opened due to distance)
 	if (wpType == WaypointType::DOOR && tryOpenDoorAt(bot, player, target)) {
-		castLog(bot, fmt::format("DOORS: Opened door at waypoint, retrying path to ({},{},{})",
-			target.x, target.y, target.z));
+		castLog(bot, fmt::format("DOORS: Opened door at waypoint, retrying path to ({},{},{})", target.x, target.y, target.z));
 		return goTo(bot, target, maxDist);
 	}
 	// Fallback: scan tiles adjacent to bot toward target
 	if (tryOpenDoors(bot, player, target)) {
-		castLog(bot, fmt::format("DOORS: Opened door, retrying path to ({},{},{})",
-			target.x, target.y, target.z));
+		castLog(bot, fmt::format("DOORS: Opened door, retrying path to ({},{},{})", target.x, target.y, target.z));
 		return goTo(bot, target, maxDist);
 	}
 	// LAST TIER: bridge to a door that is too far to see.
@@ -1199,8 +1233,8 @@ bool BotEngine::goToWithDoors(BotState& bot, const Position& target, int32_t max
 // Cached per bot and keyed on the hop position, so the doors already found and the walk progress
 // already made carry over between ticks — and, importantly, between goTo's far-leg branch and the
 // FC machine's WALKING_TO state, which are two entry points into the SAME leg.
-BotEngine::ZLegPlan& BotEngine::ensureZLegPlan(BotState& bot, const Position& from, const botnav::ZPortal& hop) {
-	auto& plan = s_zLegPlan[bot.guid];
+BotEngine::ZLegPlan &BotEngine::ensureZLegPlan(BotState &bot, const Position &from, const botnav::ZPortal &hop) {
+	auto &plan = s_zLegPlan[bot.guid];
 	if (plan.forPortalPos == hop.pos && !plan.wps.empty()) {
 		return plan;
 	}
@@ -1219,7 +1253,7 @@ BotEngine::ZLegPlan& BotEngine::ensureZLegPlan(BotState& bot, const Position& fr
 	// another player's house on the way.
 	std::vector<Position> doors;
 	zFindDoorsOnPath(from, hop.pos, doors);
-	for (const auto& d : doors) {
+	for (const auto &d : doors) {
 		plan.wps.emplace_back(d, WaypointType::DOOR);
 	}
 
@@ -1228,11 +1262,21 @@ BotEngine::ZLegPlan& BotEngine::ensureZLegPlan(BotState& bot, const Position& fr
 	std::string extra;
 	WaypointType wt = WaypointType::STAND;
 	switch (hop.kind) {
-		case botnav::ZPortalKind::LADDER:      wt = WaypointType::LADDER; break;
-		case botnav::ZPortalKind::ROPE_SPOT:   wt = WaypointType::ROPE; break;
-		case botnav::ZPortalKind::HOLE:        wt = WaypointType::HOLE; break;
-		case botnav::ZPortalKind::STAIRS:      wt = WaypointType::STAIRS_UP; break;
-		case botnav::ZPortalKind::TELEPORT:    wt = WaypointType::TELEPORT; break;
+		case botnav::ZPortalKind::LADDER:
+			wt = WaypointType::LADDER;
+			break;
+		case botnav::ZPortalKind::ROPE_SPOT:
+			wt = WaypointType::ROPE;
+			break;
+		case botnav::ZPortalKind::HOLE:
+			wt = WaypointType::HOLE;
+			break;
+		case botnav::ZPortalKind::STAIRS:
+			wt = WaypointType::STAIRS_UP;
+			break;
+		case botnav::ZPortalKind::TELEPORT:
+			wt = WaypointType::TELEPORT;
+			break;
 		case botnav::ZPortalKind::SEWER:
 			wt = WaypointType::USE_WITH;
 			extra = fmt::format("tile_item:{}", SEWER_ITEM_ID);
@@ -1241,18 +1285,19 @@ BotEngine::ZLegPlan& BotEngine::ensureZLegPlan(BotState& bot, const Position& fr
 			wt = WaypointType::USE_WITH;
 			itemId = SHOVEL_ITEM_ID;
 			break;
-		default: wt = WaypointType::STAND; break;
+		default:
+			wt = WaypointType::STAND;
+			break;
 	}
 	Waypoint terminal(hop.pos, wt, itemId, extra);
 	terminal.isWalkOnFc = isWalkOnFcTile(hop.pos);
 	plan.wps.push_back(terminal);
 
-	castLog(bot, fmt::format("ZLEG: built leg to {} ({},{},{}) — {} door(s)",
-		botnav::zPortalKindName(hop.kind), hop.pos.x, hop.pos.y, hop.pos.z, plan.wps.size() - 1));
+	castLog(bot, fmt::format("ZLEG: built leg to {} ({},{},{}) — {} door(s)", botnav::zPortalKindName(hop.kind), hop.pos.x, hop.pos.y, hop.pos.z, plan.wps.size() - 1));
 	return plan;
 }
 
-bool BotEngine::tryBridgeDoorLeg(BotState& bot, const std::shared_ptr<Player>& player, const Position& target) {
+bool BotEngine::tryBridgeDoorLeg(BotState &bot, const std::shared_ptr<Player> &player, const Position &target) {
 	if (bot.currentPos.z != target.z) {
 		return false;
 	}
@@ -1269,8 +1314,7 @@ bool BotEngine::tryBridgeDoorLeg(BotState& bot, const std::shared_ptr<Player>& p
 	auto it = s_doorBridgeAttempt.find(bot.guid);
 	if (it != s_doorBridgeAttempt.end() && it->second.first == doorKey) {
 		if (now - it->second.second > Z_DOOR_BRIDGE_TIMEOUT_MS) {
-			castLog(bot, fmt::format("DOOR_BRIDGE: giving up on ({},{},{}) — cooling down",
-				door.x, door.y, door.z));
+			castLog(bot, fmt::format("DOOR_BRIDGE: giving up on ({},{},{}) — cooling down", door.x, door.y, door.z));
 			s_failedDoors[door] = now; // reuse the existing 60s door cooldown
 			s_doorBridgeAttempt.erase(it);
 			s_zDoorBridgeGiveup++;
@@ -1282,11 +1326,11 @@ bool BotEngine::tryBridgeDoorLeg(BotState& bot, const std::shared_ptr<Player>& p
 
 	const int32_t dist = std::max(
 		std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(door.x)),
-		std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(door.y)));
+		std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(door.y))
+	);
 	if (dist <= 1) {
 		if (tryOpenDoorAt(bot, player, door)) {
-			castLog(bot, fmt::format("DOOR_BRIDGE: opened blocking door ({},{},{})",
-				door.x, door.y, door.z));
+			castLog(bot, fmt::format("DOOR_BRIDGE: opened blocking door ({},{},{})", door.x, door.y, door.z));
 			s_doorBridgeAttempt.erase(bot.guid);
 			s_zDoorBridgeOk++;
 			return true; // next tick re-paths through the now-open door
@@ -1301,14 +1345,13 @@ bool BotEngine::tryBridgeDoorLeg(BotState& bot, const std::shared_ptr<Player>& p
 	// not the way to it — so plain goTo with arrivalDist 1 is enough and avoids recursing back
 	// into goToWithDoors.
 	if (goTo(bot, door, 1)) {
-		castLog(bot, fmt::format("DOOR_BRIDGE: walking to blocking door at ({},{},{}) dist={}",
-			door.x, door.y, door.z, dist));
+		castLog(bot, fmt::format("DOOR_BRIDGE: walking to blocking door at ({},{},{}) dist={}", door.x, door.y, door.z, dist));
 		return true;
 	}
 	return false;
 }
 
-bool BotEngine::tryOpenDoors(BotState& bot, const std::shared_ptr<Player>& player, const Position& targetPos) {
+bool BotEngine::tryOpenDoors(BotState &bot, const std::shared_ptr<Player> &player, const Position &targetPos) {
 	auto pos = player->getPosition();
 	int32_t dx = static_cast<int32_t>(targetPos.x) - static_cast<int32_t>(pos.x);
 	int32_t dy = static_cast<int32_t>(targetPos.y) - static_cast<int32_t>(pos.y);
@@ -1318,35 +1361,45 @@ bool BotEngine::tryOpenDoors(BotState& bot, const std::shared_ptr<Player>& playe
 	// Only check tiles in the direction toward target (1-3 tiles max)
 	// Matches Lua bot_system.lua:3804-3843 pattern — never scan all 8 adjacent
 	std::vector<Position> tilesToCheck;
-	if (ndx != 0 && ndy != 0) tilesToCheck.emplace_back(pos.x + ndx, pos.y + ndy, pos.z);
-	if (ndx != 0) tilesToCheck.emplace_back(pos.x + ndx, pos.y, pos.z);
-	if (ndy != 0) tilesToCheck.emplace_back(pos.x, pos.y + ndy, pos.z);
+	if (ndx != 0 && ndy != 0) {
+		tilesToCheck.emplace_back(pos.x + ndx, pos.y + ndy, pos.z);
+	}
+	if (ndx != 0) {
+		tilesToCheck.emplace_back(pos.x + ndx, pos.y, pos.z);
+	}
+	if (ndy != 0) {
+		tilesToCheck.emplace_back(pos.x, pos.y + ndy, pos.z);
+	}
 
-	auto& doorTable = getDoorTable();
+	auto &doorTable = getDoorTable();
 
-	for (const auto& tilePos : tilesToCheck) {
+	for (const auto &tilePos : tilesToCheck) {
 		auto failIt = s_failedDoors.find(tilePos);
 		if (failIt != s_failedDoors.end()) {
-			if (OTSYS_TIME() - failIt->second <= DOOR_RETRY_COOLDOWN_MS) continue;
+			if (OTSYS_TIME() - failIt->second <= DOOR_RETRY_COOLDOWN_MS) {
+				continue;
+			}
 			s_failedDoors.erase(failIt);
 		}
 		auto tile = g_game().map.getTile(tilePos);
-		if (!tile) continue;
+		if (!tile) {
+			continue;
+		}
 		auto items = tile->getItemList();
-		if (!items) continue;
-		for (auto& item : *items) {
+		if (!items) {
+			continue;
+		}
+		for (auto &item : *items) {
 			auto it = doorTable.find(item->getID());
 			if (it != doorTable.end()) {
 				uint16_t closedId = item->getID();
 				g_actions().useItem(player, tilePos, 0, item, false);
 				if (item->getID() == closedId) {
 					s_failedDoors[tilePos] = OTSYS_TIME();
-					castLog(bot, fmt::format("DOOR: Failed to open door {} at ({},{},{}) — cooldown 60s",
-						closedId, tilePos.x, tilePos.y, tilePos.z));
+					castLog(bot, fmt::format("DOOR: Failed to open door {} at ({},{},{}) — cooldown 60s", closedId, tilePos.x, tilePos.y, tilePos.z));
 					continue;
 				}
-				castLog(bot, fmt::format("DOOR: Opened door {} at ({},{},{})",
-					closedId, tilePos.x, tilePos.y, tilePos.z));
+				castLog(bot, fmt::format("DOOR: Opened door {} at ({},{},{})", closedId, tilePos.x, tilePos.y, tilePos.z));
 				return true;
 			}
 		}
@@ -1354,30 +1407,34 @@ bool BotEngine::tryOpenDoors(BotState& bot, const std::shared_ptr<Player>& playe
 	return false;
 }
 
-bool BotEngine::tryOpenDoorAt(BotState& bot, const std::shared_ptr<Player>& player, const Position& doorPos) {
+bool BotEngine::tryOpenDoorAt(BotState &bot, const std::shared_ptr<Player> &player, const Position &doorPos) {
 	auto failIt = s_failedDoors.find(doorPos);
 	if (failIt != s_failedDoors.end()) {
-		if (OTSYS_TIME() - failIt->second <= DOOR_RETRY_COOLDOWN_MS) return false;
+		if (OTSYS_TIME() - failIt->second <= DOOR_RETRY_COOLDOWN_MS) {
+			return false;
+		}
 		s_failedDoors.erase(failIt);
 	}
 	auto tile = g_game().map.getTile(doorPos);
-	if (!tile) return false;
+	if (!tile) {
+		return false;
+	}
 	auto items = tile->getItemList();
-	if (!items) return false;
-	auto& doorTable = getDoorTable();
+	if (!items) {
+		return false;
+	}
+	auto &doorTable = getDoorTable();
 	// First pass: check door table for known closed door IDs
-	for (auto& item : *items) {
+	for (auto &item : *items) {
 		if (doorTable.find(item->getID()) != doorTable.end()) {
 			uint16_t closedId = item->getID();
 			g_actions().useItem(player, doorPos, 0, item, false);
 			if (item->getID() == closedId) {
 				s_failedDoors[doorPos] = OTSYS_TIME();
-				castLog(bot, fmt::format("DOOR: Failed to open door {} at ({},{},{}) — cooldown 60s",
-					closedId, doorPos.x, doorPos.y, doorPos.z));
+				castLog(bot, fmt::format("DOOR: Failed to open door {} at ({},{},{}) — cooldown 60s", closedId, doorPos.x, doorPos.y, doorPos.z));
 				return false;
 			}
-			castLog(bot, fmt::format("DOOR: Opened door {} at ({},{},{})",
-				closedId, doorPos.x, doorPos.y, doorPos.z));
+			castLog(bot, fmt::format("DOOR: Opened door {} at ({},{},{})", closedId, doorPos.x, doorPos.y, doorPos.z));
 			return true;
 		}
 	}
@@ -1385,15 +1442,16 @@ bool BotEngine::tryOpenDoorAt(BotState& bot, const std::shared_ptr<Player>& play
 	// Some doors (newer areas) may not be in our table but the server action
 	// system knows how to handle them.
 	if (tile->hasFlag(TILESTATE_BLOCKPATH) || tile->hasFlag(TILESTATE_BLOCKSOLID)) {
-		for (auto& item : *items) {
+		for (auto &item : *items) {
 			// Skip ground tiles (stackpos 0) and non-moveable base items
-			if (item->getID() < 100) continue;
+			if (item->getID() < 100) {
+				continue;
+			}
 			uint16_t itemId = item->getID();
 			g_actions().useItem(player, doorPos, 0, item, false);
 			// Check if the tile is no longer blocking after use
 			if (!tile->hasFlag(TILESTATE_BLOCKPATH) && !tile->hasFlag(TILESTATE_BLOCKSOLID)) {
-				castLog(bot, fmt::format("DOOR: Opened unknown door {} at ({},{},{})",
-					itemId, doorPos.x, doorPos.y, doorPos.z));
+				castLog(bot, fmt::format("DOOR: Opened unknown door {} at ({},{},{})", itemId, doorPos.x, doorPos.y, doorPos.z));
 				return true;
 			}
 		}
@@ -1403,34 +1461,40 @@ bool BotEngine::tryOpenDoorAt(BotState& bot, const std::shared_ptr<Player>& play
 	return false;
 }
 
-bool BotEngine::tryOpenAdjacentDoor(BotState& bot, const std::shared_ptr<Player>& player) {
+bool BotEngine::tryOpenAdjacentDoor(BotState &bot, const std::shared_ptr<Player> &player) {
 	auto pos = player->getPosition();
-	auto& doorTable = getDoorTable();
+	auto &doorTable = getDoorTable();
 	for (int dx = -1; dx <= 1; dx++) {
 		for (int dy = -1; dy <= 1; dy++) {
-			if (dx == 0 && dy == 0) continue;
+			if (dx == 0 && dy == 0) {
+				continue;
+			}
 			Position tilePos(pos.x + dx, pos.y + dy, pos.z);
 			auto failIt = s_failedDoors.find(tilePos);
 			if (failIt != s_failedDoors.end()) {
-				if (OTSYS_TIME() - failIt->second <= DOOR_RETRY_COOLDOWN_MS) continue;
+				if (OTSYS_TIME() - failIt->second <= DOOR_RETRY_COOLDOWN_MS) {
+					continue;
+				}
 				s_failedDoors.erase(failIt);
 			}
 			auto tile = g_game().map.getTile(tilePos);
-			if (!tile) continue;
+			if (!tile) {
+				continue;
+			}
 			auto items = tile->getItemList();
-			if (!items) continue;
-			for (auto& item : *items) {
+			if (!items) {
+				continue;
+			}
+			for (auto &item : *items) {
 				if (doorTable.find(item->getID()) != doorTable.end()) {
 					uint16_t closedId = item->getID();
 					g_actions().useItem(player, tilePos, 0, item, false);
 					if (item->getID() == closedId) {
 						s_failedDoors[tilePos] = OTSYS_TIME();
-						castLog(bot, fmt::format("DOOR: Failed to open adjacent door {} at ({},{},{}) — cooldown 60s",
-							closedId, tilePos.x, tilePos.y, tilePos.z));
+						castLog(bot, fmt::format("DOOR: Failed to open adjacent door {} at ({},{},{}) — cooldown 60s", closedId, tilePos.x, tilePos.y, tilePos.z));
 						continue;
 					}
-					castLog(bot, fmt::format("DOOR: Opened adjacent door {} at ({},{},{})",
-						closedId, tilePos.x, tilePos.y, tilePos.z));
+					castLog(bot, fmt::format("DOOR: Opened adjacent door {} at ({},{},{})", closedId, tilePos.x, tilePos.y, tilePos.z));
 					return true;
 				}
 			}
@@ -1439,19 +1503,26 @@ bool BotEngine::tryOpenAdjacentDoor(BotState& bot, const std::shared_ptr<Player>
 	return false;
 }
 
-bool BotEngine::tryPathToHuntDoor(BotState& bot, const std::shared_ptr<Player>& player) {
+bool BotEngine::tryPathToHuntDoor(BotState &bot, const std::shared_ptr<Player> &player) {
 	// When FC WALKING_TO can't pathfind to stairs (door blocks path) and bot isn't
 	// adjacent to the door, check the hunt script for DOOR waypoints on the same z.
 	// If a closed door is found, pathfind to within 1 tile so we can open it next tick.
-	if (bot.huntScriptId == 0) return false;
+	if (bot.huntScriptId == 0) {
+		return false;
+	}
 
 	const HuntScript* script = nullptr;
-	for (const auto& s : huntScripts_) {
-		if (s.id == bot.huntScriptId) { script = &s; break; }
+	for (const auto &s : huntScripts_) {
+		if (s.id == bot.huntScriptId) {
+			script = &s;
+			break;
+		}
 	}
-	if (!script) return false;
+	if (!script) {
+		return false;
+	}
 
-	auto& doorTable = getDoorTable();
+	auto &doorTable = getDoorTable();
 	auto pos = player->getPosition();
 
 	// Collect DOOR waypoints from patrol + travel_from phases on the same z
@@ -1461,29 +1532,36 @@ bool BotEngine::tryPathToHuntDoor(BotState& bot, const std::shared_ptr<Player>& 
 	};
 	std::vector<DoorCandidate> candidates;
 
-	auto checkWaypoints = [&](const std::vector<Waypoint>& wps) {
-		for (const auto& wp : wps) {
-			if (wp.type != WaypointType::DOOR || wp.pos.z != pos.z) continue;
-			int32_t d = std::abs(static_cast<int32_t>(pos.x) - static_cast<int32_t>(wp.pos.x)) +
-						std::abs(static_cast<int32_t>(pos.y) - static_cast<int32_t>(wp.pos.y));
+	auto checkWaypoints = [&](const std::vector<Waypoint> &wps) {
+		for (const auto &wp : wps) {
+			if (wp.type != WaypointType::DOOR || wp.pos.z != pos.z) {
+				continue;
+			}
+			int32_t d = std::abs(static_cast<int32_t>(pos.x) - static_cast<int32_t>(wp.pos.x)) + std::abs(static_cast<int32_t>(pos.y) - static_cast<int32_t>(wp.pos.y));
 			if (d > 0 && d <= PATH_MAX_DIST) {
 				// Skip doors that failed to open recently
 				auto failIt = s_failedDoors.find(wp.pos);
-				if (failIt != s_failedDoors.end() && OTSYS_TIME() - failIt->second <= DOOR_RETRY_COOLDOWN_MS) continue;
+				if (failIt != s_failedDoors.end() && OTSYS_TIME() - failIt->second <= DOOR_RETRY_COOLDOWN_MS) {
+					continue;
+				}
 				// Verify the door is actually closed
 				auto tile = g_game().map.getTile(wp.pos);
-				if (!tile) continue;
+				if (!tile) {
+					continue;
+				}
 				auto items = tile->getItemList();
-				if (!items) continue;
+				if (!items) {
+					continue;
+				}
 				bool hasClosed = false;
-				for (auto& item : *items) {
+				for (auto &item : *items) {
 					if (doorTable.find(item->getID()) != doorTable.end()) {
 						hasClosed = true;
 						break;
 					}
 				}
 				if (hasClosed) {
-					candidates.push_back({wp.pos, d});
+					candidates.push_back({ wp.pos, d });
 				}
 			}
 		}
@@ -1493,20 +1571,21 @@ bool BotEngine::tryPathToHuntDoor(BotState& bot, const std::shared_ptr<Player>& 
 	checkWaypoints(script->travelToWaypoints);
 	checkWaypoints(script->travelFromWaypoints);
 
-	if (candidates.empty()) return false;
+	if (candidates.empty()) {
+		return false;
+	}
 
 	// Sort by distance — try closest first
-	std::sort(candidates.begin(), candidates.end(), [](const DoorCandidate& a, const DoorCandidate& b) {
+	std::sort(candidates.begin(), candidates.end(), [](const DoorCandidate &a, const DoorCandidate &b) {
 		return a.dist < b.dist;
 	});
 
 	// Try to open (if adjacent) or pathfind to within 1 tile of the closest closed door
-	for (const auto& c : candidates) {
+	for (const auto &c : candidates) {
 		if (c.dist <= 1) {
 			// Already adjacent — try to open instead of re-pathing
 			if (tryOpenDoorAt(bot, player, c.pos)) {
-				castLog(bot, fmt::format("FC_WALK: Opened hunt DOOR at ({},{},{})",
-					c.pos.x, c.pos.y, c.pos.z));
+				castLog(bot, fmt::format("FC_WALK: Opened hunt DOOR at ({},{},{})", c.pos.x, c.pos.y, c.pos.z));
 				return true;
 			}
 			// tryOpenDoorAt marks failed doors in s_failedDoors — skip this candidate
@@ -1524,70 +1603,82 @@ bool BotEngine::tryPathToHuntDoor(BotState& bot, const std::shared_ptr<Player>& 
 
 		std::vector<Direction> dirList;
 		if (g_game().map.getPathMatching(player, c.pos, dirList, FrozenPathingConditionCall(c.pos), fpp)) {
-			botStartAutoWalk(bot, player,dirList);
-			castLog(bot, fmt::format("FC_WALK: Pathing to hunt DOOR at ({},{},{}) dist={}",
-				c.pos.x, c.pos.y, c.pos.z, c.dist));
+			botStartAutoWalk(bot, player, dirList);
+			castLog(bot, fmt::format("FC_WALK: Pathing to hunt DOOR at ({},{},{}) dist={}", c.pos.x, c.pos.y, c.pos.z, c.dist));
 			return true;
 		}
 	}
 	return false;
 }
 
-bool BotEngine::tryOpenDoorsOnTrail(BotState& bot, const std::shared_ptr<Player>& player) {
+bool BotEngine::tryOpenDoorsOnTrail(BotState &bot, const std::shared_ptr<Player> &player) {
 	auto trailIt = s_targetTrail.find(bot.guid);
-	if (trailIt == s_targetTrail.end() || trailIt->second.count == 0) return false;
+	if (trailIt == s_targetTrail.end() || trailIt->second.count == 0) {
+		return false;
+	}
 
-	auto& trail = trailIt->second;
-	auto& doorTable = getDoorTable();
+	auto &trail = trailIt->second;
+	auto &doorTable = getDoorTable();
 	auto pos = player->getPosition();
 
 	// Check recent trail positions for closed doors near the bot
 	// Iterate from most recent to oldest — most recent is most relevant
 	for (size_t i = 0; i < trail.count; i++) {
 		size_t idx = (trail.head + TARGET_TRAIL_SIZE - 1 - i) % TARGET_TRAIL_SIZE;
-		const auto& trailPos = trail.positions[idx];
-		if (trailPos.z != pos.z) continue;
+		const auto &trailPos = trail.positions[idx];
+		if (trailPos.z != pos.z) {
+			continue;
+		}
 
 		// Only consider trail positions within 5 tiles of bot
 		int32_t tdist = std::max(
 			std::abs(static_cast<int32_t>(pos.x) - static_cast<int32_t>(trailPos.x)),
-			std::abs(static_cast<int32_t>(pos.y) - static_cast<int32_t>(trailPos.y)));
-		if (tdist > 5) continue;
+			std::abs(static_cast<int32_t>(pos.y) - static_cast<int32_t>(trailPos.y))
+		);
+		if (tdist > 5) {
+			continue;
+		}
 
 		// Check this trail tile for a closed door
 		auto tile = g_game().map.getTile(trailPos);
-		if (!tile) continue;
+		if (!tile) {
+			continue;
+		}
 		auto items = tile->getItemList();
-		if (!items) continue;
+		if (!items) {
+			continue;
+		}
 
-		for (auto& item : *items) {
+		for (auto &item : *items) {
 			auto it = doorTable.find(item->getID());
-			if (it == doorTable.end()) continue;
+			if (it == doorTable.end()) {
+				continue;
+			}
 
 			// Found closed door on target's trail
 			int32_t doorDist = std::max(
 				std::abs(static_cast<int32_t>(pos.x) - static_cast<int32_t>(trailPos.x)),
-				std::abs(static_cast<int32_t>(pos.y) - static_cast<int32_t>(trailPos.y)));
+				std::abs(static_cast<int32_t>(pos.y) - static_cast<int32_t>(trailPos.y))
+			);
 
 			if (doorDist <= 1) {
 				// Adjacent — open it directly
 				auto failIt = s_failedDoors.find(trailPos);
-				if (failIt != s_failedDoors.end() && OTSYS_TIME() - failIt->second <= DOOR_RETRY_COOLDOWN_MS) continue;
+				if (failIt != s_failedDoors.end() && OTSYS_TIME() - failIt->second <= DOOR_RETRY_COOLDOWN_MS) {
+					continue;
+				}
 				uint16_t closedId = item->getID();
 				g_actions().useItem(player, trailPos, 0, item, false);
 				if (item->getID() == closedId) {
 					s_failedDoors[trailPos] = OTSYS_TIME();
-					castLog(bot, fmt::format("TRAIL DOOR: Failed to open door {} at ({},{},{}) — cooldown 60s",
-						closedId, trailPos.x, trailPos.y, trailPos.z));
+					castLog(bot, fmt::format("TRAIL DOOR: Failed to open door {} at ({},{},{}) — cooldown 60s", closedId, trailPos.x, trailPos.y, trailPos.z));
 					continue;
 				}
-				castLog(bot, fmt::format("TRAIL DOOR: Opened door {} at ({},{},{}) from target's path",
-					closedId, trailPos.x, trailPos.y, trailPos.z));
+				castLog(bot, fmt::format("TRAIL DOOR: Opened door {} at ({},{},{}) from target's path", closedId, trailPos.x, trailPos.y, trailPos.z));
 				return true;
 			} else {
 				// Door found on trail but not adjacent — walk toward it
-				castLog(bot, fmt::format("TRAIL DOOR: Walking to door at ({},{},{}) dist={} from target's path",
-					trailPos.x, trailPos.y, trailPos.z, doorDist));
+				castLog(bot, fmt::format("TRAIL DOOR: Walking to door at ({},{},{}) dist={} from target's path", trailPos.x, trailPos.y, trailPos.z, doorDist));
 				goTo(bot, trailPos, 1);
 				return true;
 			}
@@ -1596,8 +1687,6 @@ bool BotEngine::tryOpenDoorsOnTrail(BotState& bot, const std::shared_ptr<Player>
 	return false;
 }
 
-bool BotEngine::isAtPosition(const Position& a, const Position& b, int32_t range) const {
-	return std::abs(static_cast<int32_t>(a.x) - static_cast<int32_t>(b.x)) <= range &&
-		   std::abs(static_cast<int32_t>(a.y) - static_cast<int32_t>(b.y)) <= range;
+bool BotEngine::isAtPosition(const Position &a, const Position &b, int32_t range) const {
+	return std::abs(static_cast<int32_t>(a.x) - static_cast<int32_t>(b.x)) <= range && std::abs(static_cast<int32_t>(a.y) - static_cast<int32_t>(b.y)) <= range;
 }
-

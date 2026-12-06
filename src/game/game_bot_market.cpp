@@ -49,17 +49,17 @@
 
 namespace {
 
-// Compute the server's standard market fee for a given total price.
-// Mirrors game.cpp:9420-9429 (2% fee, clamped 20gp..1Mgp).
-uint64_t botComputeMarketFee(uint64_t totalPrice) {
-	uint64_t totalFee = static_cast<uint64_t>(totalPrice * 0.02);
-	uint64_t minFee = 20;
-	uint64_t maxFee = std::min<uint64_t>(1000000, totalFee);
-	if (maxFee < minFee) {
-		maxFee = minFee;
+	// Compute the server's standard market fee for a given total price.
+	// Mirrors game.cpp:9420-9429 (2% fee, clamped 20gp..1Mgp).
+	uint64_t botComputeMarketFee(uint64_t totalPrice) {
+		uint64_t totalFee = static_cast<uint64_t>(totalPrice * 0.02);
+		uint64_t minFee = 20;
+		uint64_t maxFee = std::min<uint64_t>(1000000, totalFee);
+		if (maxFee < minFee) {
+			maxFee = minFee;
+		}
+		return std::clamp(totalFee, uint64_t(20), maxFee);
 	}
-	return std::clamp(totalFee, uint64_t(20), maxFee);
-}
 
 } // namespace
 

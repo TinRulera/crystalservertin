@@ -1189,7 +1189,6 @@ void ProtocolGame::parsePacket(NetworkMessage &msg) {
 		return;
 	}
 
-
 	// Silence ping/pong: 0x1D = pingBack, 0x1E = ping [TRACKS CLIENT BYTES]
 	if (recvbyte != 0x1D && recvbyte != 0x1E) {
 		g_logger().debug("BYTE RECEIVED: 0x{:02X}", recvbyte);
@@ -6564,8 +6563,8 @@ void ProtocolGame::sendWeeklyTaskData(const WeeklyTaskData &weeklyData) {
 			msg.add<uint32_t>(task.totalItems);
 		} else {
 			uint32_t available = player->getItemTypeCount(task.itemId, -1)
-			    + player->getStashItemCount(task.itemId)
-			    + IOWeeklyTasks::getDepotItemCount(player, task.itemId);
+				+ player->getStashItemCount(task.itemId)
+				+ IOWeeklyTasks::getDepotItemCount(player, task.itemId);
 			msg.add<uint32_t>(available);
 		}
 		msg.addByte(task.delivered);
@@ -12603,9 +12602,13 @@ void ProtocolGame::castViewerLogin(const std::string &characterName) {
 		uint32_t count = 0;
 		const auto ip = getIP();
 		for (const auto &[id, broadcaster] : g_game().getPlayers()) {
-			if (!broadcaster) continue;
+			if (!broadcaster) {
+				continue;
+			}
 			broadcaster->forwardToCastViewers([&](ProtocolGame* viewer) {
-				if (viewer->getIP() == ip) ++count;
+				if (viewer->getIP() == ip) {
+					++count;
+				}
 			});
 		}
 		if (count >= static_cast<uint32_t>(maxPerIp)) {
@@ -12638,8 +12641,7 @@ void ProtocolGame::castViewerLogin(const std::string &characterName) {
 		v->sendChannelMessage("", joinMsg, TALKTYPE_CHANNEL_O, CHANNEL_CAST);
 	});
 
-	g_logger().info("[Cast] {} connected to {} ({} viewers)",
-		getCastViewerName(), characterName, foundPlayer->getRealCastViewerCount());
+	g_logger().info("[Cast] {} connected to {} ({} viewers)", getCastViewerName(), characterName, foundPlayer->getRealCastViewerCount());
 
 	// Send bot status immediately to new viewer
 	if (foundPlayer->isBotPlayer() && BotEngineLoader::getInstance().isLoaded()) {
@@ -12648,8 +12650,7 @@ void ProtocolGame::castViewerLogin(const std::string &characterName) {
 			auto pos = foundPlayer->getPosition();
 			auto tile = foundPlayer->getTile();
 			bool inPZ = tile && tile->hasFlag(TILESTATE_PROTECTIONZONE);
-			std::string fullStatus = fmt::format("STATUS: {} [pos=({},{},{}) {}]",
-				statusText, pos.x, pos.y, pos.z, inPZ ? "PZ" : "noPZ");
+			std::string fullStatus = fmt::format("STATUS: {} [pos=({},{},{}) {}]", statusText, pos.x, pos.y, pos.z, inPZ ? "PZ" : "noPZ");
 			sendChannelMessage("BotAI", fullStatus, TALKTYPE_CHANNEL_O, CHANNEL_CAST);
 		}
 	}

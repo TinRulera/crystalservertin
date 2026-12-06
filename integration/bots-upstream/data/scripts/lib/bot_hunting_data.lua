@@ -4,15 +4,15 @@
 -- Must be loaded before bot_manager.lua (alphabetically "bot_h" < "bot_m")
 
 BotHuntData = {
-	scripts = {},       -- {[script_id] = {name, town_id, min_level, max_level, vocation_mask, source, script_type, spawn_group}}
-	waypoints = {},     -- {[script_id] = {travel_to={...}, hunt_patrol={...}, travel_from={...}}}
-	targets = {},       -- {[script_id] = {{monster_name, priority, behavior, proximity_radius}, ...}}
-	fields = {},        -- {[script_id] = {{field_type, action}, ...}}
-	cityRoutes = {},    -- {[town_id] = {[route_type] = {{waypoint_type, pos_x, pos_y, pos_z, action_label}, ...}}}
-	routeGraph = {},    -- {[town_id] = {pairs={[src]={[dst]={wps}}}, pois={[name]={x,y,z}}}}
-	byTown = {},        -- {[town_id] = {script_id, ...}} -- index for fast lookup
-	activeHunts = {},   -- {[script_id] = bot_id or nil} -- tracks which bot has which script
-	activeSpawnGroups = {},  -- {[spawn_group] = bot_id or nil} -- 1 bot per physical spawn
+	scripts = {}, -- {[script_id] = {name, town_id, min_level, max_level, vocation_mask, source, script_type, spawn_group}}
+	waypoints = {}, -- {[script_id] = {travel_to={...}, hunt_patrol={...}, travel_from={...}}}
+	targets = {}, -- {[script_id] = {{monster_name, priority, behavior, proximity_radius}, ...}}
+	fields = {}, -- {[script_id] = {{field_type, action}, ...}}
+	cityRoutes = {}, -- {[town_id] = {[route_type] = {{waypoint_type, pos_x, pos_y, pos_z, action_label}, ...}}}
+	routeGraph = {}, -- {[town_id] = {pairs={[src]={[dst]={wps}}}, pois={[name]={x,y,z}}}}
+	byTown = {}, -- {[town_id] = {script_id, ...}} -- index for fast lookup
+	activeHunts = {}, -- {[script_id] = bot_id or nil} -- tracks which bot has which script
+	activeSpawnGroups = {}, -- {[spawn_group] = bot_id or nil} -- 1 bot per physical spawn
 }
 
 function BotHuntData.loadAll()
@@ -37,12 +37,18 @@ function BotHuntData.loadAll()
 
 	local elapsed = math.floor((os.clock() - startTime) * 1000)
 	local scriptCount = 0
-	for _ in pairs(BotHuntData.scripts) do scriptCount = scriptCount + 1 end
+	for _ in pairs(BotHuntData.scripts) do
+		scriptCount = scriptCount + 1
+	end
 	local townCount = 0
-	for _ in pairs(BotHuntData.byTown) do townCount = townCount + 1 end
+	for _ in pairs(BotHuntData.byTown) do
+		townCount = townCount + 1
+	end
 	local routeCount = 0
 	for _, routes in pairs(BotHuntData.cityRoutes) do
-		for _ in pairs(routes) do routeCount = routeCount + 1 end
+		for _ in pairs(routes) do
+			routeCount = routeCount + 1
+		end
 	end
 
 	-- Count spawn groups
@@ -56,27 +62,26 @@ function BotHuntData.loadAll()
 	local multiGroupCount = 0
 	for _, cnt in pairs(spawnGroupSet) do
 		groupCount = groupCount + 1
-		if cnt > 1 then multiGroupCount = multiGroupCount + 1 end
+		if cnt > 1 then
+			multiGroupCount = multiGroupCount + 1
+		end
 	end
 
 	-- Count route graph pairs
 	local graphPairCount = 0
 	for _, graph in pairs(BotHuntData.routeGraph) do
 		for _, dsts in pairs(graph.pairs) do
-			for _ in pairs(dsts) do graphPairCount = graphPairCount + 1 end
+			for _ in pairs(dsts) do
+				graphPairCount = graphPairCount + 1
+			end
 		end
 	end
 
-	logger.info("[BotHuntData] Loaded {} hunt scripts across {} towns, {} city routes, {} route pairs, {} spawn groups ({} shared) ({}ms)",
-		scriptCount, townCount, routeCount, graphPairCount, groupCount, multiGroupCount, elapsed)
+	logger.info("[BotHuntData] Loaded {} hunt scripts across {} towns, {} city routes, {} route pairs, {} spawn groups ({} shared) ({}ms)", scriptCount, townCount, routeCount, graphPairCount, groupCount, multiGroupCount, elapsed)
 end
 
 function BotHuntData._loadScripts()
-	local resultId = db.storeQuery(
-		"SELECT `id`, `name`, `source`, `source_file`, `town_name`, `town_id`, " ..
-		"`min_level`, `max_level`, `vocation_mask`, `script_type` " ..
-		"FROM `bot_hunt_scripts` WHERE `enabled` = 1"
-	)
+	local resultId = db.storeQuery("SELECT `id`, `name`, `source`, `source_file`, `town_name`, `town_id`, " .. "`min_level`, `max_level`, `vocation_mask`, `script_type` " .. "FROM `bot_hunt_scripts` WHERE `enabled` = 1")
 	if not resultId then
 		logger.warn("[BotHuntData] No enabled hunt scripts found")
 		return
@@ -104,15 +109,10 @@ function BotHuntData._loadScripts()
 end
 
 function BotHuntData._loadWaypoints()
-	local resultId = db.storeQuery(
-		"SELECT w.`script_id`, w.`phase`, w.`seq`, w.`waypoint_type`, " ..
-		"w.`pos_x`, w.`pos_y`, w.`pos_z`, w.`label`, w.`extra_data` " ..
-		"FROM `bot_hunt_waypoints` w " ..
-		"JOIN `bot_hunt_scripts` s ON s.`id` = w.`script_id` " ..
-		"WHERE s.`enabled` = 1 " ..
-		"ORDER BY w.`script_id`, w.`phase`, w.`seq`"
-	)
-	if not resultId then return end
+	local resultId = db.storeQuery("SELECT w.`script_id`, w.`phase`, w.`seq`, w.`waypoint_type`, " .. "w.`pos_x`, w.`pos_y`, w.`pos_z`, w.`label`, w.`extra_data` " .. "FROM `bot_hunt_waypoints` w " .. "JOIN `bot_hunt_scripts` s ON s.`id` = w.`script_id` " .. "WHERE s.`enabled` = 1 " .. "ORDER BY w.`script_id`, w.`phase`, w.`seq`")
+	if not resultId then
+		return
+	end
 
 	repeat
 		local scriptId = Result.getNumber(resultId, "script_id")
@@ -144,15 +144,10 @@ function BotHuntData._loadWaypoints()
 end
 
 function BotHuntData._loadTargets()
-	local resultId = db.storeQuery(
-		"SELECT t.`script_id`, t.`monster_name`, t.`priority`, t.`behavior`, " ..
-		"t.`min_hp_percent`, t.`max_hp_percent`, t.`count`, t.`proximity_radius` " ..
-		"FROM `bot_hunt_targets` t " ..
-		"JOIN `bot_hunt_scripts` s ON s.`id` = t.`script_id` " ..
-		"WHERE s.`enabled` = 1 " ..
-		"ORDER BY t.`script_id`, t.`priority` DESC"
-	)
-	if not resultId then return end
+	local resultId = db.storeQuery("SELECT t.`script_id`, t.`monster_name`, t.`priority`, t.`behavior`, " .. "t.`min_hp_percent`, t.`max_hp_percent`, t.`count`, t.`proximity_radius` " .. "FROM `bot_hunt_targets` t " .. "JOIN `bot_hunt_scripts` s ON s.`id` = t.`script_id` " .. "WHERE s.`enabled` = 1 " .. "ORDER BY t.`script_id`, t.`priority` DESC")
+	if not resultId then
+		return
+	end
 
 	repeat
 		local scriptId = Result.getNumber(resultId, "script_id")
@@ -176,13 +171,10 @@ function BotHuntData._loadTargets()
 end
 
 function BotHuntData._loadFields()
-	local resultId = db.storeQuery(
-		"SELECT f.`script_id`, f.`field_type`, f.`action` " ..
-		"FROM `bot_hunt_fields` f " ..
-		"JOIN `bot_hunt_scripts` s ON s.`id` = f.`script_id` " ..
-		"WHERE s.`enabled` = 1"
-	)
-	if not resultId then return end
+	local resultId = db.storeQuery("SELECT f.`script_id`, f.`field_type`, f.`action` " .. "FROM `bot_hunt_fields` f " .. "JOIN `bot_hunt_scripts` s ON s.`id` = f.`script_id` " .. "WHERE s.`enabled` = 1")
+	if not resultId then
+		return
+	end
 
 	repeat
 		local scriptId = Result.getNumber(resultId, "script_id")
@@ -199,15 +191,10 @@ function BotHuntData._loadFields()
 end
 
 function BotHuntData._loadCityRoutes()
-	local resultId = db.storeQuery(
-		"SELECT r.`town_id`, r.`route_type`, " ..
-		"w.`seq`, w.`waypoint_type`, w.`pos_x`, w.`pos_y`, w.`pos_z`, w.`action_label` " ..
-		"FROM `bot_city_routes` r " ..
-		"JOIN `bot_city_route_waypoints` w ON w.`route_id` = r.`id` " ..
-		"WHERE r.`enabled` = 1 " ..
-		"ORDER BY r.`town_id`, r.`route_type`, w.`seq`"
-	)
-	if not resultId then return end
+	local resultId = db.storeQuery("SELECT r.`town_id`, r.`route_type`, " .. "w.`seq`, w.`waypoint_type`, w.`pos_x`, w.`pos_y`, w.`pos_z`, w.`action_label` " .. "FROM `bot_city_routes` r " .. "JOIN `bot_city_route_waypoints` w ON w.`route_id` = r.`id` " .. "WHERE r.`enabled` = 1 " .. "ORDER BY r.`town_id`, r.`route_type`, w.`seq`")
+	if not resultId then
+		return
+	end
 
 	repeat
 		local townId = Result.getNumber(resultId, "town_id")
@@ -250,21 +237,15 @@ end
 
 function BotHuntData._loadRouteGraph()
 	-- Load ALL city routes with source_name to build the full route graph
-	local resultId = db.storeQuery(
-		"SELECT r.`id`, r.`town_id`, r.`source_name`, " ..
-		"w.`seq`, w.`waypoint_type`, w.`pos_x`, w.`pos_y`, w.`pos_z`, w.`action_label` " ..
-		"FROM `bot_city_routes` r " ..
-		"JOIN `bot_city_route_waypoints` w ON w.`route_id` = r.`id` " ..
-		"ORDER BY r.`id`, w.`seq`"
-	)
+	local resultId = db.storeQuery("SELECT r.`id`, r.`town_id`, r.`source_name`, " .. "w.`seq`, w.`waypoint_type`, w.`pos_x`, w.`pos_y`, w.`pos_z`, w.`action_label` " .. "FROM `bot_city_routes` r " .. "JOIN `bot_city_route_waypoints` w ON w.`route_id` = r.`id` " .. "ORDER BY r.`id`, w.`seq`")
 	if not resultId then
 		logger.warn("[BotHuntData] No city route waypoints found")
 		return
 	end
 
 	-- Collect waypoints grouped by route id
-	local routeWps = {}      -- {[routeId] = {waypoints}}
-	local routeMeta = {}     -- {[routeId] = {townId, sourceName}}
+	local routeWps = {} -- {[routeId] = {waypoints}}
+	local routeMeta = {} -- {[routeId] = {townId, sourceName}}
 
 	repeat
 		local routeId = Result.getNumber(resultId, "id")
@@ -343,12 +324,15 @@ function BotHuntData._loadRouteGraph()
 		local srcCount = 0
 		for src, dsts in pairs(graph.pairs) do
 			srcCount = srcCount + 1
-			for _ in pairs(dsts) do pairCount = pairCount + 1 end
+			for _ in pairs(dsts) do
+				pairCount = pairCount + 1
+			end
 		end
 		local poiCount = 0
-		for _ in pairs(graph.pois) do poiCount = poiCount + 1 end
-		logger.info("[BotHuntData] Town {} route graph: {} pairs, {} sources, {} POIs",
-			townId, pairCount, srcCount, poiCount)
+		for _ in pairs(graph.pois) do
+			poiCount = poiCount + 1
+		end
+		logger.info("[BotHuntData] Town {} route graph: {} pairs, {} sources, {} POIs", townId, pairCount, srcCount, poiCount)
 	end
 
 	logger.info("[BotHuntData] Route graph loaded: {} total pairs, {} POI positions", totalPairs, totalPois)
@@ -356,10 +340,14 @@ end
 
 -- Parse source_name like "venore|temple~bank:" → "temple", "bank"
 function BotHuntData._parseRouteName(sourceName)
-	if not sourceName or sourceName == "" then return nil, nil end
+	if not sourceName or sourceName == "" then
+		return nil, nil
+	end
 	-- Format: "townname|source~destination:" or "townname|source~dest:"
 	local afterPipe = sourceName:match("|(.+)")
-	if not afterPipe then return nil, nil end
+	if not afterPipe then
+		return nil, nil
+	end
 	afterPipe = afterPipe:gsub(":$", "")
 	local src, dst = afterPipe:match("^(.+)~(.+)$")
 	return src, dst
@@ -368,14 +356,18 @@ end
 -- Get a direct route between two POIs in a town
 function BotHuntData.getDirectRoute(townId, source, destination)
 	local graph = BotHuntData.routeGraph[townId]
-	if not graph or not graph.pairs[source] then return nil end
+	if not graph or not graph.pairs[source] then
+		return nil
+	end
 	return graph.pairs[source][destination]
 end
 
 -- Get route reversed (look for dst→src and reverse waypoints)
 function BotHuntData.getRouteReversed(townId, source, destination)
 	local fwd = BotHuntData.getDirectRoute(townId, destination, source)
-	if not fwd then return nil end
+	if not fwd then
+		return nil
+	end
 	local rev = {}
 	for i = #fwd, 1, -1 do
 		rev[#rev + 1] = fwd[i]
@@ -389,17 +381,23 @@ function BotHuntData.findRoute(townId, source, destination)
 	destination = destination:lower()
 	-- 1. Direct route
 	local route = BotHuntData.getDirectRoute(townId, source, destination)
-	if route then return route, false end
+	if route then
+		return route, false
+	end
 	-- 2. Reversed route
 	route = BotHuntData.getRouteReversed(townId, source, destination)
-	if route then return route, true end
+	if route then
+		return route, true
+	end
 	return nil, nil
 end
 
 -- Detect nearest POI to a position in a town
 function BotHuntData.detectNearestPOI(townId, pos)
 	local graph = BotHuntData.routeGraph[townId]
-	if not graph or not graph.pois then return nil, 999 end
+	if not graph or not graph.pois then
+		return nil, 999
+	end
 	local best, bestDist = nil, 999
 	for name, p in pairs(graph.pois) do
 		local d = math.abs(pos.x - p.x) + math.abs(pos.y - p.y) + math.abs(pos.z - p.z) * 10
@@ -414,7 +412,9 @@ end
 -- List all POI names for a town
 function BotHuntData.listPOIs(townId)
 	local graph = BotHuntData.routeGraph[townId]
-	if not graph or not graph.pois then return {} end
+	if not graph or not graph.pois then
+		return {}
+	end
 	local names = {}
 	for name, _ in pairs(graph.pois) do
 		names[#names + 1] = name
@@ -426,7 +426,9 @@ end
 -- List all route pairs for a town (returns list of {src, dst})
 function BotHuntData.listRoutes(townId)
 	local graph = BotHuntData.routeGraph[townId]
-	if not graph or not graph.pairs then return {} end
+	if not graph or not graph.pairs then
+		return {}
+	end
 	local routes = {}
 	for src, dsts in pairs(graph.pairs) do
 		for dst, _ in pairs(dsts) do
@@ -434,7 +436,9 @@ function BotHuntData.listRoutes(townId)
 		end
 	end
 	table.sort(routes, function(a, b)
-		if a.src ~= b.src then return a.src < b.src end
+		if a.src ~= b.src then
+			return a.src < b.src
+		end
 		return a.dst < b.dst
 	end)
 	return routes
@@ -451,11 +455,17 @@ function BotHuntData.findHuntsForBot(player, botData)
 	-- Map vocation ID to bitmask: 1=MS(1,5), 2=ED(2,6), 4=RP(3,7), 8=EK(4,8)
 	local vocBit = 0
 	local baseVoc = vocId > 4 and (vocId - 4) or vocId
-	if baseVoc == 1 then vocBit = 1      -- Sorcerer / Master Sorcerer
-	elseif baseVoc == 2 then vocBit = 2  -- Druid / Elder Druid
-	elseif baseVoc == 3 then vocBit = 4  -- Paladin / Royal Paladin
-	elseif baseVoc == 4 then vocBit = 8  -- Knight / Elite Knight
-	else vocBit = 15 end                 -- No vocation = any
+	if baseVoc == 1 then
+		vocBit = 1 -- Sorcerer / Master Sorcerer
+	elseif baseVoc == 2 then
+		vocBit = 2 -- Druid / Elder Druid
+	elseif baseVoc == 3 then
+		vocBit = 4 -- Paladin / Royal Paladin
+	elseif baseVoc == 4 then
+		vocBit = 8 -- Knight / Elite Knight
+	else
+		vocBit = 15
+	end -- No vocation = any
 
 	local currentTownId = botData.townId
 	local eligible = {}
@@ -543,9 +553,7 @@ function BotHuntData.reserveHunt(scriptId, botId)
 	-- Format: [HuntAssign] <bot> (lvX, vocY) → '<script>' (id=N town=<town>) spawn=<spawnGroup>
 	local p = Player(botId)
 	if p and script then
-		logger.info(string.format("[HuntAssign] %s (lv%d voc%d) -> '%s' (id=%d town=%s) spawn=%s",
-			p:getName(), p:getLevel(), p:getVocation():getId(),
-			script.name or "?", scriptId, script.town_name or "?", spawnKey))
+		logger.info(string.format("[HuntAssign] %s (lv%d voc%d) -> '%s' (id=%d town=%s) spawn=%s", p:getName(), p:getLevel(), p:getVocation():getId(), script.name or "?", scriptId, script.town_name or "?", spawnKey))
 	end
 
 	return true
@@ -569,7 +577,9 @@ end
 -- Get the waypoint list for a specific phase of a hunt
 function BotHuntData.getPhaseWaypoints(scriptId, phase)
 	local wps = BotHuntData.waypoints[scriptId]
-	if not wps then return nil end
+	if not wps then
+		return nil
+	end
 	return wps[phase]
 end
 
@@ -581,14 +591,18 @@ end
 -- Get city route waypoints for a town
 function BotHuntData.getCityRoute(townId, routeType)
 	local routes = BotHuntData.cityRoutes[townId]
-	if not routes then return nil end
+	if not routes then
+		return nil
+	end
 	return routes[routeType]
 end
 
 -- Get all available route types for a town
 function BotHuntData.getCityRouteTypes(townId)
 	local routes = BotHuntData.cityRoutes[townId]
-	if not routes then return {} end
+	if not routes then
+		return {}
+	end
 	local types = {}
 	for routeType, _ in pairs(routes) do
 		types[#types + 1] = routeType

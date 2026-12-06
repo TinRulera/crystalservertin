@@ -4,8 +4,12 @@
 
 -- Mirror MarketAction_t enum from src/creatures/creatures_definitions.hpp:341
 -- (not exposed via lua_enums, so we redefine locally)
-if not MARKETACTION_BUY then MARKETACTION_BUY = 0 end
-if not MARKETACTION_SELL then MARKETACTION_SELL = 1 end
+if not MARKETACTION_BUY then
+	MARKETACTION_BUY = 0
+end
+if not MARKETACTION_SELL then
+	MARKETACTION_SELL = 1
+end
 
 BotMarket = {
 	-- prices[itemId] = {market_max, market_low, market_high, npc_buy, npc_sell, marketable, weight, category, upgrade_class}
@@ -257,28 +261,30 @@ function BotMarket.loadAll()
 
 	local ms = (os.clock() - startTime) * 1000
 	local total = 0
-	for _, list in pairs(BotMarket.itemsByBin) do total = total + #list end
-	logger.info(string.format(
-		"[BotMarket] Loaded %d items in %.0fms (equipment=%d reagents=%d potions=%d runes=%d creature_products=%d other=%d), %d bots, cap=%d/bot",
-		total, ms,
-		#BotMarket.itemsByBin.equipment, #BotMarket.itemsByBin.reagents,
-		#BotMarket.itemsByBin.potions, #BotMarket.itemsByBin.runes,
-		#BotMarket.itemsByBin.creature_products, #BotMarket.itemsByBin.other,
-		#BotMarket.botGuids, BotMarket.MAX_OFFERS_PER_BOT
-	))
+	for _, list in pairs(BotMarket.itemsByBin) do
+		total = total + #list
+	end
+	logger.info(
+		string.format(
+			"[BotMarket] Loaded %d items in %.0fms (equipment=%d reagents=%d potions=%d runes=%d creature_products=%d other=%d), %d bots, cap=%d/bot",
+			total,
+			ms,
+			#BotMarket.itemsByBin.equipment,
+			#BotMarket.itemsByBin.reagents,
+			#BotMarket.itemsByBin.potions,
+			#BotMarket.itemsByBin.runes,
+			#BotMarket.itemsByBin.creature_products,
+			#BotMarket.itemsByBin.other,
+			#BotMarket.botGuids,
+			BotMarket.MAX_OFFERS_PER_BOT
+		)
+	)
 
 	-- Surface the un-listable exclusion explicitly. Without this line it is only inferable from a
 	-- change in the loaded-item count, which is exactly the kind of silent data loss that hid the
 	-- NULL-category problem for as long as it did.
-	local excluded = BotMarket.getNumber(
-		"SELECT COUNT(*) AS `cnt` FROM `bot_market_item_prices` " ..
-		"WHERE `marketable` = 1 AND `market_max` IS NOT NULL AND `market_max` > 0 " ..
-		"AND (`category` IS NULL OR `category` = '')"
-	)
-	logger.info(string.format(
-		"[BotMarket] excluded %d un-listable (NULL/empty category, wareId=0 -> offers always rejected)",
-		excluded
-	))
+	local excluded = BotMarket.getNumber("SELECT COUNT(*) AS `cnt` FROM `bot_market_item_prices` " .. "WHERE `marketable` = 1 AND `market_max` IS NOT NULL AND `market_max` > 0 " .. "AND (`category` IS NULL OR `category` = '')")
+	logger.info(string.format("[BotMarket] excluded %d un-listable (NULL/empty category, wareId=0 -> offers always rejected)", excluded))
 
 	-- Weights are derived now, so log them: this is the table that was silently wrong before.
 	local parts = {}
@@ -296,7 +302,9 @@ end
 -- Small helper for one-off scalar COUNT queries at load time (startup only, never on a pass).
 function BotMarket.getNumber(query)
 	local resultId = db.storeQuery(query)
-	if not resultId then return 0 end
+	if not resultId then
+		return 0
+	end
 	local n = Result.getNumber(resultId, "cnt") or 0
 	Result.free(resultId)
 	return n
@@ -318,13 +326,10 @@ end
 -- `<> ''` is defensive only (live count is 0) — cheap insurance against a future re-import of the
 -- price table writing empty strings where it now writes NULL.
 function BotMarket._loadPrices()
-	local resultId = db.storeQuery(
-		"SELECT `item_id`, `name`, `npc_buy`, `npc_sell`, `market_max`, `market_low`, `market_high`, " ..
-		"`marketable`, `weight`, `category`, `upgrade_class` FROM `bot_market_item_prices` " ..
-		"WHERE `marketable` = 1 AND `market_max` IS NOT NULL AND `market_max` > 0 " ..
-		"AND `category` IS NOT NULL AND `category` <> ''"
-	)
-	if not resultId then return end
+	local resultId = db.storeQuery("SELECT `item_id`, `name`, `npc_buy`, `npc_sell`, `market_max`, `market_low`, `market_high`, " .. "`marketable`, `weight`, `category`, `upgrade_class` FROM `bot_market_item_prices` " .. "WHERE `marketable` = 1 AND `market_max` IS NOT NULL AND `market_max` > 0 " .. "AND `category` IS NOT NULL AND `category` <> ''")
+	if not resultId then
+		return
+	end
 	repeat
 		local itemId = Result.getNumber(resultId, "item_id")
 		local itemType = ItemType(itemId)
@@ -359,17 +364,19 @@ function BotMarket._loadAcceptConfig()
 		local v = configManager.getNumber(key)
 		-- 0 is meaningful for the chance key (it disables the pass), so only fall back on
 		-- a nil/failed read, never on a legitimate zero.
-		if v == nil then return fallback end
+		if v == nil then
+			return fallback
+		end
 		return v
 	end
-	BotMarket.ACCEPT_INTERVAL_MIN   = num(configKeys.BOT_MARKET_ACCEPT_INTERVAL_MIN_SEC, 900)
-	BotMarket.ACCEPT_INTERVAL_MAX   = num(configKeys.BOT_MARKET_ACCEPT_INTERVAL_MAX_SEC, 2700)
-	BotMarket.ACCEPT_CHANCE_PCT     = num(configKeys.BOT_MARKET_ACCEPT_CHANCE_PCT, 20)
-	BotMarket.SELL_CEILING_PCT      = num(configKeys.BOT_MARKET_SELL_CEILING_PCT, 110)
-	BotMarket.BUY_FLOOR_PCT         = num(configKeys.BOT_MARKET_BUY_FLOOR_PCT, 95)
-	BotMarket.ACCEPT_DRAIN_MS       = num(configKeys.BOT_MARKET_ACCEPT_DRAIN_MS, 400)
-	BotMarket.NOREF_MAX_UNIT_PRICE  = num(configKeys.BOT_MARKET_NOREF_MAX_UNIT_PRICE, 10)
-	BotMarket.NOREF_MIN_UNIT_PRICE  = num(configKeys.BOT_MARKET_NOREF_MIN_UNIT_PRICE, 20)
+	BotMarket.ACCEPT_INTERVAL_MIN = num(configKeys.BOT_MARKET_ACCEPT_INTERVAL_MIN_SEC, 900)
+	BotMarket.ACCEPT_INTERVAL_MAX = num(configKeys.BOT_MARKET_ACCEPT_INTERVAL_MAX_SEC, 2700)
+	BotMarket.ACCEPT_CHANCE_PCT = num(configKeys.BOT_MARKET_ACCEPT_CHANCE_PCT, 20)
+	BotMarket.SELL_CEILING_PCT = num(configKeys.BOT_MARKET_SELL_CEILING_PCT, 110)
+	BotMarket.BUY_FLOOR_PCT = num(configKeys.BOT_MARKET_BUY_FLOOR_PCT, 95)
+	BotMarket.ACCEPT_DRAIN_MS = num(configKeys.BOT_MARKET_ACCEPT_DRAIN_MS, 400)
+	BotMarket.NOREF_MAX_UNIT_PRICE = num(configKeys.BOT_MARKET_NOREF_MAX_UNIT_PRICE, 10)
+	BotMarket.NOREF_MIN_UNIT_PRICE = num(configKeys.BOT_MARKET_NOREF_MIN_UNIT_PRICE, 20)
 	BotMarket.NOREF_FIRE_GOLD_BUDGET = num(configKeys.BOT_MARKET_NOREF_FIRE_GOLD_BUDGET, 1000000)
 
 	-- An inverted interval would make math.random(min, max) throw on every sweep.
@@ -378,15 +385,24 @@ function BotMarket._loadAcceptConfig()
 	end
 	-- Drain of 0 would schedule every acceptance into the same tick, which is the whole
 	-- thing the drain exists to prevent.
-	if BotMarket.ACCEPT_DRAIN_MS < 50 then BotMarket.ACCEPT_DRAIN_MS = 50 end
+	if BotMarket.ACCEPT_DRAIN_MS < 50 then
+		BotMarket.ACCEPT_DRAIN_MS = 50
+	end
 
-	logger.info(string.format(
-		"[BotMarket] accept cfg: every %d-%ds, %d%%/offer, sellCeil=%d%% buyFloor=%d%% drain=%dms, " ..
-		"noref maxUnit=%d minUnit=%d fireBudget=%d",
-		BotMarket.ACCEPT_INTERVAL_MIN, BotMarket.ACCEPT_INTERVAL_MAX, BotMarket.ACCEPT_CHANCE_PCT,
-		BotMarket.SELL_CEILING_PCT, BotMarket.BUY_FLOOR_PCT, BotMarket.ACCEPT_DRAIN_MS,
-		BotMarket.NOREF_MAX_UNIT_PRICE, BotMarket.NOREF_MIN_UNIT_PRICE, BotMarket.NOREF_FIRE_GOLD_BUDGET
-	))
+	logger.info(
+		string.format(
+			"[BotMarket] accept cfg: every %d-%ds, %d%%/offer, sellCeil=%d%% buyFloor=%d%% drain=%dms, " .. "noref maxUnit=%d minUnit=%d fireBudget=%d",
+			BotMarket.ACCEPT_INTERVAL_MIN,
+			BotMarket.ACCEPT_INTERVAL_MAX,
+			BotMarket.ACCEPT_CHANCE_PCT,
+			BotMarket.SELL_CEILING_PCT,
+			BotMarket.BUY_FLOOR_PCT,
+			BotMarket.ACCEPT_DRAIN_MS,
+			BotMarket.NOREF_MAX_UNIT_PRICE,
+			BotMarket.NOREF_MIN_UNIT_PRICE,
+			BotMarket.NOREF_FIRE_GOLD_BUDGET
+		)
+	)
 end
 
 -- Build refPrice from the WHOLE price table.
@@ -408,10 +424,7 @@ end
 -- how the no-ref guards get triggered.
 function BotMarket._loadRefPrices()
 	BotMarket.refPrice = {}
-	local resultId = db.storeQuery(
-		"SELECT `item_id`, `market_max`, `npc_sell`, `npc_buy` FROM `bot_market_item_prices` " ..
-		"WHERE COALESCE(`market_max`,0) > 0 OR COALESCE(`npc_sell`,0) > 0 OR COALESCE(`npc_buy`,0) > 0"
-	)
+	local resultId = db.storeQuery("SELECT `item_id`, `market_max`, `npc_sell`, `npc_buy` FROM `bot_market_item_prices` " .. "WHERE COALESCE(`market_max`,0) > 0 OR COALESCE(`npc_sell`,0) > 0 OR COALESCE(`npc_buy`,0) > 0")
 	if not resultId then
 		logger.warn("[BotMarket] refPrice load returned no rows — every real offer will take the no-ref path")
 		return
@@ -463,13 +476,10 @@ function BotMarket._loadBots()
 	-- Idempotent — callable from loadAll() at startup AND from ensureLoaded()'s
 	-- retry path. Reset here so a partial-then-full sequence doesn't duplicate.
 	BotMarket.botGuids = {}
-	local resultId = db.storeQuery(string.format(
-		"SELECT p.`id` FROM `players` p " ..
-		"JOIN `bot_active_players` bap ON bap.`player_id` = p.`id` " ..
-		"WHERE p.`account_id` = %d",
-		BotMarket.BOT_ACCOUNT_ID
-	))
-	if not resultId then return end
+	local resultId = db.storeQuery(string.format("SELECT p.`id` FROM `players` p " .. "JOIN `bot_active_players` bap ON bap.`player_id` = p.`id` " .. "WHERE p.`account_id` = %d", BotMarket.BOT_ACCOUNT_ID))
+	if not resultId then
+		return
+	end
 	repeat
 		table.insert(BotMarket.botGuids, Result.getNumber(resultId, "id"))
 	until not Result.next(resultId)
@@ -485,7 +495,9 @@ end
 -- every subsequent removal.
 function BotMarket._removeUncovered(sale, itemId)
 	local idx = BotMarket.uncoveredIdx[sale][itemId]
-	if not idx then return end
+	if not idx then
+		return
+	end
 	local arr = BotMarket.uncovered[sale]
 	local last = #arr
 	if idx ~= last then
@@ -530,7 +542,9 @@ end
 function BotMarket.noteOfferFailed(itemId)
 	local n = (BotMarket.failStrikes[itemId] or 0) + 1
 	BotMarket.failStrikes[itemId] = n
-	if n < BotMarket.FAIL_STRIKES_MAX then return false end
+	if n < BotMarket.FAIL_STRIKES_MAX then
+		return false
+	end
 
 	BotMarket.unlistable[itemId] = true
 	BotMarket.failStrikes[itemId] = nil
@@ -539,7 +553,9 @@ function BotMarket.noteOfferFailed(itemId)
 	end
 	for binName, list in pairs(BotMarket.itemsByBin) do
 		for i = #list, 1, -1 do
-			if list[i] == itemId then table.remove(list, i) end
+			if list[i] == itemId then
+				table.remove(list, i)
+			end
 		end
 	end
 	BotMarket._computeBinWeights() -- bin shrank; keep weights consistent with contents
@@ -575,62 +591,54 @@ function BotMarket.refreshDepth()
 	BotMarket.pendingDelta = {}
 	local t0 = Game.monotonicMs and Game.monotonicMs() or (os.time() * 1000)
 
-	db.botAsyncStoreQuery(
-		"SELECT `sale`, `itemtype`, COUNT(*) AS `n`, SUM(`amount`) AS `q` " ..
-		"FROM `market_offers` GROUP BY `sale`, `itemtype`",
-		function(resultId)
-			local cbT0 = Game.monotonicMs and Game.monotonicMs() or (os.time() * 1000)
-			-- A falsy result is a query ERROR or an empty table — storeQuery returns nullptr for
-			-- both (database.cpp:360-368). Treating it as "market is empty" would wipe the ledger
-			-- and re-list everything, so keep what we have and try again next cycle.
-			if not resultId then
-				BotMarket.refreshInFlight = false
-				BotMarket.pendingDelta = {}
-				logger.warn("[MARKET_DEPTH] refresh returned no result (error or empty) — keeping previous ledger")
-				return
-			end
-
-			-- REASSIGN, never patch in place: GROUP BY emits no row for an empty group, so there is
-			-- no zero to overwrite a stale count with. Patching would leave any item whose last
-			-- offer was purged or trimmed stuck at its old count — permanently "saturated" and
-			-- permanently absent from uncovered[].
-			BotMarket.depthN = { [0] = {}, [1] = {} }
-			BotMarket.depthQ = { [0] = {}, [1] = {} }
-
-			local groups = 0
-			repeat
-				local sale = Result.getNumber(resultId, "sale")
-				local itemId = Result.getNumber(resultId, "itemtype")
-				if BotMarket.depthN[sale] then
-					BotMarket.depthN[sale][itemId] = Result.getNumber(resultId, "n")
-					BotMarket.depthQ[sale][itemId] = Result.getNumber(resultId, "q")
-					groups = groups + 1
-				end
-			until not Result.next(resultId)
-			Result.free(resultId)
-
-			-- Replay anything created while the query was in flight (observed qlat up to 4515ms).
-			-- Double-counting a delta the query already saw overstates depth, which is the safe
-			-- direction — it makes bots more conservative, never less.
-			for _, d in ipairs(BotMarket.pendingDelta) do
-				BotMarket.depthN[d.sale][d.itemId] = (BotMarket.depthN[d.sale][d.itemId] or 0) + 1
-				BotMarket.depthQ[d.sale][d.itemId] = (BotMarket.depthQ[d.sale][d.itemId] or 0) + d.amount
-			end
-			local replayed = #BotMarket.pendingDelta
-			BotMarket.pendingDelta = {}
-
-			BotMarket._rebuildUncovered()
-			BotMarket.depthLoadedAt = os.time()
+	db.botAsyncStoreQuery("SELECT `sale`, `itemtype`, COUNT(*) AS `n`, SUM(`amount`) AS `q` " .. "FROM `market_offers` GROUP BY `sale`, `itemtype`", function(resultId)
+		local cbT0 = Game.monotonicMs and Game.monotonicMs() or (os.time() * 1000)
+		-- A falsy result is a query ERROR or an empty table — storeQuery returns nullptr for
+		-- both (database.cpp:360-368). Treating it as "market is empty" would wipe the ledger
+		-- and re-list everything, so keep what we have and try again next cycle.
+		if not resultId then
 			BotMarket.refreshInFlight = false
-
-			local now = Game.monotonicMs and Game.monotonicMs() or (os.time() * 1000)
-			logger.info(string.format(
-				"[MARKET_DEPTH] groups=%d replayed=%d qlat=%dms cb=%dms uncoveredS=%d uncoveredB=%d",
-				groups, replayed, cbT0 - t0, now - cbT0,
-				#BotMarket.uncovered[MARKETACTION_SELL], #BotMarket.uncovered[MARKETACTION_BUY]
-			))
+			BotMarket.pendingDelta = {}
+			logger.warn("[MARKET_DEPTH] refresh returned no result (error or empty) — keeping previous ledger")
+			return
 		end
-	)
+
+		-- REASSIGN, never patch in place: GROUP BY emits no row for an empty group, so there is
+		-- no zero to overwrite a stale count with. Patching would leave any item whose last
+		-- offer was purged or trimmed stuck at its old count — permanently "saturated" and
+		-- permanently absent from uncovered[].
+		BotMarket.depthN = { [0] = {}, [1] = {} }
+		BotMarket.depthQ = { [0] = {}, [1] = {} }
+
+		local groups = 0
+		repeat
+			local sale = Result.getNumber(resultId, "sale")
+			local itemId = Result.getNumber(resultId, "itemtype")
+			if BotMarket.depthN[sale] then
+				BotMarket.depthN[sale][itemId] = Result.getNumber(resultId, "n")
+				BotMarket.depthQ[sale][itemId] = Result.getNumber(resultId, "q")
+				groups = groups + 1
+			end
+		until not Result.next(resultId)
+		Result.free(resultId)
+
+		-- Replay anything created while the query was in flight (observed qlat up to 4515ms).
+		-- Double-counting a delta the query already saw overstates depth, which is the safe
+		-- direction — it makes bots more conservative, never less.
+		for _, d in ipairs(BotMarket.pendingDelta) do
+			BotMarket.depthN[d.sale][d.itemId] = (BotMarket.depthN[d.sale][d.itemId] or 0) + 1
+			BotMarket.depthQ[d.sale][d.itemId] = (BotMarket.depthQ[d.sale][d.itemId] or 0) + d.amount
+		end
+		local replayed = #BotMarket.pendingDelta
+		BotMarket.pendingDelta = {}
+
+		BotMarket._rebuildUncovered()
+		BotMarket.depthLoadedAt = os.time()
+		BotMarket.refreshInFlight = false
+
+		local now = Game.monotonicMs and Game.monotonicMs() or (os.time() * 1000)
+		logger.info(string.format("[MARKET_DEPTH] groups=%d replayed=%d qlat=%dms cb=%dms uncoveredS=%d uncoveredB=%d", groups, replayed, cbT0 - t0, now - cbT0, #BotMarket.uncovered[MARKETACTION_SELL], #BotMarket.uncovered[MARKETACTION_BUY]))
+	end)
 end
 
 -- ─────────────────────────────────────────────────────────────────────────────
@@ -652,8 +660,12 @@ end
 -- rollStackSize discover it was unusable, which needed a second reroll loop downstream of the
 -- picker's already-spent budget, with no termination rule.
 function BotMarket.isSaturated(itemId, sale)
-	if BotMarket.unlistable[itemId] then return true end
-	if (BotMarket.depthN[sale][itemId] or 0) >= BotMarket.MAX_OFFERS_PER_ITEM_SIDE then return true end
+	if BotMarket.unlistable[itemId] then
+		return true
+	end
+	if (BotMarket.depthN[sale][itemId] or 0) >= BotMarket.MAX_OFFERS_PER_ITEM_SIDE then
+		return true
+	end
 	return BotMarket.qtyHeadroom(itemId, sale) < BotMarket.minListable(itemId)
 end
 
@@ -661,7 +673,9 @@ end
 -- Returns nil for items with no NPC reference (no arbitrage risk).
 function BotMarket.computeFloor(itemId)
 	local p = BotMarket.prices[itemId]
-	if not p then return nil end
+	if not p then
+		return nil
+	end
 	local floor = nil
 	if p.npc_sell and p.npc_sell > 0 then
 		floor = math.max(floor or 0, math.floor(p.npc_sell * 1.05))
@@ -675,34 +689,46 @@ end
 -- Compute a listing price for action ∈ {"SELL", "BUY"}.
 function BotMarket.computeListingPrice(itemId, action)
 	local p = BotMarket.prices[itemId]
-	if not p or not p.market_max or p.market_max <= 0 then return nil end
+	if not p or not p.market_max or p.market_max <= 0 then
+		return nil
+	end
 
 	if action == "SELL" then
 		local floor = BotMarket.computeFloor(itemId) or 1
 		-- Ceiling: market_max × U(0.95, 1.10)
 		local ceilingMul = 0.95 + math.random() * 0.15
 		local ceiling = math.floor(p.market_max * ceilingMul)
-		if ceiling < floor then ceiling = floor end
+		if ceiling < floor then
+			ceiling = floor
+		end
 		-- Listing: U(floor, ceiling)
 		return math.random(floor, ceiling)
 	else -- BUY
 		-- Bots want bargains: U(market_max × 0.70, market_max × 0.95)
 		local lo = math.floor(p.market_max * 0.70)
 		local hi = math.floor(p.market_max * 0.95)
-		if lo < 1 then lo = 1 end
-		if hi < lo then hi = lo end
+		if lo < 1 then
+			lo = 1
+		end
+		if hi < lo then
+			hi = lo
+		end
 		return math.random(lo, hi)
 	end
 end
 
 -- Roll a tier for an upgradeable item. Non-upgradeable returns 0.
 function BotMarket.rollTier(upgradeClass)
-	if not upgradeClass or upgradeClass == 0 then return 0 end
+	if not upgradeClass or upgradeClass == 0 then
+		return 0
+	end
 	local r = math.random(1, 100)
 	local cumulative = 0
 	for tier, pct in pairs(BotMarket.TIER_DISTRIBUTION) do
 		cumulative = cumulative + pct
-		if r <= cumulative then return tier end
+		if r <= cumulative then
+			return tier
+		end
 	end
 	return 0
 end
@@ -712,11 +738,15 @@ end
 -- item the picker handed back, so the clamp can't produce a junk stack.
 function BotMarket.rollStackSize(itemId, sale)
 	local p = BotMarket.prices[itemId]
-	if not (p and p.stackable) then return 1 end
+	if not (p and p.stackable) then
+		return 1
+	end
 	local rolled = math.random(BotMarket.STACK_MIN, BotMarket.STACK_MAX)
 	if sale then
 		local headroom = BotMarket.qtyHeadroom(itemId, sale)
-		if rolled > headroom then rolled = headroom end
+		if rolled > headroom then
+			rolled = headroom
+		end
 	end
 	return math.max(1, rolled)
 end
@@ -737,7 +767,9 @@ end
 
 -- Pick a random active bot guid (no level filtering — just any bot)
 function BotMarket.pickActiveBot()
-	if #BotMarket.botGuids == 0 then return nil end
+	if #BotMarket.botGuids == 0 then
+		return nil
+	end
 	return BotMarket.botGuids[math.random(1, #BotMarket.botGuids)]
 end
 
@@ -745,11 +777,17 @@ end
 -- Returns at most #botGuids if n exceeds the pool. Order is randomized.
 function BotMarket.pickActiveBots(n)
 	local total = #BotMarket.botGuids
-	if total == 0 or n <= 0 then return {} end
-	if n > total then n = total end
+	if total == 0 or n <= 0 then
+		return {}
+	end
+	if n > total then
+		n = total
+	end
 	-- Copy then partial-shuffle the first n positions
 	local pool = {}
-	for i = 1, total do pool[i] = BotMarket.botGuids[i] end
+	for i = 1, total do
+		pool[i] = BotMarket.botGuids[i]
+	end
 	local picks = {}
 	for i = 1, n do
 		local j = math.random(i, total)
@@ -778,7 +816,9 @@ function BotMarket.pickItem()
 	end
 	-- Fallback: random item from any non-empty bin
 	for _, bin in pairs(BotMarket.itemsByBin) do
-		if #bin > 0 then return bin[math.random(1, #bin)] end
+		if #bin > 0 then
+			return bin[math.random(1, #bin)]
+		end
 	end
 	return nil
 end
@@ -797,8 +837,12 @@ end
 function BotMarket.pickCoverageSide()
 	local nSell = #BotMarket.uncovered[MARKETACTION_SELL]
 	local nBuy = #BotMarket.uncovered[MARKETACTION_BUY]
-	if nSell == 0 then return MARKETACTION_BUY end
-	if nBuy == 0 then return MARKETACTION_SELL end
+	if nSell == 0 then
+		return MARKETACTION_BUY
+	end
+	if nBuy == 0 then
+		return MARKETACTION_SELL
+	end
 	return (math.random(1, nSell + nBuy) <= nSell) and MARKETACTION_SELL or MARKETACTION_BUY
 end
 
@@ -808,7 +852,9 @@ function BotMarket.pickWeightedForSide(sale)
 	local rerolls = 0
 	for _ = 1, BotMarket.PICK_MAX_REROLLS do
 		local itemId = BotMarket.pickItem()
-		if not itemId then break end
+		if not itemId then
+			break
+		end
 		if not BotMarket.isSaturated(itemId, sale) then
 			return itemId, "weighted", rerolls
 		end
@@ -914,17 +960,21 @@ end
 -- Only the bot-BUYS direction moves gold OUT to a real player, so only that direction is
 -- charged; a no-ref bot-SELLS acceptance is bounded by the unit floor instead.
 function BotMarket.norefGoldCost(sale, itemId, price, amount)
-	if BotMarket.refPrice[itemId] then return 0 end
-	if sale ~= MARKETACTION_SELL then return 0 end
+	if BotMarket.refPrice[itemId] then
+		return 0
+	end
+	if sale ~= MARKETACTION_SELL then
+		return 0
+	end
 	return price * amount
 end
 
 -- Count active offers for a given player_id
 function BotMarket.getOfferCount(playerId)
-	local resultId = db.storeQuery(
-		"SELECT COUNT(*) AS `cnt` FROM `market_offers` WHERE `player_id` = " .. playerId
-	)
-	if not resultId then return 0 end
+	local resultId = db.storeQuery("SELECT COUNT(*) AS `cnt` FROM `market_offers` WHERE `player_id` = " .. playerId)
+	if not resultId then
+		return 0
+	end
 	local cnt = Result.getNumber(resultId, "cnt") or 0
 	Result.free(resultId)
 	return cnt

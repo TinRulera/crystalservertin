@@ -53,88 +53,89 @@
 
 namespace {
 
-// How long a bot must have been standing still, idle and errand-free, before it may conjure.
-// "More than 10s idling" — long enough to exclude every SHORT stop a bot makes: the 3-8s
-// post-dwell thinking pause (bot_tick.cpp), the 0.5-20s observed mid-walk pause, and the
-// sub-second gap between path chunks. The 60-900s dwell roll and the 20-60s depot-locker wait
-// both clear it comfortably. Deliberately a constant and not a config key: it is the definition
-// of the behaviour, not a tuning knob.
-constexpr int64_t RUNE_IDLE_MIN_MS = 10000;
+	// How long a bot must have been standing still, idle and errand-free, before it may conjure.
+	// "More than 10s idling" — long enough to exclude every SHORT stop a bot makes: the 3-8s
+	// post-dwell thinking pause (bot_tick.cpp), the 0.5-20s observed mid-walk pause, and the
+	// sub-second gap between path chunks. The 60-900s dwell roll and the 20-60s depot-locker wait
+	// both clear it comfortably. Deliberately a constant and not a config key: it is the definition
+	// of the behaviour, not a tuning knob.
+	constexpr int64_t RUNE_IDLE_MIN_MS = 10000;
 
-// ---- Consumables the bot carries (seeded by equipBot) ----
-constexpr uint16_t ITEM_FISHING_ROD = 3483;
-constexpr uint16_t ITEM_WORM = 3492;
-constexpr uint16_t ITEM_BLANK_RUNE = 3147;
+	// ---- Consumables the bot carries (seeded by equipBot) ----
+	constexpr uint16_t ITEM_FISHING_ROD = 3483;
+	constexpr uint16_t ITEM_WORM = 3492;
+	constexpr uint16_t ITEM_BLANK_RUNE = 3147;
 
-// ---- Ice fishing (`fish:` waypoint marker) ----
-// The Svargrond ice-field cycle, all three ids GROUND items:
-//   7200 fragile ice   --pick 3456-->  7236 ice hole (fish visible)
-//   7236 ice hole      --rod  3483-->  7237 emptied hole  (on a successful catch)
-//   7237 emptied hole  --900s decay->  7200 fragile ice
-// Deliberately NOT added to isFishableWaterId (bot_zgraph.cpp): that exclusion is what keeps idle
-// town bots from wandering onto the ice fields. Ice is reached only by an explicit hunt waypoint.
-constexpr uint16_t ITEM_PICK = 3456;
-constexpr uint16_t ICE_FRAGILE = 7200;
-constexpr uint16_t ICE_HOLE_FISH = 7236;
-constexpr uint16_t ICE_HOLE_EMPTY = 7237;
+	// ---- Ice fishing (`fish:` waypoint marker) ----
+	// The Svargrond ice-field cycle, all three ids GROUND items:
+	//   7200 fragile ice   --pick 3456-->  7236 ice hole (fish visible)
+	//   7236 ice hole      --rod  3483-->  7237 emptied hole  (on a successful catch)
+	//   7237 emptied hole  --900s decay->  7200 fragile ice
+	// Deliberately NOT added to isFishableWaterId (bot_zgraph.cpp): that exclusion is what keeps idle
+	// town bots from wandering onto the ice fields. Ice is reached only by an explicit hunt waypoint.
+	constexpr uint16_t ITEM_PICK = 3456;
+	constexpr uint16_t ICE_FRAGILE = 7200;
+	constexpr uint16_t ICE_HOLE_FISH = 7236;
+	constexpr uint16_t ICE_HOLE_EMPTY = 7237;
 
-// One visit to one hole. Long enough that the bot usually works the hole until it actually catches
-// (the hole then transforms to 7237 and the session ends on its own), short enough that 25 stands
-// still fit inside a 20-40 min hunt (botHuntTimeMinSec/MaxSec) with walking time to spare.
-constexpr int32_t ICE_SESSION_MIN_MS = 20000;
-constexpr int32_t ICE_SESSION_MAX_MS = 45000;
+	// One visit to one hole. Long enough that the bot usually works the hole until it actually catches
+	// (the hole then transforms to 7237 and the session ends on its own), short enough that 25 stands
+	// still fit inside a 20-40 min hunt (botHuntTimeMinSec/MaxSec) with walking time to spare.
+	constexpr int32_t ICE_SESSION_MIN_MS = 20000;
+	constexpr int32_t ICE_SESSION_MAX_MS = 45000;
 
-// A manual `/cavebot <bot> fishice` runs until the hole actually closes. This is only the safety
-// cap so a session can never outlive an admin's interest in it — at 1-2s per cast, 5 minutes is
-// ~150-300 casts, far past the point where a ~10% catch roll has effectively certainly landed.
-constexpr int32_t ICE_MANUAL_CAP_MS = 300000;
+	// A manual `/cavebot <bot> fishice` runs until the hole actually closes. This is only the safety
+	// cap so a session can never outlive an admin's interest in it — at 1-2s per cast, 5 minutes is
+	// ~150-300 casts, far past the point where a ~10% catch roll has effectively certainly landed.
+	constexpr int32_t ICE_MANUAL_CAP_MS = 300000;
 
-uint16_t groundIdAt(const Position& pos) {
-	const auto& tile = g_game().map.getTile(pos);
-	if (!tile) return 0;
-	const auto& ground = tile->getGround();
-	return ground ? ground->getID() : 0;
-}
+	uint16_t groundIdAt(const Position &pos) {
+		const auto &tile = g_game().map.getTile(pos);
+		if (!tile) {
+			return 0;
+		}
+		const auto &ground = tile->getGround();
+		return ground ? ground->getID() : 0;
+	}
 
-// Portal-anchored cross-floor fishing search (selectFishingSpot P3): how many nearby portals to
-// probe with a full findNearbyFishingSpot call, nearest-to-the-bot first. Bounds the cost in a
-// portal-dense area (a dungeon with several close staircases) the way MAX_APPROACH_TILES bounds
-// the NPC-approach search.
-constexpr int32_t FISH_PORTAL_CANDIDATES_MAX = 4;
+	// Portal-anchored cross-floor fishing search (selectFishingSpot P3): how many nearby portals to
+	// probe with a full findNearbyFishingSpot call, nearest-to-the-bot first. Bounds the cost in a
+	// portal-dense area (a dungeon with several close staircases) the way MAX_APPROACH_TILES bounds
+	// the NPC-approach search.
+	constexpr int32_t FISH_PORTAL_CANDIDATES_MAX = 4;
 
-// Potion table, mirroring data/scripts/actions/items/potions.lua. Restricted to entries that
-// actually carry health/mana — which is what guarantees the flask the script creates is one of
-// 283/284/285. The buff potions (7439/7440/7443/49271), the mana-shield potion (35563) and the
-// transform flask (6558) have no flask field and are deliberately absent.
-struct PotionDef {
-	uint16_t id;
-	uint32_t level;
-	bool heals;
-	bool restoresMana;
-	uint32_t vocMask; // bit per base vocation id; 0 = any
-};
-constexpr uint32_t VOC_SORC = 1u << 1, VOC_DRUID = 1u << 2, VOC_PAL = 1u << 3, VOC_KNIGHT = 1u << 4;
-constexpr uint32_t VOC_ANY = 0;
+	// Potion table, mirroring data/scripts/actions/items/potions.lua. Restricted to entries that
+	// actually carry health/mana — which is what guarantees the flask the script creates is one of
+	// 283/284/285. The buff potions (7439/7440/7443/49271), the mana-shield potion (35563) and the
+	// transform flask (6558) have no flask field and are deliberately absent.
+	struct PotionDef {
+		uint16_t id;
+		uint32_t level;
+		bool heals;
+		bool restoresMana;
+		uint32_t vocMask; // bit per base vocation id; 0 = any
+	};
+	constexpr uint32_t VOC_SORC = 1u << 1, VOC_DRUID = 1u << 2, VOC_PAL = 1u << 3, VOC_KNIGHT = 1u << 4;
+	constexpr uint32_t VOC_ANY = 0;
 
-// Ordered weakest -> strongest so the picker can walk it backwards.
-constexpr PotionDef kPotions[] = {
-	{ 266,   0,  true,  false, VOC_ANY },                                  // health potion
-	{ 268,   0,  false, true,  VOC_ANY },                                  // mana potion
-	{ 236,  50,  true,  false, VOC_PAL | VOC_KNIGHT },                     // strong health
-	{ 237,  50,  false, true,  VOC_ANY },                                  // strong mana
-	{ 238,  80,  false, true,  VOC_SORC | VOC_DRUID | VOC_PAL },           // great mana
-	{ 239,  80,  true,  false, VOC_KNIGHT },                               // great health
-	{ 7642, 80,  true,  true,  VOC_PAL },                                  // great spirit
-	{ 7643, 130, true,  false, VOC_KNIGHT },                               // ultimate health
-	{ 23373, 130, false, true, VOC_SORC | VOC_DRUID },                     // ultimate mana
-	{ 23374, 130, true,  true, VOC_PAL },                                  // ultimate spirit
-	{ 23375, 200, true,  false, VOC_KNIGHT },                              // supreme health
-};
+	// Ordered weakest -> strongest so the picker can walk it backwards.
+	constexpr PotionDef kPotions[] = {
+		{ 266, 0, true, false, VOC_ANY }, // health potion
+		{ 268, 0, false, true, VOC_ANY }, // mana potion
+		{ 236, 50, true, false, VOC_PAL | VOC_KNIGHT }, // strong health
+		{ 237, 50, false, true, VOC_ANY }, // strong mana
+		{ 238, 80, false, true, VOC_SORC | VOC_DRUID | VOC_PAL }, // great mana
+		{ 239, 80, true, false, VOC_KNIGHT }, // great health
+		{ 7642, 80, true, true, VOC_PAL }, // great spirit
+		{ 7643, 130, true, false, VOC_KNIGHT }, // ultimate health
+		{ 23373, 130, false, true, VOC_SORC | VOC_DRUID }, // ultimate mana
+		{ 23374, 130, true, true, VOC_PAL }, // ultimate spirit
+		{ 23375, 200, true, false, VOC_KNIGHT }, // supreme health
+	};
 
-
-uint32_t vocBit(uint8_t baseVoc) {
-	return baseVoc >= 1 && baseVoc <= 4 ? (1u << baseVoc) : 0u;
-}
+	uint32_t vocBit(uint8_t baseVoc) {
+		return baseVoc >= 1 && baseVoc <= 4 ? (1u << baseVoc) : 0u;
+	}
 
 } // namespace
 
@@ -164,7 +165,7 @@ void BotEngine::buildConjureTables() {
 	const std::regex conjureRe(R"RX(conjureItem\s*\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+))RX");
 	const std::regex wordsRe(R"RX(spell:words\s*\(\s*"([^"]+)")RX");
 
-	for (const auto& entry : fs::directory_iterator(dir)) {
+	for (const auto &entry : fs::directory_iterator(dir)) {
 		if (!entry.is_regular_file() || entry.path().extension() != ".lua") {
 			continue;
 		}
@@ -185,7 +186,7 @@ void BotEngine::buildConjureTables() {
 		if (reagentId != 0 && reagentId != ITEM_BLANK_RUNE) {
 			continue;
 		}
-		const ItemType& it = Item::items[conjureId];
+		const ItemType &it = Item::items[conjureId];
 		if (!it.isRune() && it.weaponType != WEAPON_AMMO) {
 			continue; // wand of darkness et al
 		}
@@ -194,7 +195,7 @@ void BotEngine::buildConjureTables() {
 		}
 		const std::string words = m[1].str();
 
-		const auto& spell = g_spells().getInstantSpell(words);
+		const auto &spell = g_spells().getInstantSpell(words);
 		if (!spell) {
 			continue;
 		}
@@ -205,7 +206,7 @@ void BotEngine::buildConjureTables() {
 		cs.level = spell->getLevel();
 		// Promoted vocation ids are base+4; the registry keys on the promoted id (see
 		// pvpResolveHasteSpells, which reads the same map).
-		const auto& vocMap = spell->getVocMap();
+		const auto &vocMap = spell->getVocMap();
 		for (uint8_t baseVoc = 1; baseVoc <= 4; ++baseVoc) {
 			if (vocMap.find(static_cast<uint16_t>(baseVoc + 4)) != vocMap.end()) {
 				cs.vocMask |= vocBit(baseVoc);
@@ -219,15 +220,14 @@ void BotEngine::buildConjureTables() {
 
 	// Stable order — signatureConjure indexes into this by personality seed, and a directory
 	// iteration order change must not silently repoint every bot at a different spell.
-	std::sort(conjureSpells_.begin(), conjureSpells_.end(),
-		[](const ConjureSpell& a, const ConjureSpell& b) { return a.words < b.words; });
+	std::sort(conjureSpells_.begin(), conjureSpells_.end(), [](const ConjureSpell &a, const ConjureSpell &b) { return a.words < b.words; });
 
 	g_logger().info("[BotSupply] {} conjure spells discovered", conjureSpells_.size());
 }
 
 // The bot's one spell for the session. Deterministic from personalitySeed so it is stable while
 // the server runs and re-rolls on restart, exactly like the other personality-derived traits.
-const BotEngine::ConjureSpell* BotEngine::signatureConjure(const BotState& bot) const {
+const BotEngine::ConjureSpell* BotEngine::signatureConjure(const BotState &bot) const {
 	if (conjureSpells_.empty()) {
 		return nullptr;
 	}
@@ -236,10 +236,10 @@ const BotEngine::ConjureSpell* BotEngine::signatureConjure(const BotState& bot) 
 		return nullptr; // knights conjure nothing — correct
 	}
 	const int32_t level = bot.getPlayer() ? bot.getPlayer()->getLevel()
-	                                      : static_cast<int32_t>(bot.cachedLevel);
+										  : static_cast<int32_t>(bot.cachedLevel);
 
 	std::vector<const ConjureSpell*> eligible;
-	for (const auto& cs : conjureSpells_) {
+	for (const auto &cs : conjureSpells_) {
 		if ((cs.vocMask & bit) == 0) {
 			continue;
 		}
@@ -258,13 +258,15 @@ const BotEngine::ConjureSpell* BotEngine::signatureConjure(const BotState& bot) 
 // Potions + food
 // ============================================================================
 
-bool BotEngine::tryDrinkPotion(BotState& bot, bool force, bool preferMana, std::string* outMsg) {
+bool BotEngine::tryDrinkPotion(BotState &bot, bool force, bool preferMana, std::string* outMsg) {
 	auto player = bot.getPlayer();
 	if (!player) {
-		if (outMsg) *outMsg = "no player object (hibernated?)";
+		if (outMsg) {
+			*outMsg = "no player object (hibernated?)";
+		}
 		return false;
 	}
-	const auto& cfg = livenessCfg_;
+	const auto &cfg = livenessCfg_;
 	const int64_t now = OTSYS_TIME();
 
 	if (!force) {
@@ -297,10 +299,16 @@ bool BotEngine::tryDrinkPotion(BotState& bot, bool force, bool preferMana, std::
 	const uint32_t level = player->getLevel();
 	auto pickPotion = [&](bool needHeal, bool needMana) -> const PotionDef* {
 		for (int i = static_cast<int>(std::size(kPotions)) - 1; i >= 0; --i) {
-			const PotionDef& p = kPotions[i];
-			if (level < p.level) continue;
-			if (p.vocMask != VOC_ANY && (p.vocMask & bit) == 0) continue;
-			if (!((p.heals && needHeal) || (p.restoresMana && needMana))) continue;
+			const PotionDef &p = kPotions[i];
+			if (level < p.level) {
+				continue;
+			}
+			if (p.vocMask != VOC_ANY && (p.vocMask & bit) == 0) {
+				continue;
+			}
+			if (!((p.heals && needHeal) || (p.restoresMana && needMana))) {
+				continue;
+			}
 			return &p;
 		}
 		return nullptr;
@@ -311,12 +319,16 @@ bool BotEngine::tryDrinkPotion(BotState& bot, bool force, bool preferMana, std::
 		pick = pickPotion(true, true);
 	}
 	if (!pick) {
-		if (outMsg) *outMsg = "no potion this bot's level/vocation can drink";
+		if (outMsg) {
+			*outMsg = "no potion this bot's level/vocation can drink";
+		}
 		return false;
 	}
 	auto potion = g_game().findItemOfType(player, pick->id, true, -1);
 	if (!potion) {
-		if (outMsg) *outMsg = fmt::format("potion {} not in inventory", pick->id);
+		if (outMsg) {
+			*outMsg = fmt::format("potion {} not in inventory", pick->id);
+		}
 		return false;
 	}
 	// fromPos MUST be the 0xFFFF container sentinel, not the item's map position. potions.lua
@@ -330,24 +342,29 @@ bool BotEngine::tryDrinkPotion(BotState& bot, bool force, bool preferMana, std::
 	// Target self by passing the player as the trailing creature argument — Action::getTarget
 	// returns it directly, satisfying potions.lua's `target:isPlayer()` with no stackpos work.
 	if (!g_actions().useItemEx(player, fromPos, player->getPosition(), 0, potion, false, player)) {
-		if (outMsg) *outMsg = fmt::format("useItemEx refused potion {} (exhausted?)", pick->id);
+		if (outMsg) {
+			*outMsg = fmt::format("useItemEx refused potion {} (exhausted?)", pick->id);
+		}
 		return false;
 	}
 	s_nextPotionMs[bot.guid] = now + std::max(1000, cfg.potionMinIntervalMs);
-	const std::string msg = fmt::format("drank potion {} (hp={}/{} mana={}/{})", pick->id,
-		player->getHealth(), player->getMaxHealth(), player->getMana(), player->getMaxMana());
+	const std::string msg = fmt::format("drank potion {} (hp={}/{} mana={}/{})", pick->id, player->getHealth(), player->getMaxHealth(), player->getMana(), player->getMaxMana());
 	castLog(bot, "SUPPLY: " + msg);
-	if (outMsg) *outMsg = msg;
+	if (outMsg) {
+		*outMsg = msg;
+	}
 	return true;
 }
 
-bool BotEngine::tryEatFood(BotState& bot, bool force, std::string* outMsg) {
+bool BotEngine::tryEatFood(BotState &bot, bool force, std::string* outMsg) {
 	auto player = bot.getPlayer();
 	if (!player) {
-		if (outMsg) *outMsg = "no player object (hibernated?)";
+		if (outMsg) {
+			*outMsg = "no player object (hibernated?)";
+		}
 		return false;
 	}
-	const auto& cfg = livenessCfg_;
+	const auto &cfg = livenessCfg_;
 	const int64_t now = OTSYS_TIME();
 
 	if (!force) {
@@ -362,7 +379,7 @@ bool BotEngine::tryEatFood(BotState& bot, bool force, std::string* outMsg) {
 		// Pre-check fullness the way foods.lua does, so the automatic path never triggers its
 		// "You are full." branch — that would be a visible non-action. A forced eat skips the
 		// check and lets the script answer, which is what an admin testing it wants to see.
-		if (const auto& cond = player->getCondition(CONDITION_REGENERATION, CONDITIONID_DEFAULT)) {
+		if (const auto &cond = player->getCondition(CONDITION_REGENERATION, CONDITIONID_DEFAULT)) {
 			if ((cond->getTicks() / 1000 + 60 * 12) >= 1200) {
 				return false;
 			}
@@ -372,21 +389,27 @@ bool BotEngine::tryEatFood(BotState& bot, bool force, std::string* outMsg) {
 	const uint16_t foodId = kBotFoods[uniform_random(0, static_cast<int32_t>(std::size(kBotFoods)) - 1)];
 	auto food = g_game().findItemOfType(player, foodId, true, -1);
 	if (!food) {
-		if (outMsg) *outMsg = fmt::format("food {} not in inventory", foodId);
+		if (outMsg) {
+			*outMsg = fmt::format("food {} not in inventory", foodId);
+		}
 		return false;
 	}
 	if (!g_actions().useItem(player, player->getPosition(), 0, food, false)) {
-		if (outMsg) *outMsg = fmt::format("useItem refused food {}", foodId);
+		if (outMsg) {
+			*outMsg = fmt::format("useItem refused food {}", foodId);
+		}
 		return false;
 	}
 	s_nextFoodMs[bot.guid] = now + std::max(1000, cfg.foodMinIntervalMs);
 	const std::string msg = fmt::format("ate food {}", foodId);
 	castLog(bot, "SUPPLY: " + msg);
-	if (outMsg) *outMsg = msg;
+	if (outMsg) {
+		*outMsg = msg;
+	}
 	return true;
 }
 
-void BotEngine::maybeUseSupplies(BotState& bot) {
+void BotEngine::maybeUseSupplies(BotState &bot) {
 	// The outer loop already skipped inactive and hibernated bots before calling us, but it does
 	// not null-check the Player (the adjacent mana-restore block does its own check too).
 	if (!bot.getPlayer()) {
@@ -400,10 +423,12 @@ void BotEngine::maybeUseSupplies(BotState& bot) {
 // Rune crafting
 // ============================================================================
 
-bool BotEngine::tryCraftRune(BotState& bot, bool force, std::string* outMsg) {
+bool BotEngine::tryCraftRune(BotState &bot, bool force, std::string* outMsg) {
 	auto player = bot.getPlayer();
 	if (!player) {
-		if (outMsg) *outMsg = "no player object (hibernated?)";
+		if (outMsg) {
+			*outMsg = "no player object (hibernated?)";
+		}
 		return false;
 	}
 	// "Any awake state EXCEPT hunting." PARTY is a party hunt, so it counts as hunting. This
@@ -414,7 +439,9 @@ bool BotEngine::tryCraftRune(BotState& bot, bool force, std::string* outMsg) {
 	    // so the PARTY/partyHuntId pair above misses it entirely. Being SELECTED here is the
 	    // problem, not merely being walked: the errand claims resources and fights the walk.
 	    || s_rvMember.count(bot.guid) > 0 || s_partyLeaderId.count(bot.guid) > 0) {
-		if (outMsg) *outMsg = "bot is hunting — rune crafting is excluded while hunting";
+		if (outMsg) {
+			*outMsg = "bot is hunting — rune crafting is excluded while hunting";
+		}
 		return false;
 	}
 	if (!force) {
@@ -460,7 +487,7 @@ bool BotEngine::tryCraftRune(BotState& bot, bool force, std::string* outMsg) {
 		}
 	}
 
-	const auto& cfg = livenessCfg_;
+	const auto &cfg = livenessCfg_;
 	const int64_t now = OTSYS_TIME();
 	if (!force) {
 		auto it = s_nextRuneCraftMs.find(bot.guid);
@@ -482,14 +509,18 @@ bool BotEngine::tryCraftRune(BotState& bot, bool force, std::string* outMsg) {
 		}
 		return false;
 	}
-	const auto& spell = g_spells().getInstantSpell(cs->words);
+	const auto &spell = g_spells().getInstantSpell(cs->words);
 	if (!spell) {
-		if (outMsg) *outMsg = fmt::format("spell '{}' not in registry", cs->words);
+		if (outMsg) {
+			*outMsg = fmt::format("spell '{}' not in registry", cs->words);
+		}
 		return false;
 	}
 	if (player->hasCondition(CONDITION_SPELLCOOLDOWN, spell->getSpellId())
 	    || player->hasCondition(CONDITION_SPELLGROUPCOOLDOWN, spell->getGroup())) {
-		if (outMsg) *outMsg = fmt::format("'{}' still on cooldown", cs->words);
+		if (outMsg) {
+			*outMsg = fmt::format("'{}' still on cooldown", cs->words);
+		}
 		return false;
 	}
 	// Mana: an idle bot's mana pool is otherwise unused, and running dry would make crafting
@@ -497,7 +528,9 @@ bool BotEngine::tryCraftRune(BotState& bot, bool force, std::string* outMsg) {
 	const uint32_t manaCost = spell->getManaCost(player);
 	if (player->getMana() < manaCost) {
 		if (!cfg.runeCraftRefillMana && !force) {
-			if (outMsg) *outMsg = "not enough mana and botRuneCraftRefillMana is off";
+			if (outMsg) {
+				*outMsg = "not enough mana and botRuneCraftRefillMana is off";
+			}
 			return false;
 		}
 		player->mana = player->getMaxMana();
@@ -505,8 +538,10 @@ bool BotEngine::tryCraftRune(BotState& bot, bool force, std::string* outMsg) {
 	}
 
 	std::string words = cs->words;
-	if (g_spells().playerSaySpell(player, words) != TALKACTION_BREAK) {
-		if (outMsg) *outMsg = fmt::format("playerSaySpell refused '{}'", words);
+	if (g_spells().playerSaySpell(player, words, asLowerCaseString(words)) != TALKACTION_BREAK) {
+		if (outMsg) {
+			*outMsg = fmt::format("playerSaySpell refused '{}'", words);
+		}
 		return false;
 	}
 	player->saySpell(TALKTYPE_SAY, words, false);
@@ -517,17 +552,17 @@ bool BotEngine::tryCraftRune(BotState& bot, bool force, std::string* outMsg) {
 	{
 		const auto it = s_idleStationary.find(bot.guid);
 		const int64_t idleMs = (it != s_idleStationary.end() && it->second.since != 0)
-			? OTSYS_TIME() - it->second.since : 0;
-		g_logger().info("[BotRune] guid={} name='{}' cast '{}' (item={}) state={} idleMs={} fishing={} forced={}",
-		                bot.guid, bot.name, words, cs->conjureId,
-		                static_cast<int>(bot.state), idleMs,
-		                isAmbientFishing(bot.guid) ? 1 : 0, force ? 1 : 0);
+			? OTSYS_TIME() - it->second.since
+			: 0;
+		g_logger().info("[BotRune] guid={} name='{}' cast '{}' (item={}) state={} idleMs={} fishing={} forced={}", bot.guid, bot.name, words, cs->conjureId, static_cast<int>(bot.state), idleMs, isAmbientFishing(bot.guid) ? 1 : 0, force ? 1 : 0);
 	}
-	if (outMsg) *outMsg = msg;
+	if (outMsg) {
+		*outMsg = msg;
+	}
 	return true;
 }
 
-bool BotEngine::maybeCraftRunes(BotState& bot) {
+bool BotEngine::maybeCraftRunes(BotState &bot) {
 	return tryCraftRune(bot, /*force=*/false);
 }
 
@@ -539,8 +574,8 @@ bool BotEngine::maybeCraftRunes(BotState& bot) {
 // every state. A clock that only ticked in IDLE/DWELLING would go stale exactly when a bot
 // leaves them, which is why BotState::fidgetStationarySince (maintained inside maybeFidgetDrop,
 // reached only from doIdle/doDwelling) could not be reused for this.
-void BotEngine::updateIdleStationaryClock(BotState& bot) {
-	auto& rec = s_idleStationary[bot.guid];
+void BotEngine::updateIdleStationaryClock(BotState &bot) {
+	auto &rec = s_idleStationary[bot.guid];
 
 	auto player = bot.getPlayer();
 	const bool idleState = player
@@ -553,7 +588,7 @@ void BotEngine::updateIdleStationaryClock(BotState& bot) {
 		&& bot.fcState == FloorChangeState::NONE
 		&& player->listWalkDir.empty()
 		// Any pending errand. A bot walking to a depot locker or following a city route is not
-		// idling even in the tick where its walk queue happens to be empty.
+	    // idling even in the tick where its walk queue happens to be empty.
 		&& !bot.hasWalkTarget && !bot.followingCityRoute && !bot.hasDepotTarget;
 
 	// THE load-bearing check. Between two path chunks a walking bot has an empty listWalkDir for
@@ -570,7 +605,7 @@ void BotEngine::updateIdleStationaryClock(BotState& bot) {
 	rec.at = bot.currentPos;
 }
 
-bool BotEngine::isIdleInPlaceFor(const BotState& bot, int64_t ms) const {
+bool BotEngine::isIdleInPlaceFor(const BotState &bot, int64_t ms) const {
 	const auto it = s_idleStationary.find(bot.guid);
 	if (it == s_idleStationary.end() || it->second.since == 0) {
 		return false;
@@ -584,60 +619,60 @@ bool BotEngine::isIdleInPlaceFor(const BotState& bot, int64_t ms) const {
 
 namespace {
 
-// Spells that survive every structural filter below but must still never be cast.
-//
-// ONE entry, and it earns its place: exani tera moves the bot a full floor. Every other hazard
-// in the datapack is caught structurally (levitate and the summons by hasParam, challenge and
-// mass healing by selfTarget, the wheel avatars by needLearn, the focus combat buffs by
-// secondaryGroup). A floor-changing teleport is also exactly the class of unexpected jump the
-// route-cursor logic in bot_tick.cpp has to repair, so blocking it keeps this feature out of
-// that machinery entirely.
-//
-// exana vita (cancel magic shield) is here by explicit product decision, not for safety: it
-// would sit in the same pool as utamo vita and undo it. utana vid (invisible) and exana ina
-// (cancel invisibility) are deliberately NOT blocked — an invisible bot breaks nothing.
-bool isSupportSpellBlocked(const std::string& words) {
-	return words == "exani tera"    // magic rope — teleports the bot up a floor
-	    || words == "exana vita";   // cancel magic shield — would undo utamo vita
-}
+	// Spells that survive every structural filter below but must still never be cast.
+	//
+	// ONE entry, and it earns its place: exani tera moves the bot a full floor. Every other hazard
+	// in the datapack is caught structurally (levitate and the summons by hasParam, challenge and
+	// mass healing by selfTarget, the wheel avatars by needLearn, the focus combat buffs by
+	// secondaryGroup). A floor-changing teleport is also exactly the class of unexpected jump the
+	// route-cursor logic in bot_tick.cpp has to repair, so blocking it keeps this feature out of
+	// that machinery entirely.
+	//
+	// exana vita (cancel magic shield) is here by explicit product decision, not for safety: it
+	// would sit in the same pool as utamo vita and undo it. utana vid (invisible) and exana ina
+	// (cancel invisibility) are deliberately NOT blocked — an invisible bot breaks nothing.
+	bool isSupportSpellBlocked(const std::string &words) {
+		return words == "exani tera" // magic rope — teleports the bot up a floor
+			|| words == "exana vita"; // cancel magic shield — would undo utamo vita
+	}
 
-// Every `spell:words(...)` declared by a script under `dir`, recursively.
-//
-// DIRECTORY IS THE SIGNAL, and it has to be: the whole of data/scripts/spells/conjuring/ and
-// data/scripts/spells/party/ declares group("support") + isSelfTarget(true), so nothing in the
-// registry distinguishes them from a haste. Found live on first deploy — a level-1200 paladin's
-// pool came back with exevo con / exevo con flam / exevo con grav / exevo con hur / exevo con
-// mort / exevo con pox / exevo con vis / exevo gran con grav / exevo infir con in it, i.e. the
-// bot would have conjured ammunition while walking across town, which is precisely the thing
-// this whole change exists to stop. enchant_spear (exeta con) is worse than cosmetic: it
-// CONSUMES a real spear per cast (reagent 3277, which is why buildConjureTables rejects it too).
-//
-// Sweeping the directory rather than listing words means a datapack addition is excluded
-// automatically instead of silently joining the pool.
-std::unordered_set<std::string> collectSpellWordsInDir(const std::string& dir) {
-	std::unordered_set<std::string> out;
-	namespace fs = std::filesystem;
-	if (!fs::exists(dir)) {
-		g_logger().warn("[BotSupply] spell dir '{}' not found — support pool may be over-inclusive", dir);
+	// Every `spell:words(...)` declared by a script under `dir`, recursively.
+	//
+	// DIRECTORY IS THE SIGNAL, and it has to be: the whole of data/scripts/spells/conjuring/ and
+	// data/scripts/spells/party/ declares group("support") + isSelfTarget(true), so nothing in the
+	// registry distinguishes them from a haste. Found live on first deploy — a level-1200 paladin's
+	// pool came back with exevo con / exevo con flam / exevo con grav / exevo con hur / exevo con
+	// mort / exevo con pox / exevo con vis / exevo gran con grav / exevo infir con in it, i.e. the
+	// bot would have conjured ammunition while walking across town, which is precisely the thing
+	// this whole change exists to stop. enchant_spear (exeta con) is worse than cosmetic: it
+	// CONSUMES a real spear per cast (reagent 3277, which is why buildConjureTables rejects it too).
+	//
+	// Sweeping the directory rather than listing words means a datapack addition is excluded
+	// automatically instead of silently joining the pool.
+	std::unordered_set<std::string> collectSpellWordsInDir(const std::string &dir) {
+		std::unordered_set<std::string> out;
+		namespace fs = std::filesystem;
+		if (!fs::exists(dir)) {
+			g_logger().warn("[BotSupply] spell dir '{}' not found — support pool may be over-inclusive", dir);
+			return out;
+		}
+		const std::regex wordsRe(R"RX(spell:words\s*\(\s*"([^"]+)")RX");
+		for (const auto &entry : fs::recursive_directory_iterator(dir)) {
+			if (!entry.is_regular_file() || entry.path().extension() != ".lua") {
+				continue;
+			}
+			std::ifstream file(entry.path());
+			if (!file.is_open()) {
+				continue;
+			}
+			const std::string content((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+			std::smatch m;
+			if (std::regex_search(content, m, wordsRe)) {
+				out.insert(m[1].str());
+			}
+		}
 		return out;
 	}
-	const std::regex wordsRe(R"RX(spell:words\s*\(\s*"([^"]+)")RX");
-	for (const auto& entry : fs::recursive_directory_iterator(dir)) {
-		if (!entry.is_regular_file() || entry.path().extension() != ".lua") {
-			continue;
-		}
-		std::ifstream file(entry.path());
-		if (!file.is_open()) {
-			continue;
-		}
-		const std::string content((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-		std::smatch m;
-		if (std::regex_search(content, m, wordsRe)) {
-			out.insert(m[1].str());
-		}
-	}
-	return out;
-}
 
 } // namespace
 
@@ -646,7 +681,7 @@ std::unordered_set<std::string> collectSpellWordsInDir(const std::string& dir) {
 // self-target, aggressive, param/target/learn/weapon requirements, level, vocations, cooldown —
 // is already on the registry object.
 void BotEngine::buildSupportSpellTables() {
-	for (auto& v : resolvedSupport_) {
+	for (auto &v : resolvedSupport_) {
 		v.clear();
 	}
 
@@ -671,17 +706,17 @@ void BotEngine::buildSupportSpellTables() {
 
 	std::unordered_set<std::string> ladderLongCd;
 	for (uint8_t baseVoc = 1; baseVoc <= 4; ++baseVoc) {
-		for (const auto& hs : getHealSpells(baseVoc)) {
+		for (const auto &hs : getHealSpells(baseVoc)) {
 			// Read the cooldown from the LIVE registry, not from hs.cd: the hardcoded table can
 			// drift from the Lua, and the live value is the one the condition is built from.
-			const auto& spell = g_spells().getInstantSpell(hs.name);
+			const auto &spell = g_spells().getInstantSpell(hs.name);
 			if (spell && spell->getCooldown() > static_cast<uint32_t>(HEAL_LONG_CD_THRESHOLD_S) * 1000) {
 				ladderLongCd.insert(hs.name);
 			}
 		}
 	}
 
-	for (const auto& [words, spell] : g_spells().getInstantSpells()) {
+	for (const auto &[words, spell] : g_spells().getInstantSpells()) {
 		if (!spell || words.empty() || words[0] == '#') {
 			continue; // monster/internal spells register as "#####462"
 		}
@@ -720,7 +755,7 @@ void BotEngine::buildSupportSpellTables() {
 		ss.level = spell->getLevel();
 		// Promoted vocation ids are base+4; the registry keys on the promoted id. This also
 		// excludes the monk-only spells (monk 9 / exalted monk 10) for free.
-		const auto& vocMap = spell->getVocMap();
+		const auto &vocMap = spell->getVocMap();
 		for (uint8_t baseVoc = 1; baseVoc <= 4; ++baseVoc) {
 			if (vocMap.find(static_cast<uint16_t>(baseVoc + 4)) != vocMap.end()) {
 				ss.vocMask |= vocBit(baseVoc);
@@ -742,20 +777,19 @@ void BotEngine::buildSupportSpellTables() {
 	}
 
 	// Stable order so a registry iteration change cannot silently reshuffle what each bot rolls.
-	for (auto& v : resolvedSupport_) {
-		std::sort(v.begin(), v.end(),
-			[](const SupportSpell& a, const SupportSpell& b) { return a.words < b.words; });
+	for (auto &v : resolvedSupport_) {
+		std::sort(v.begin(), v.end(), [](const SupportSpell &a, const SupportSpell &b) { return a.words < b.words; });
 	}
 
-	g_logger().info("[BotSupply] support spells discovered: sorc={} druid={} pal={} knight={}",
-	                resolvedSupport_[1].size(), resolvedSupport_[2].size(),
-	                resolvedSupport_[3].size(), resolvedSupport_[4].size());
+	g_logger().info("[BotSupply] support spells discovered: sorc={} druid={} pal={} knight={}", resolvedSupport_[1].size(), resolvedSupport_[2].size(), resolvedSupport_[3].size(), resolvedSupport_[4].size());
 }
 
-bool BotEngine::trySupportSpell(BotState& bot, bool force, std::string* outMsg) {
+bool BotEngine::trySupportSpell(BotState &bot, bool force, std::string* outMsg) {
 	auto player = bot.getPlayer();
 	if (!player) {
-		if (outMsg) *outMsg = "no player object (hibernated?)";
+		if (outMsg) {
+			*outMsg = "no player object (hibernated?)";
+		}
 		return false;
 	}
 	// "Any awake state EXCEPT hunting", inherited verbatim from what rune crafting used to be.
@@ -767,7 +801,9 @@ bool BotEngine::trySupportSpell(BotState& bot, bool force, std::string* outMsg) 
 	    // so the PARTY/partyHuntId pair above misses it entirely. Being SELECTED here is the
 	    // problem, not merely being walked: the errand claims resources and fights the walk.
 	    || s_rvMember.count(bot.guid) > 0 || s_partyLeaderId.count(bot.guid) > 0) {
-		if (outMsg) *outMsg = "bot is hunting — support spells are excluded while hunting";
+		if (outMsg) {
+			*outMsg = "bot is hunting — support spells are excluded while hunting";
+		}
 		return false;
 	}
 	if (!force) {
@@ -784,7 +820,7 @@ bool BotEngine::trySupportSpell(BotState& bot, bool force, std::string* outMsg) 
 		// listWalkDir is deliberately NOT checked — casting while walking is the point.
 	}
 
-	const auto& cfg = livenessCfg_;
+	const auto &cfg = livenessCfg_;
 	const int64_t now = OTSYS_TIME();
 	if (!force) {
 		auto it = s_nextSupportSpellMs.find(bot.guid);
@@ -803,12 +839,16 @@ bool BotEngine::trySupportSpell(BotState& bot, bool force, std::string* outMsg) 
 
 	const uint8_t baseVoc = getBaseVocation(bot.vocationId);
 	if (baseVoc < 1 || baseVoc > 4) {
-		if (outMsg) *outMsg = fmt::format("no support pool for vocation {}", bot.vocationId);
+		if (outMsg) {
+			*outMsg = fmt::format("no support pool for vocation {}", bot.vocationId);
+		}
 		return false;
 	}
-	const auto& pool = resolvedSupport_[baseVoc];
+	const auto &pool = resolvedSupport_[baseVoc];
 	if (pool.empty()) {
-		if (outMsg) *outMsg = "support pool is empty (see [BotSupply] at startup)";
+		if (outMsg) {
+			*outMsg = "support pool is empty (see [BotSupply] at startup)";
+		}
 		return false;
 	}
 
@@ -818,11 +858,11 @@ bool BotEngine::trySupportSpell(BotState& bot, bool force, std::string* outMsg) 
 	const int32_t level = player->getLevel();
 	std::vector<const SupportSpell*> eligible;
 	eligible.reserve(pool.size());
-	for (const auto& ss : pool) {
+	for (const auto &ss : pool) {
 		if (level < static_cast<int32_t>(ss.level)) {
 			continue;
 		}
-		const auto& spell = g_spells().getInstantSpell(ss.words);
+		const auto &spell = g_spells().getInstantSpell(ss.words);
 		if (!spell) {
 			continue;
 		}
@@ -837,36 +877,37 @@ bool BotEngine::trySupportSpell(BotState& bot, bool force, std::string* outMsg) 
 	}
 	if (eligible.empty()) {
 		if (outMsg) {
-			*outMsg = fmt::format("no castable support spell right now ({} in pool, level {})",
-				pool.size(), level);
+			*outMsg = fmt::format("no castable support spell right now ({} in pool, level {})", pool.size(), level);
 		}
 		return false;
 	}
 
 	const SupportSpell* pick = eligible[uniform_random(0, static_cast<int32_t>(eligible.size()) - 1)];
 	std::string words = pick->words;
-	if (g_spells().playerSaySpell(player, words) != TALKACTION_BREAK) {
-		if (outMsg) *outMsg = fmt::format("playerSaySpell refused '{}'", words);
+	if (g_spells().playerSaySpell(player, words, asLowerCaseString(words)) != TALKACTION_BREAK) {
+		if (outMsg) {
+			*outMsg = fmt::format("playerSaySpell refused '{}'", words);
+		}
 		return false;
 	}
 	player->saySpell(TALKTYPE_SAY, words, false);
 	castLog(bot, "SUPPORT: " + words);
 	// state is logged on purpose: acceptance is "lines appear for TRAVELING/IDLE/DWELLING and
 	// NEVER for HUNTING/PARTY", which has to be checkable from journalctl alone.
-	g_logger().info("[BotSupport] guid={} name='{}' cast '{}' state={} eligible={}/{} forced={}",
-	                bot.guid, bot.name, words, static_cast<int>(bot.state),
-	                eligible.size(), pool.size(), force ? 1 : 0);
-	if (outMsg) *outMsg = words;
+	g_logger().info("[BotSupport] guid={} name='{}' cast '{}' state={} eligible={}/{} forced={}", bot.guid, bot.name, words, static_cast<int>(bot.state), eligible.size(), pool.size(), force ? 1 : 0);
+	if (outMsg) {
+		*outMsg = words;
+	}
 	return true;
 }
 
-bool BotEngine::maybeSupportSpell(BotState& bot) {
+bool BotEngine::maybeSupportSpell(BotState &bot) {
 	return trySupportSpell(bot, /*force=*/false);
 }
 
 // `/cavebot <bot> supportlist`. Shows the whole pool with a per-entry verdict so a wrong
 // vocation or level filter is visible without waiting for a cast that never comes.
-std::string BotEngine::describeSupportPool(const BotState& bot) const {
+std::string BotEngine::describeSupportPool(const BotState &bot) const {
 	auto player = bot.getPlayer();
 	if (!player) {
 		return "bot has no player object — wake it first";
@@ -875,18 +916,17 @@ std::string BotEngine::describeSupportPool(const BotState& bot) const {
 	if (baseVoc < 1 || baseVoc > 4) {
 		return fmt::format("no support pool for vocation {}", bot.vocationId);
 	}
-	const auto& pool = resolvedSupport_[baseVoc];
+	const auto &pool = resolvedSupport_[baseVoc];
 	if (pool.empty()) {
 		return "support pool is empty (see [BotSupply] at startup)";
 	}
 
 	const int32_t level = player->getLevel();
-	std::string out = fmt::format("[SUPPORT] '{}' voc={} level={} pool={}\n",
-		bot.name, bot.vocationId, level, pool.size());
+	std::string out = fmt::format("[SUPPORT] '{}' voc={} level={} pool={}\n", bot.name, bot.vocationId, level, pool.size());
 	uint32_t ready = 0;
-	for (const auto& ss : pool) {
+	for (const auto &ss : pool) {
 		const char* why = "READY";
-		const auto& spell = g_spells().getInstantSpell(ss.words);
+		const auto &spell = g_spells().getInstantSpell(ss.words);
 		const uint32_t mana = spell ? spell->getManaCost(player) : 0;
 		if (level < static_cast<int32_t>(ss.level)) {
 			why = "level";
@@ -910,7 +950,7 @@ std::string BotEngine::describeSupportPool(const BotState& bot) const {
 // Send the bot fishing right now, exactly as a winning POI reroll would. Used by
 // `/cavebot <bot> fish` so the behaviour can be exercised without waiting out the weighted
 // reroll lottery.
-bool BotEngine::forceFishingTrip(BotState& bot, std::string& outMsg) {
+bool BotEngine::forceFishingTrip(BotState &bot, std::string &outMsg) {
 	auto player = bot.getPlayer();
 	if (!player) {
 		outMsg = "bot has no player object — wake it first";
@@ -931,24 +971,21 @@ bool BotEngine::forceFishingTrip(BotState& bot, std::string& outMsg) {
 	}
 	FishingSpot spot;
 	if (!selectFishingSpot(bot, spot)) {
-		outMsg = fmt::format("no fishing spot within {} tiles of ({},{},{}) for town {}",
-			livenessCfg_.fishMaxDist, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
-			findNearestTown(bot.currentPos));
+		outMsg = fmt::format("no fishing spot within {} tiles of ({},{},{}) for town {}", livenessCfg_.fishMaxDist, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, findNearestTown(bot.currentPos));
 		return false;
 	}
 
 	// Respect the same claim the natural reroll honours — forcing a trip should not let an admin
 	// walk two bots onto the same water either.
 	if (isFishSpotClaimed(spot, bot.guid)) {
-		outMsg = fmt::format("water ({},{},{}) is claimed by another bot — try again shortly",
-			spot.water.x, spot.water.y, spot.water.z);
+		outMsg = fmt::format("water ({},{},{}) is claimed by another bot — try again shortly", spot.water.x, spot.water.y, spot.water.z);
 		return false;
 	}
 
 	// Drop whatever it was doing, then set up the same state the reroll's POI branch sets.
-	clearFishingRun(bot.guid);        // also releases any claim THIS bot still held
+	clearFishingRun(bot.guid); // also releases any claim THIS bot still held
 	claimFishingSpot(bot.guid, spot); // AFTER clearFishingRun, which would drop it right back
-	bot.stopCooldownUntil = 0;   // a prior `stop` would otherwise block the arrival reroll
+	bot.stopCooldownUntil = 0; // a prior `stop` would otherwise block the arrival reroll
 	bot.followingCityRoute = false;
 	bot.cityRouteWps.clear();
 	bot.cityRouteIdx = 0;
@@ -956,20 +993,18 @@ bool BotEngine::forceFishingTrip(BotState& bot, std::string& outMsg) {
 	bot.pendingNavDest.clear();
 	bot.pathFailCount = 0;
 
-	s_pendingFishSpot[bot.guid] = spot;   // arrival uses THIS pair, not a re-derived one
-	auto& poi = s_forcedFishPoi[bot.guid];
+	s_pendingFishSpot[bot.guid] = spot; // arrival uses THIS pair, not a re-derived one
+	auto &poi = s_forcedFishPoi[bot.guid];
 	poi = BotPOI { "_fishing", spot.stand, POIType::WATER };
 	bot.walkTarget = spot.stand;
 	bot.hasWalkTarget = true;
 	bot.currentPOI = &poi;
-	bot.state = BotAIState::IDLE;   // POI arrival is handled in doIdle, not doDwelling
+	bot.state = BotAIState::IDLE; // POI arrival is handled in doIdle, not doDwelling
 	s_plannerWalk[bot.guid] = bot.walkTarget;
 
-	outMsg = fmt::format("walking to fish at stand ({},{},{}) water ({},{},{})",
-		spot.stand.x, spot.stand.y, spot.stand.z, spot.water.x, spot.water.y, spot.water.z);
+	outMsg = fmt::format("walking to fish at stand ({},{},{}) water ({},{},{})", spot.stand.x, spot.stand.y, spot.stand.z, spot.water.x, spot.water.y, spot.water.z);
 	castLog(bot, "FISH: " + outMsg);
-	g_logger().info("[BotFish] guid={} name='{}' FORCED trip -> stand ({},{},{})",
-	                bot.guid, bot.name, spot.stand.x, spot.stand.y, spot.stand.z);
+	g_logger().info("[BotFish] guid={} name='{}' FORCED trip -> stand ({},{},{})", bot.guid, bot.name, spot.stand.x, spot.stand.y, spot.stand.z);
 	return true;
 }
 
@@ -1030,7 +1065,7 @@ bool BotEngine::forceFishingTrip(BotState& bot, std::string& outMsg) {
 // stall detector (plannerWalkBlocked currently only fires when listWalkDir is non-empty, which
 // misses this exact "started with an empty queue" signature) would close the gap for real, but that
 // is a planScopedWalk-level fix shared with NPC visits, not a fishing-selection one.
-bool BotEngine::selectFishingSpot(const BotState& bot, FishingSpot& out) const {
+bool BotEngine::selectFishingSpot(const BotState &bot, FishingSpot &out) const {
 	// P1 — same floor, live scan.
 	if (findNearbyFishingSpot(bot.currentPos, FISH_LOCAL_RADIUS, out)) {
 		return true;
@@ -1046,8 +1081,8 @@ bool BotEngine::selectFishingSpot(const BotState& bot, FishingSpot& out) const {
 	if (it == fishingSpots_.end() || it->second.empty()) {
 		return false;
 	}
-	const auto& spots = it->second;
-	const auto& cfg = livenessCfg_;
+	const auto &spots = it->second;
+	const auto &cfg = livenessCfg_;
 	// The effective cross-floor ceiling: the TIGHTER of the two configured caps. Hoisted to a name
 	// because P3's floor loop below needs to walk exactly this same range, not just gate on it.
 	const int32_t zBand = std::max(0, std::min(cfg.fishZBand, cfg.fishMaxDz));
@@ -1061,10 +1096,13 @@ bool BotEngine::selectFishingSpot(const BotState& bot, FishingSpot& out) const {
 	//
 	// This gathers BOTH same-floor and cross-floor candidates (P2 and P4's raw material) in one
 	// pass; which of the two `eligible` ends up serving is decided by haveSameFloor below.
-	struct Ranked { const FishingSpot* spot; int32_t dist; };
+	struct Ranked {
+		const FishingSpot* spot;
+		int32_t dist;
+	};
 	std::vector<Ranked> eligible;
 	eligible.reserve(spots.size());
-	for (const auto& s : spots) {
+	for (const auto &s : spots) {
 		const int32_t dz = std::abs(static_cast<int32_t>(s.stand.z) - static_cast<int32_t>(bot.currentPos.z));
 		if (dz != 0) {
 			// Cross-floor needs the portal graph; without it the planner cannot decompose the
@@ -1075,7 +1113,8 @@ bool BotEngine::selectFishingSpot(const BotState& bot, FishingSpot& out) const {
 		}
 		const int32_t d = std::max(
 			std::abs(static_cast<int32_t>(s.stand.x) - static_cast<int32_t>(bot.currentPos.x)),
-			std::abs(static_cast<int32_t>(s.stand.y) - static_cast<int32_t>(bot.currentPos.y)));
+			std::abs(static_cast<int32_t>(s.stand.y) - static_cast<int32_t>(bot.currentPos.y))
+		);
 		if (d > cfg.fishMaxDist) {
 			continue;
 		}
@@ -1089,12 +1128,11 @@ bool BotEngine::selectFishingSpot(const BotState& bot, FishingSpot& out) const {
 	// outright and P3 below never runs. A player fishes at the water in front of them rather than
 	// descending to another level; see this function's own header for the full cross-floor
 	// discipline (P2 before P3, and why).
-	const bool haveSameFloor = std::any_of(eligible.begin(), eligible.end(),
-		[&](const Ranked& r) { return r.spot->stand.z == bot.currentPos.z; });
+	const bool haveSameFloor = std::any_of(eligible.begin(), eligible.end(), [&](const Ranked &r) { return r.spot->stand.z == bot.currentPos.z; });
 	if (haveSameFloor) {
 		// P2 — same floor, prebuilt index. `eligible` narrows to same-floor survivors; picked by
 		// the shared sort+pick at the bottom.
-		std::erase_if(eligible, [&](const Ranked& r) { return r.spot->stand.z != bot.currentPos.z; });
+		std::erase_if(eligible, [&](const Ranked &r) { return r.spot->stand.z != bot.currentPos.z; });
 	} else if (zGraphReady_ && zBand > 0) {
 		// P3 — other floor, PORTAL-ANCHORED live scan (dz = 1).
 		//
@@ -1118,22 +1156,23 @@ bool BotEngine::selectFishingSpot(const BotState& bot, FishingSpot& out) const {
 		// phase costs at most FISH_LOS_PROBE_BUDGET materializing probes — the same ceiling as one
 		// P1 call, regardless of how many portals are nearby — and candidates are capped nearest-
 		// first at FISH_PORTAL_CANDIDATES_MAX so a portal-dense area cannot blow it up either.
-		struct PortalCand { Position pos, landing; int32_t distToPortal; };
+		struct PortalCand {
+			Position pos, landing;
+			int32_t distToPortal;
+		};
 		std::vector<PortalCand> portalCands;
-		zGraph_.forEachOnFloorNear(bot.currentPos.z, bot.currentPos, Z_LEG_MAX,
-			[&](uint32_t /*idx*/, const botnav::ZPortal& p) {
-				// Single-hop, genuine floor change only. p.pos.z == bot.currentPos.z is already
-				// guaranteed by forEachOnFloorNear's per-floor index; a landing two or more floors
-				// away needs an intermediate hop this enumeration cannot see, so those fall to the
-				// legacy z-shift below.
-				const int32_t hopDz = static_cast<int32_t>(p.landing.z) - static_cast<int32_t>(bot.currentPos.z);
-				if (hopDz != 1 && hopDz != -1) {
-					return;
-				}
-				portalCands.push_back({ p.pos, p.landing, botnav::zCheb(bot.currentPos, p.pos) });
-			});
-		std::sort(portalCands.begin(), portalCands.end(),
-			[](const PortalCand& a, const PortalCand& b) { return a.distToPortal < b.distToPortal; });
+		zGraph_.forEachOnFloorNear(bot.currentPos.z, bot.currentPos, Z_LEG_MAX, [&](uint32_t /*idx*/, const botnav::ZPortal &p) {
+			// Single-hop, genuine floor change only. p.pos.z == bot.currentPos.z is already
+			// guaranteed by forEachOnFloorNear's per-floor index; a landing two or more floors
+			// away needs an intermediate hop this enumeration cannot see, so those fall to the
+			// legacy z-shift below.
+			const int32_t hopDz = static_cast<int32_t>(p.landing.z) - static_cast<int32_t>(bot.currentPos.z);
+			if (hopDz != 1 && hopDz != -1) {
+				return;
+			}
+			portalCands.push_back({ p.pos, p.landing, botnav::zCheb(bot.currentPos, p.pos) });
+		});
+		std::sort(portalCands.begin(), portalCands.end(), [](const PortalCand &a, const PortalCand &b) { return a.distToPortal < b.distToPortal; });
 		if (static_cast<int32_t>(portalCands.size()) > FISH_PORTAL_CANDIDATES_MAX) {
 			portalCands.resize(FISH_PORTAL_CANDIDATES_MAX);
 		}
@@ -1142,7 +1181,7 @@ bool BotEngine::selectFishingSpot(const BotState& bot, FishingSpot& out) const {
 		int32_t bestCost = std::numeric_limits<int32_t>::max();
 		bool foundAnchored = false;
 		int32_t losBudget = FISH_LOS_PROBE_BUDGET; // shared across EVERY candidate below
-		for (const auto& c : portalCands) {
+		for (const auto &c : portalCands) {
 			FishingSpot cand;
 			if (findNearbyFishingSpot(c.landing, FISH_LOCAL_RADIUS, cand, losBudget)) {
 				// Flat sum of two Chebyshev distances, both already this codebase's distance unit.
@@ -1170,15 +1209,13 @@ bool BotEngine::selectFishingSpot(const BotState& bot, FishingSpot& out) const {
 		// Kept as the original blind z-shift, and only after the anchored search found nothing.
 		for (int32_t dz = 2; dz <= zBand; ++dz) {
 			if (bot.currentPos.z >= dz) {
-				const Position shallower(bot.currentPos.x, bot.currentPos.y,
-					static_cast<uint8_t>(bot.currentPos.z - dz));
+				const Position shallower(bot.currentPos.x, bot.currentPos.y, static_cast<uint8_t>(bot.currentPos.z - dz));
 				if (findNearbyFishingSpot(shallower, FISH_LOCAL_RADIUS, out)) {
 					return true;
 				}
 			}
 			if (bot.currentPos.z + dz < MAP_MAX_LAYERS) {
-				const Position deeper(bot.currentPos.x, bot.currentPos.y,
-					static_cast<uint8_t>(bot.currentPos.z + dz));
+				const Position deeper(bot.currentPos.x, bot.currentPos.y, static_cast<uint8_t>(bot.currentPos.z + dz));
 				if (findNearbyFishingSpot(deeper, FISH_LOCAL_RADIUS, out)) {
 					return true;
 				}
@@ -1191,8 +1228,7 @@ bool BotEngine::selectFishingSpot(const BotState& bot, FishingSpot& out) const {
 	if (eligible.empty()) {
 		return false;
 	}
-	std::sort(eligible.begin(), eligible.end(),
-		[](const Ranked& a, const Ranked& b) { return a.dist < b.dist; });
+	std::sort(eligible.begin(), eligible.end(), [](const Ranked &a, const Ranked &b) { return a.dist < b.dist; });
 	// Pick among the closest few (all of which are genuinely near), not the whole town.
 	const size_t pool = std::min<size_t>(eligible.size(), 3);
 	out = *eligible[uniform_random(0, static_cast<int32_t>(pool) - 1)].spot;
@@ -1201,7 +1237,7 @@ bool BotEngine::selectFishingSpot(const BotState& bot, FishingSpot& out) const {
 
 // Called from the WATER branch of the POI-arrival handler. The bot is standing on (or beside)
 // its chosen shore tile; from here the run owns the bot until it walks home.
-void BotEngine::startFishingRun(BotState& bot) {
+void BotEngine::startFishingRun(BotState &bot) {
 	FishingRun run;
 	run.phase = FishPhase::FISHING;
 	run.casts = 0;
@@ -1247,7 +1283,7 @@ void BotEngine::startFishingRun(BotState& bot) {
 			if (pit == cityPOIs_.end()) {
 				return;
 			}
-			for (const auto& poi : pit->second) {
+			for (const auto &poi : pit->second) {
 				if (poi.type != POIType::TEMPLE && poi.type != POIType::DEPOT
 				    && poi.type != POIType::DEPOT_OUTSIDE && poi.type != POIType::BOAT) {
 					continue;
@@ -1267,7 +1303,7 @@ void BotEngine::startFishingRun(BotState& bot) {
 		}
 	}
 
-	const auto& cfg = livenessCfg_;
+	const auto &cfg = livenessCfg_;
 	const int32_t lo = std::max(5, cfg.fishDurationMinSec);
 	const int32_t hi = std::max(lo, cfg.fishDurationMaxSec);
 	const int32_t dur = uniform_random(lo, hi);
@@ -1284,10 +1320,8 @@ void BotEngine::startFishingRun(BotState& bot) {
 	bot.dwellUntil = run.until + 30000;
 
 	s_fishing[bot.guid] = run;
-	castLog(bot, fmt::format("FISH: fishing at ({},{},{}) for {}s, home=({},{},{})",
-		run.water.x, run.water.y, run.water.z, dur, run.home.x, run.home.y, run.home.z));
-	g_logger().info("[BotFish] guid={} name='{}' arrived water=({},{},{}) dur={}s",
-	                bot.guid, bot.name, run.water.x, run.water.y, run.water.z, dur);
+	castLog(bot, fmt::format("FISH: fishing at ({},{},{}) for {}s, home=({},{},{})", run.water.x, run.water.y, run.water.z, dur, run.home.x, run.home.y, run.home.z));
+	g_logger().info("[BotFish] guid={} name='{}' arrived water=({},{},{}) dur={}s", bot.guid, bot.name, run.water.x, run.water.y, run.water.z, dur);
 }
 
 // The ONE way a fishing run leaves the shore for home, shared by the normal session end and by
@@ -1302,7 +1336,7 @@ void BotEngine::startFishingRun(BotState& bot) {
 // Also clears the defend sub-state: the walk home must not be spent holding a monster target,
 // which would keep every huntTargetId-gated behaviour (rune crafting, support spells, liveness,
 // mounting) shut off and the 600ms combat cadence armed for the whole trip back.
-void BotEngine::beginFishingReturn(BotState& bot, FishingRun& run, const char* reason) {
+void BotEngine::beginFishingReturn(BotState &bot, FishingRun &run, const char* reason) {
 	clearFishingDefense(bot, run);
 	// The planner claim is re-taken here; isPlannerWalk compares against bot.walkTarget on every
 	// call, so the old claim self-invalidated the moment we changed the target.
@@ -1314,14 +1348,12 @@ void BotEngine::beginFishingReturn(BotState& bot, FishingRun& run, const char* r
 	bot.pathFailCount = 0;
 	bot.state = BotAIState::IDLE;
 	s_plannerWalk[bot.guid] = bot.walkTarget;
-	castLog(bot, fmt::format("FISH: {} ({} casts, {} kills) — returning to ({},{},{})",
-		reason, run.casts, run.defendKills, run.home.x, run.home.y, run.home.z));
-	g_logger().info("[BotFish] guid={} name='{}' returning reason={} casts={} defendKills={}",
-	                bot.guid, bot.name, reason, run.casts, run.defendKills);
+	castLog(bot, fmt::format("FISH: {} ({} casts, {} kills) — returning to ({},{},{})", reason, run.casts, run.defendKills, run.home.x, run.home.y, run.home.z));
+	g_logger().info("[BotFish] guid={} name='{}' returning reason={} casts={} defendKills={}", bot.guid, bot.name, reason, run.casts, run.defendKills);
 }
 
 // Drop the engagement without touching the rest of the run. Safe to call when not engaged.
-void BotEngine::clearFishingDefense(BotState& bot, FishingRun& run) {
+void BotEngine::clearFishingDefense(BotState &bot, FishingRun &run) {
 	if (run.defendTargetId == 0) {
 		return;
 	}
@@ -1344,26 +1376,34 @@ void BotEngine::clearFishingDefense(BotState& bot, FishingRun& run) {
 }
 
 // Nearest monster currently targeting THIS bot, on our floor and in client view range.
-std::shared_ptr<Creature> BotEngine::pickFishingThreat(const BotState& bot) const {
+std::shared_ptr<Creature> BotEngine::pickFishingThreat(const BotState &bot) const {
 	auto player = bot.getPlayer();
-	if (!player) return nullptr;
+	if (!player) {
+		return nullptr;
+	}
 
 	std::shared_ptr<Creature> best;
 	int32_t bestDist = INT32_MAX;
-	auto spectators = Spectators().find<Monster>(bot.currentPos, false,
-		MONSTER_SCAN_RADIUS_X, MONSTER_SCAN_RADIUS_X, MONSTER_SCAN_RADIUS_Y, MONSTER_SCAN_RADIUS_Y);
-	for (const auto& spec : spectators) {
+	auto spectators = Spectators().find<Monster>(bot.currentPos, false, MONSTER_SCAN_RADIUS_X, MONSTER_SCAN_RADIUS_X, MONSTER_SCAN_RADIUS_Y, MONSTER_SCAN_RADIUS_Y);
+	for (const auto &spec : spectators) {
 		auto monster = spec->getMonster();
-		if (!monster || spec->isRemoved() || spec->getHealth() <= 0) continue;
+		if (!monster || spec->isRemoved() || spec->getHealth() <= 0) {
+			continue;
+		}
 		const auto mpos = spec->getPosition();
-		if (mpos.z != bot.currentPos.z) continue;
+		if (mpos.z != bot.currentPos.z) {
+			continue;
+		}
 		// "Actively attacking us" is the whole trigger. Anything looser turns a defensive
 		// behaviour into bots wandering off to aggro the scenery.
 		auto mtarget = monster->getAttackedCreature();
-		if (!mtarget || mtarget->getID() != player->getID()) continue;
+		if (!mtarget || mtarget->getID() != player->getID()) {
+			continue;
+		}
 		const int32_t d = std::max(
 			std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(mpos.x)),
-			std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(mpos.y)));
+			std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(mpos.y))
+		);
 		if (d < bestDist) {
 			bestDist = d;
 			best = spec;
@@ -1377,9 +1417,11 @@ std::shared_ptr<Creature> BotEngine::pickFishingThreat(const BotState& bot) cons
 // Runs INSIDE the FISHING phase and never changes bot.state, because the processBot guard
 // destroys the run on any transition out of DWELLING. Returning true is also what protects a long
 // fight: it starves doDwelling's tail, which is the sole authority for leaving DWELLING.
-bool BotEngine::tickFishingDefense(BotState& bot, FishingRun& run) {
+bool BotEngine::tickFishingDefense(BotState &bot, FishingRun &run) {
 	auto player = bot.getPlayer();
-	if (!player) return false;
+	if (!player) {
+		return false;
+	}
 
 	const int64_t now = OTSYS_TIME();
 
@@ -1400,10 +1442,8 @@ bool BotEngine::tickFishingDefense(BotState& bot, FishingRun& run) {
 			run.defendKills++;
 			// Pay the fight back into the session so combat does not silently eat the trip.
 			run.defendOwedMs += now - run.defendSinceMs;
-			castLog(bot, fmt::format("FISH: killed attacker #{} — {} owed back",
-				run.defendKills, run.defendOwedMs));
-			g_logger().info("[BotFish] guid={} name='{}' defend kill #{} owedMs={}",
-			                bot.guid, bot.name, run.defendKills, run.defendOwedMs);
+			castLog(bot, fmt::format("FISH: killed attacker #{} — {} owed back", run.defendKills, run.defendOwedMs));
+			g_logger().info("[BotFish] guid={} name='{}' defend kill #{} owedMs={}", bot.guid, bot.name, run.defendKills, run.defendOwedMs);
 			clearFishingDefense(bot, run);
 			target = nullptr;
 		} else if (target->getPosition().z != bot.currentPos.z) {
@@ -1411,8 +1451,7 @@ bool BotEngine::tickFishingDefense(BotState& bot, FishingRun& run) {
 			clearFishingDefense(bot, run);
 			target = nullptr;
 		} else if (now - run.defendSinceMs > FISH_DEFEND_MAX_MS) {
-			castLogError(bot, fmt::format("FISH: cannot kill {} in {}s — leaving",
-				target->getName(), FISH_DEFEND_MAX_MS / 1000));
+			castLogError(bot, fmt::format("FISH: cannot kill {} in {}s — leaving", target->getName(), FISH_DEFEND_MAX_MS / 1000));
 			beginFishingReturn(bot, run, "fight timed out");
 			return true;
 		}
@@ -1434,16 +1473,14 @@ bool BotEngine::tickFishingDefense(BotState& bot, FishingRun& run) {
 				run.approachUntil = now + 20000;
 				bot.dwellUntil = run.until + 30000;
 				castLog(bot, "FISH: shore clear — resuming the session");
-				g_logger().info("[BotFish] guid={} name='{}' defend resume until=+{}s",
-				                bot.guid, bot.name, (run.until - now) / 1000);
+				g_logger().info("[BotFish] guid={} name='{}' defend resume until=+{}s", bot.guid, bot.name, (run.until - now) / 1000);
 			}
 			return false; // let the normal casting flow have the tick
 		}
 		run.defendTargetId = target->getID();
 		run.defendSinceMs = now;
 		castLog(bot, fmt::format("FISH: {} is attacking — fighting back", target->getName()));
-		g_logger().info("[BotFish] guid={} name='{}' defend engage target='{}' id={}",
-		                bot.guid, bot.name, target->getName(), run.defendTargetId);
+		g_logger().info("[BotFish] guid={} name='{}' defend engage target='{}' id={}", bot.guid, bot.name, target->getName(), run.defendTargetId);
 	}
 
 	// Retreat before the fight rather than after dying. doHealing runs at 200ms for every awake
@@ -1481,7 +1518,8 @@ bool BotEngine::tickFishingDefense(BotState& bot, FishingRun& run) {
 	const auto tpos = target->getPosition();
 	const int32_t distFromStand = std::max(
 		std::abs(static_cast<int32_t>(run.stand.x) - static_cast<int32_t>(tpos.x)),
-		std::abs(static_cast<int32_t>(run.stand.y) - static_cast<int32_t>(tpos.y)));
+		std::abs(static_cast<int32_t>(run.stand.y) - static_cast<int32_t>(tpos.y))
+	);
 	if (distFromStand <= FISH_DEFEND_LEASH) {
 		chaseTarget(bot, target);
 	} else {
@@ -1494,7 +1532,7 @@ bool BotEngine::tickFishingDefense(BotState& bot, FishingRun& run) {
 	return true;
 }
 
-bool BotEngine::tickFishingRun(BotState& bot) {
+bool BotEngine::tickFishingRun(BotState &bot) {
 	auto runIt = s_fishing.find(bot.guid);
 	if (runIt == s_fishing.end()) {
 		return false;
@@ -1504,7 +1542,7 @@ bool BotEngine::tickFishingRun(BotState& bot) {
 		clearFishingRun(bot.guid);
 		return false;
 	}
-	FishingRun& run = runIt->second;
+	FishingRun &run = runIt->second;
 	const int64_t now = OTSYS_TIME();
 
 	if (run.phase != FishPhase::FISHING) {
@@ -1556,8 +1594,7 @@ bool BotEngine::tickFishingRun(BotState& bot) {
 	if (!inRange) {
 		if (player->listWalkDir.empty()) {
 			if (!goToClosest(bot, run.stand, 0)) {
-				castLog(bot, fmt::format("FISH: cannot reach stand tile ({},{},{}) — ending session",
-					run.stand.x, run.stand.y, run.stand.z));
+				castLog(bot, fmt::format("FISH: cannot reach stand tile ({},{},{}) — ending session", run.stand.x, run.stand.y, run.stand.z));
 				clearFishingRun(bot.guid);
 				return false;
 			}
@@ -1568,7 +1605,7 @@ bool BotEngine::tickFishingRun(BotState& bot) {
 	if (now < run.nextCastMs) {
 		return true; // holding between casts — still ours
 	}
-	const auto& cfg = livenessCfg_;
+	const auto &cfg = livenessCfg_;
 	const int32_t lo = std::max(200, cfg.fishCastIntervalMinMs);
 	const int32_t hi = std::max(lo, cfg.fishCastIntervalMaxMs);
 	run.nextCastMs = now + uniform_random(lo, hi);
@@ -1587,9 +1624,11 @@ bool BotEngine::tickFishingRun(BotState& bot) {
 // (ambient checks <7,5>+LOS against its vetted stand tile; ice requires true adjacency because the
 // pick, unlike the rod, is not allowFarUse). Teardown likewise: pulling clearFishingRun in here
 // would let an ice session invoke ambient-fishing cleanup.
-bool BotEngine::castToolAt(BotState& bot, uint16_t toolId, const Position& target) {
+bool BotEngine::castToolAt(BotState &bot, uint16_t toolId, const Position &target) {
 	auto player = bot.getPlayer();
-	if (!player) return false;
+	if (!player) {
+		return false;
+	}
 
 	auto tool = Item::CreateItem(toolId, 1);
 	if (!tool) {
@@ -1609,8 +1648,8 @@ bool BotEngine::castToolAt(BotState& bot, uint16_t toolId, const Position& targe
 	// fragile ice 7200, ice hole 7236/7237) carries the protobuf `bank` flag, i.e. Canary loads
 	// them into tile->ground and not tile->items (src/items/items.cpp:168, io/iomap.cpp:175).
 	uint8_t stackPos = 0;
-	if (const auto& tile = g_game().map.getTile(target)) {
-		if (const auto& ground = tile->getGround()) {
+	if (const auto &tile = g_game().map.getTile(target)) {
+		if (const auto &ground = tile->getGround()) {
 			const int32_t sp = tile->getThingIndex(ground);
 			if (sp >= 0 && sp <= 255) {
 				stackPos = static_cast<uint8_t>(sp);
@@ -1632,7 +1671,7 @@ bool BotEngine::castToolAt(BotState& bot, uint16_t toolId, const Position& targe
 // standing where it should be, so unlike the ambient FishingRun this never walks anywhere: it
 // stands, works the hole, and lets the patrol resume.
 
-void BotEngine::beginIceFishSession(BotState& bot, const Position& target, bool untilClosed) {
+void BotEngine::beginIceFishSession(BotState &bot, const Position &target, bool untilClosed) {
 	// Never run both fishing systems on one bot. Three independent things already make this
 	// unreachable (patrol runs state==HUNTING; bot_tick.cpp tears down s_fishing on any tick the
 	// bot is not DWELLING/IDLE-with-walk; bot_party.cpp skips fishing bots for recruitment), so
@@ -1643,8 +1682,7 @@ void BotEngine::beginIceFishSession(BotState& bot, const Position& target, bool 
 	}
 	const uint16_t ground = groundIdAt(target);
 	if (ground != ICE_FRAGILE && ground != ICE_HOLE_FISH) {
-		castLog(bot, fmt::format("ICEFISH: ({},{},{}) is ground {} — nothing to fish",
-			target.x, target.y, target.z, ground));
+		castLog(bot, fmt::format("ICEFISH: ({},{},{}) is ground {} — nothing to fish", target.x, target.y, target.z, ground));
 		return;
 	}
 
@@ -1653,7 +1691,7 @@ void BotEngine::beginIceFishSession(BotState& bot, const Position& target, bool 
 	s.target = target;
 	s.untilClosed = untilClosed;
 	s.endsAtMs = untilClosed ? now + ICE_MANUAL_CAP_MS
-	                         : now + uniform_random(ICE_SESSION_MIN_MS, ICE_SESSION_MAX_MS);
+							 : now + uniform_random(ICE_SESSION_MIN_MS, ICE_SESSION_MAX_MS);
 	// Floor is above the 500ms action-waypoint pause the arrival site sets, so the first use is
 	// not swallowed by that gate before this session ever gets a tick.
 	s.nextUseMs = now + uniform_random(600, 1200);
@@ -1663,17 +1701,18 @@ void BotEngine::beginIceFishSession(BotState& bot, const Position& target, bool 
 	if (auto player = bot.getPlayer(); player && player->getDirection() != dir) {
 		g_game().internalCreatureTurn(player, dir);
 	}
-	castLog(bot, fmt::format("ICEFISH: begin ({},{},{}) ground={} for {}s",
-		target.x, target.y, target.z, ground, (s.endsAtMs - now) / 1000));
+	castLog(bot, fmt::format("ICEFISH: begin ({},{},{}) ground={} for {}s", target.x, target.y, target.z, ground, (s.endsAtMs - now) / 1000));
 }
 
 // `/cavebot <bot> fishice` — work the ice next to the bot.
 // `/cavebot <bot> fishice waypoint` — jump to the nearest `fish:` hunt waypoint and work that,
 // which exercises the real data path (marker -> offset -> session) rather than an ad-hoc target.
 // Both run untilClosed: the bot picks the hole open and keeps casting until it transforms.
-std::string BotEngine::forceIceFish(BotState& bot, bool useWaypoint) {
+std::string BotEngine::forceIceFish(BotState &bot, bool useWaypoint) {
 	auto player = bot.getPlayer();
-	if (!player) return "bot has no player object — wake it first";
+	if (!player) {
+		return "bot has no player object — wake it first";
+	}
 
 	if (useWaypoint) {
 		// Nearest WORKABLE marked waypoint across every loaded script (so this keeps working if
@@ -1686,30 +1725,42 @@ std::string BotEngine::forceIceFish(BotState& bot, bool useWaypoint) {
 		Position bestTarget;
 		int64_t bestDist = std::numeric_limits<int64_t>::max();
 		int32_t markersSeen = 0, markersSpent = 0;
-		for (const auto& script : huntScripts_) {
-			for (const auto& wp : script.patrolWaypoints) {
-				if (wp.extraData.rfind("fish:", 0) != 0) continue;
+		for (const auto &script : huntScripts_) {
+			for (const auto &wp : script.patrolWaypoints) {
+				if (wp.extraData.rfind("fish:", 0) != 0) {
+					continue;
+				}
 				markersSeen++;
 				int32_t mx = 0, my = 0;
 				uint16_t unused = 0;
-				if (!parseOffsetMarker(wp.extraData, "fish:", mx, my, unused)) continue;
-				const Position t(static_cast<uint16_t>(wp.pos.x + mx),
-				                 static_cast<uint16_t>(wp.pos.y + my), wp.pos.z);
+				if (!parseOffsetMarker(wp.extraData, "fish:", mx, my, unused)) {
+					continue;
+				}
+				const Position t(static_cast<uint16_t>(wp.pos.x + mx), static_cast<uint16_t>(wp.pos.y + my), wp.pos.z);
 				const uint16_t gid = groundIdAt(t);
-				if (gid != ICE_FRAGILE && gid != ICE_HOLE_FISH) { markersSpent++; continue; }
+				if (gid != ICE_FRAGILE && gid != ICE_HOLE_FISH) {
+					markersSpent++;
+					continue;
+				}
 				const int64_t dx = static_cast<int64_t>(wp.pos.x) - bot.currentPos.x;
 				const int64_t dy = static_cast<int64_t>(wp.pos.y) - bot.currentPos.y;
 				const int64_t d = dx * dx + dy * dy;
-				if (d < bestDist) { bestDist = d; best = &wp; bestScript = &script; bestTarget = t; }
+				if (d < bestDist) {
+					bestDist = d;
+					best = &wp;
+					bestScript = &script;
+					bestTarget = t;
+				}
 			}
 		}
 		if (!best) {
 			if (markersSeen == 0) {
 				return "no waypoint anywhere carries a `fish:` marker "
-				       "(did database/bots/16_ice_fishing_waypoints.sql run?)";
+					   "(did database/bots/16_ice_fishing_waypoints.sql run?)";
 			}
 			return fmt::format("all {} `fish:` markers are on spent holes right now "
-				"(emptied holes refreeze after 15 min) — try again shortly", markersSpent);
+			                   "(emptied holes refreeze after 15 min) — try again shortly",
+			                   markersSpent);
 		}
 		const Position stand = best->pos;
 		const Position target = bestTarget;
@@ -1724,21 +1775,15 @@ std::string BotEngine::forceIceFish(BotState& bot, bool useWaypoint) {
 		bot.cityRouteIdx = 0;
 		beginIceFishSession(bot, target, /*untilClosed=*/true);
 		if (!isIceFishing(bot.guid)) {
-			return fmt::format("teleported to stand ({},{},{}) but the target ({},{},{}) is not ice",
-				stand.x, stand.y, stand.z, target.x, target.y, target.z);
+			return fmt::format("teleported to stand ({},{},{}) but the target ({},{},{}) is not ice", stand.x, stand.y, stand.z, target.x, target.y, target.z);
 		}
-		return fmt::format("'{}' wp ({},{},{}) -> working ice ({},{},{}) until it closes",
-			bestScript ? bestScript->name : "?", stand.x, stand.y, stand.z,
-			target.x, target.y, target.z);
+		return fmt::format("'{}' wp ({},{},{}) -> working ice ({},{},{}) until it closes", bestScript ? bestScript->name : "?", stand.x, stand.y, stand.z, target.x, target.y, target.z);
 	}
 
 	// Adjacent form: own tile last, so a bot standing beside a hole prefers the hole.
-	static const std::array<std::pair<int32_t, int32_t>, 9> kRing = { {
-		{0, 1}, {0, -1}, {1, 0}, {-1, 0}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}, {0, 0}
-	} };
-	for (const auto& [ox, oy] : kRing) {
-		const Position p(static_cast<uint16_t>(bot.currentPos.x + ox),
-		                 static_cast<uint16_t>(bot.currentPos.y + oy), bot.currentPos.z);
+	static const std::array<std::pair<int32_t, int32_t>, 9> kRing = { { { 0, 1 }, { 0, -1 }, { 1, 0 }, { -1, 0 }, { 1, 1 }, { 1, -1 }, { -1, 1 }, { -1, -1 }, { 0, 0 } } };
+	for (const auto &[ox, oy] : kRing) {
+		const Position p(static_cast<uint16_t>(bot.currentPos.x + ox), static_cast<uint16_t>(bot.currentPos.y + oy), bot.currentPos.z);
 		const uint16_t gid = groundIdAt(p);
 		if (gid == ICE_FRAGILE || gid == ICE_HOLE_FISH) {
 			bot.hasWalkTarget = false;
@@ -1750,17 +1795,18 @@ std::string BotEngine::forceIceFish(BotState& bot, bool useWaypoint) {
 		}
 	}
 	return fmt::format("no fragile ice (7200) or ice hole (7236) within 1 sqm of ({},{},{}) "
-		"— try `fishice waypoint`", bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
+	                   "— try `fishice waypoint`",
+	                   bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
 }
 
-void BotEngine::endIceFishSession(BotState& bot, const char* reason) {
+void BotEngine::endIceFishSession(BotState &bot, const char* reason) {
 	auto it = iceFishing_.find(bot.guid);
-	if (it == iceFishing_.end()) return;
-	castLog(bot, fmt::format("ICEFISH: end ({}) casts={} picks={}",
-		reason, it->second.casts, it->second.picks));
+	if (it == iceFishing_.end()) {
+		return;
+	}
+	castLog(bot, fmt::format("ICEFISH: end ({}) casts={} picks={}", reason, it->second.casts, it->second.picks));
 	if (it->second.casts > 0 || it->second.picks > 0) {
-		g_logger().info("[BotIceFish] guid={} name='{}' {} casts={} picks={}",
-			bot.guid, bot.name, reason, it->second.casts, it->second.picks);
+		g_logger().info("[BotIceFish] guid={} name='{}' {} casts={} picks={}", bot.guid, bot.name, reason, it->second.casts, it->second.picks);
 	}
 	iceFishing_.erase(it);
 }
@@ -1770,20 +1816,29 @@ void BotEngine::endIceFishSession(BotState& bot, const char* reason) {
 // first followWaypoints call after it resumes tears the session down before it can hold for more
 // than one tick. That self-heal — not the opportunistic erases scattered through the lifecycle
 // paths — is the correctness guarantee here.
-bool BotEngine::tickIceFishSession(BotState& bot) {
+bool BotEngine::tickIceFishSession(BotState &bot) {
 	auto it = iceFishing_.find(bot.guid);
-	if (it == iceFishing_.end()) return false;
+	if (it == iceFishing_.end()) {
+		return false;
+	}
 
 	auto player = bot.getPlayer();
-	if (!player) { iceFishing_.erase(it); return false; }
+	if (!player) {
+		iceFishing_.erase(it);
+		return false;
+	}
 
-	IceFishSession& s = it->second;
+	IceFishSession &s = it->second;
 	const int64_t now = OTSYS_TIME();
 
-	if (now >= s.endsAtMs) { endIceFishSession(bot, "time up"); return false; }
+	if (now >= s.endsAtMs) {
+		endIceFishSession(bot, "time up");
+		return false;
+	}
 	// Combat always wins — a bot standing at a hole while a badger chews on it reads as a bug.
 	if (bot.huntTargetId > 0 || bot.attackerId > 0) {
-		endIceFishSession(bot, "combat"); return false;
+		endIceFishSession(bot, "combat");
+		return false;
 	}
 	// Adjacency IS the range gate. castToolAt has none of its own, and the pick is not
 	// allowFarUse (data/scripts/actions/tools/pick.lua registers id 3456 with no far-use) while
@@ -1792,21 +1847,26 @@ bool BotEngine::tickIceFishSession(BotState& bot) {
 	const int32_t dx = std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(s.target.x));
 	const int32_t dy = std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(s.target.y));
 	if (bot.currentPos.z != s.target.z || dx > 1 || dy > 1) {
-		endIceFishSession(bot, "moved away"); return false;
+		endIceFishSession(bot, "moved away");
+		return false;
 	}
 
 	const uint16_t ground = groundIdAt(s.target);
 	if (ground == ICE_HOLE_EMPTY) {
 		// Caught it (or someone else did) — the hole is spent and refreezes on its own in 900s.
-		endIceFishSession(bot, "hole emptied"); return false;
+		endIceFishSession(bot, "hole emptied");
+		return false;
 	}
 	if (ground != ICE_FRAGILE && ground != ICE_HOLE_FISH) {
-		endIceFishSession(bot, "no longer ice"); return false;
+		endIceFishSession(bot, "no longer ice");
+		return false;
 	}
 
-	if (now < s.nextUseMs) return true; // holding between uses — still ours
+	if (now < s.nextUseMs) {
+		return true; // holding between uses — still ours
+	}
 
-	const auto& cfg = livenessCfg_;
+	const auto &cfg = livenessCfg_;
 	const int32_t lo = std::max(200, cfg.fishCastIntervalMinMs);
 	const int32_t hi = std::max(lo, cfg.fishCastIntervalMaxMs);
 	s.nextUseMs = now + uniform_random(lo, hi);
@@ -1822,8 +1882,7 @@ bool BotEngine::tickIceFishSession(BotState& bot) {
 		// to 7237, which ends this session on the next tick via the check above.
 		if (castToolAt(bot, ITEM_FISHING_ROD, s.target)) {
 			s.casts++;
-			castLog(bot, fmt::format("ICEFISH: cast @({},{},{}) n={}",
-				s.target.x, s.target.y, s.target.z, s.casts));
+			castLog(bot, fmt::format("ICEFISH: cast @({},{},{}) n={}", s.target.x, s.target.y, s.target.z, s.casts));
 		}
 	}
 	return true;
@@ -1834,23 +1893,23 @@ bool BotEngine::tickIceFishSession(BotState& bot) {
 // ever keeps them off the same STAND tile. These three functions are the whole mechanism; every
 // release in the engine funnels through clearFishingRun, which calls releaseFishingSpot first.
 
-bool BotEngine::isFishSpotClaimed(const FishingSpot& spot, uint32_t byGuid) const {
+bool BotEngine::isFishSpotClaimed(const FishingSpot &spot, uint32_t byGuid) const {
 	const int64_t now = OTSYS_TIME();
-	auto taken = [&](const Position& p) {
+	auto taken = [&](const Position &p) {
 		auto it = s_fishClaims.find(botTileKey(p));
 		return it != s_fishClaims.end() && it->second.expiresAt > now && it->second.guid != byGuid;
 	};
 	return taken(spot.stand) || taken(spot.water);
 }
 
-void BotEngine::claimFishingSpot(uint32_t guid, const FishingSpot& spot) {
+void BotEngine::claimFishingSpot(uint32_t guid, const FishingSpot &spot) {
 	const int64_t expiresAt = OTSYS_TIME() + FISH_CLAIM_MS;
 	s_fishClaims[botTileKey(spot.stand)] = FishClaim { guid, expiresAt };
 	s_fishClaims[botTileKey(spot.water)] = FishClaim { guid, expiresAt };
 }
 
 void BotEngine::releaseFishingSpot(uint32_t guid) {
-	std::erase_if(s_fishClaims, [guid](const auto& kv) { return kv.second.guid == guid; });
+	std::erase_if(s_fishClaims, [guid](const auto &kv) { return kv.second.guid == guid; });
 }
 
 void BotEngine::clearFishingRun(uint32_t guid) {
@@ -1879,7 +1938,7 @@ void BotEngine::clearFishingRun(uint32_t guid) {
 	if (defendId != 0) {
 		auto idxIt = guidToIndex_.find(guid);
 		if (idxIt != guidToIndex_.end()) {
-			auto& defBot = bots_[idxIt->second];
+			auto &defBot = bots_[idxIt->second];
 			// getPlayer() can be null here — tickFishingRun itself calls this function precisely
 			// when the Player handle has gone.
 			if (auto player = defBot.getPlayer()) {
@@ -1906,10 +1965,9 @@ void BotEngine::clearFishingRun(uint32_t guid) {
 	// timer, and bot_party.cpp's recruitment snapshot copies dwellUntil verbatim.
 	auto idx = guidToIndex_.find(guid);
 	if (idx != guidToIndex_.end()) {
-		auto& bot = bots_[idx->second];
+		auto &bot = bots_[idx->second];
 		const int64_t normal = OTSYS_TIME()
-			+ uniform_random(std::max(1, livenessCfg_.dwellRerollMinSec),
-			                 std::max(1, livenessCfg_.dwellRerollMaxSec)) * 1000LL;
+			+ uniform_random(std::max(1, livenessCfg_.dwellRerollMinSec), std::max(1, livenessCfg_.dwellRerollMaxSec)) * 1000LL;
 		if (bot.dwellUntil > normal) {
 			bot.dwellUntil = normal;
 		}

@@ -1346,8 +1346,6 @@ int GameFunctions::luaGameUpdateDailyRewardLastServerSave(lua_State* L) {
 	return 1;
 }
 
-
-
 int GameFunctions::luaGameLoadBotPlayer(lua_State* L) {
 	if (!BotEngineLoader::getInstance().isLoaded()) {
 		lua_pushnil(L);
@@ -1392,8 +1390,7 @@ int GameFunctions::luaGameLoadBotPlayer(lua_State* L) {
 	static constexpr Position INACTIVE_POS { 31970, 32283, 7 };
 
 	auto loginPos = player->getLoginPosition();
-	bool hasRealLoginPos = loginPos.x > 0 && loginPos.y > 0 &&
-	    !(loginPos.x == INACTIVE_POS.x && loginPos.y == INACTIVE_POS.y);
+	bool hasRealLoginPos = loginPos.x > 0 && loginPos.y > 0 && !(loginPos.x == INACTIVE_POS.x && loginPos.y == INACTIVE_POS.y);
 
 	bool placed = false;
 	if (hasRealLoginPos) {
@@ -1610,7 +1607,9 @@ int GameFunctions::luaGameGetBotHibernationStates(lua_State* L) {
 	auto hibernated = g_botEngine().getHibernatedBotGuids();
 	for (uint32_t guid : hibernated) {
 		auto state = g_botEngine().getBotState(guid);
-		if (!state) continue;
+		if (!state) {
+			continue;
+		}
 		lua_newtable(L);
 		Lua::setField(L, "guid", state->guid);
 		Lua::setField(L, "name", state->name);
@@ -1626,10 +1625,16 @@ int GameFunctions::luaGameGetBotHibernationStates(lua_State* L) {
 	}
 	// Awake bots: iterate g_game().getPlayers() and filter by isBotPlayer()
 	for (const auto &[id, p] : g_game().getPlayers()) {
-		if (!p || !p->isBotPlayer()) continue;
+		if (!p || !p->isBotPlayer()) {
+			continue;
+		}
 		auto state = g_botEngine().getBotState(p->getGUID());
-		if (!state) continue;
-		if (state->hibernated) continue; // already in the hibernated pass above
+		if (!state) {
+			continue;
+		}
+		if (state->hibernated) {
+			continue; // already in the hibernated pass above
+		}
 		lua_newtable(L);
 		Lua::setField(L, "guid", state->guid);
 		Lua::setField(L, "name", state->name);
@@ -1642,7 +1647,7 @@ int GameFunctions::luaGameGetBotHibernationStates(lua_State* L) {
 		Lua::setField(L, "lastWakeAttemptMs", state->lastWakeAttemptMs);
 		lua_rawseti(L, -2, idx++);
 	}
-	(void) total;
+	(void)total;
 	return 1;
 }
 
@@ -1751,7 +1756,7 @@ int GameFunctions::luaGameBotCommand(lua_State* L) {
 
 int GameFunctions::luaGameBotReload(lua_State* L) {
 	// Game.botReload() — hot-reload the bot engine shared library
-	auto& loader = BotEngineLoader::getInstance();
+	auto &loader = BotEngineLoader::getInstance();
 	if (!loader.isLoaded()) {
 		Lua::pushString(L, "Bot engine not loaded.");
 		return 1;
@@ -1776,15 +1781,15 @@ int GameFunctions::luaGameBotReregisterAll(lua_State* L) {
 		return 1;
 	}
 	// Game.botReregisterAll() — re-register all online bot players with the new engine instance
-	auto& loader = BotEngineLoader::getInstance();
+	auto &loader = BotEngineLoader::getInstance();
 	if (!loader.isLoaded()) {
 		lua_pushnumber(L, 0);
 		return 1;
 	}
 
-	auto& engine = loader.getEngine();
+	auto &engine = loader.getEngine();
 	uint32_t count = 0;
-	for (const auto& [id, player] : g_game().getPlayers()) {
+	for (const auto &[id, player] : g_game().getPlayers()) {
 		if (player && player->isBotPlayer()) {
 			engine.registerBot(player);
 			count++;

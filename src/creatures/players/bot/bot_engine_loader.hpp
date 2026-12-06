@@ -11,20 +11,20 @@
 
 class BotEngineLoader {
 public:
-	static BotEngineLoader& getInstance();
+	static BotEngineLoader &getInstance();
 
-	// Load the shared library for the first time
-	#ifdef _WIN32
-	bool load(const std::string& soPath = "./bot_engine.dll");
+// Load the shared library for the first time
+#ifdef _WIN32
+	bool load(const std::string &soPath = "./bot_engine.dll");
 #else
-	bool load(const std::string& soPath = "./libbot_engine.so");
+	bool load(const std::string &soPath = "./libbot_engine.so");
 #endif
 
 	// Hot-reload: destroy engine, dlclose, dlopen new .so, create engine
 	bool reload();
 
 	// Get the active engine instance (asserts loaded)
-	IBotEngine& getEngine();
+	IBotEngine &getEngine();
 
 	// Check if .so is loaded and engine is valid
 	bool isLoaded() const;
@@ -32,8 +32,8 @@ public:
 	// Clean shutdown
 	void unload();
 
-	BotEngineLoader(const BotEngineLoader&) = delete;
-	BotEngineLoader& operator=(const BotEngineLoader&) = delete;
+	BotEngineLoader(const BotEngineLoader &) = delete;
+	BotEngineLoader &operator=(const BotEngineLoader &) = delete;
 
 private:
 	BotEngineLoader() = default;

@@ -1995,7 +1995,9 @@ private:
 	void removeCastViewer(const std::shared_ptr<ProtocolGame> &viewer);
 	void disconnectAllCastViewers();
 
-	uint32_t getNextCastViewerNumber() { return ++castNextViewerNumber; }
+	uint32_t getNextCastViewerNumber() {
+		return ++castNextViewerNumber;
+	}
 	void castDiagnosticCheck();
 
 	template <typename Func>
@@ -2191,6 +2193,7 @@ private:
 	int64_t m_monkAuraExpiry = 0; // OTSYS_TIME() until which m_monkAuraVocMask is valid
 
 	friend class Game;
+	friend class BotEngine;
 	friend class SaveManager;
 	friend class Npc;
 	friend class PlayerFunctions;

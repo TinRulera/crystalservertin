@@ -3882,9 +3882,9 @@ void Game::playerEquipItem(uint32_t playerId, uint16_t itemId, bool hasTier /* =
 			// Checks if a two-handed item is being equipped in the left slot when the right slot is already occupied and move to backpack
 			if (
 				(slotPosition & SLOTP_LEFT)
-			    && (slotPosition & SLOTP_TWO_HAND)
-			    && rightItem
-			    && !rightItem->isQuiver()
+				&& (slotPosition & SLOTP_TWO_HAND)
+				&& rightItem
+				&& !rightItem->isQuiver()
 			) {
 				ret = internalCollectManagedItems(player, rightItem, getObjectCategory(rightItem), false);
 				if (ret != RETURNVALUE_NOERROR) {
@@ -10491,7 +10491,6 @@ namespace {
 		return true;
 	}
 
-
 	void refundMarketPurchase(const std::shared_ptr<Player> &player, uint64_t totalPrice) {
 		if (!player || totalPrice == 0) {
 			return;
@@ -13298,7 +13297,8 @@ void Game::restartBotTickLoop() {
 			if (BotEngineLoader::getInstance().isLoaded()) {
 				g_botEngine().tick();
 			}
-		}, "BotEngine::tick"
+		},
+		"BotEngine::tick"
 	);
 	g_logger().info("[BotEngine] Tick loop started (eventId={})", botTickEventId);
 }

@@ -30,7 +30,7 @@
 // Small helpers
 // ----------------------------------------------------------------------------
 
-std::string botCsvTrim(const std::string& s) {
+std::string botCsvTrim(const std::string &s) {
 	const size_t b = s.find_first_not_of(" \t");
 	if (b == std::string::npos) {
 		return {};
@@ -49,7 +49,7 @@ std::string botCsvFormatTs(int64_t msEpoch) {
 		return "never";
 	}
 	const time_t secs = static_cast<time_t>(msEpoch / 1000);
-	struct tm tmBuf {};
+	struct tm tmBuf { };
 	localtime_r(&secs, &tmBuf);
 	char buf[32];
 	std::strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S", &tmBuf);
@@ -82,139 +82,138 @@ std::string BotCsvError::format() const {
 
 namespace {
 
-bool lexRecord(const std::string& text, const std::string& file, size_t& pos, size_t& line,
-               std::vector<std::string>& outFields, size_t& outLine) {
-	const size_t n = text.size();
+	bool lexRecord(const std::string &text, const std::string &file, size_t &pos, size_t &line, std::vector<std::string> &outFields, size_t &outLine) {
+		const size_t n = text.size();
 
-	// Skip blank lines and '#' comment lines. Every iteration either returns or advances
-	// `pos` past a line terminator, so this always terminates.
-	//
-	// A '#' only starts a comment when it is the first non-blank character of a line AND
-	// unquoted — a field legitimately beginning with '#' is quoted by botCsvField(), so
-	// `"#1 spot",node,...` is data, not a comment.
-	while (pos < n) {
-		size_t p = pos;
-		while (p < n && (text[p] == ' ' || text[p] == '\t')) {
-			p++;
-		}
-		if (p >= n) {
-			pos = n;
-			return false; // trailing whitespace only
-		}
-		if (text[p] == '#') {
-			while (p < n && text[p] != '\r' && text[p] != '\n') {
+		// Skip blank lines and '#' comment lines. Every iteration either returns or advances
+		// `pos` past a line terminator, so this always terminates.
+		//
+		// A '#' only starts a comment when it is the first non-blank character of a line AND
+		// unquoted — a field legitimately beginning with '#' is quoted by botCsvField(), so
+		// `"#1 spot",node,...` is data, not a comment.
+		while (pos < n) {
+			size_t p = pos;
+			while (p < n && (text[p] == ' ' || text[p] == '\t')) {
 				p++;
 			}
 			if (p >= n) {
 				pos = n;
-				return false; // trailing comment with no terminator
+				return false; // trailing whitespace only
 			}
-		}
-		if (text[p] == '\r' || text[p] == '\n') {
-			if (text[p] == '\r' && p + 1 < n && text[p + 1] == '\n') {
-				p++;
+			if (text[p] == '#') {
+				while (p < n && text[p] != '\r' && text[p] != '\n') {
+					p++;
+				}
+				if (p >= n) {
+					pos = n;
+					return false; // trailing comment with no terminator
+				}
 			}
-			pos = p + 1;
-			line++;
-			continue;
+			if (text[p] == '\r' || text[p] == '\n') {
+				if (text[p] == '\r' && p + 1 < n && text[p + 1] == '\n') {
+					p++;
+				}
+				pos = p + 1;
+				line++;
+				continue;
+			}
+			pos = p; // a real record starts here
+			break;
 		}
-		pos = p; // a real record starts here
-		break;
-	}
-	if (pos >= n) {
-		return false;
-	}
-
-	outFields.clear();
-	outLine = line;
-
-	while (true) {
-		// ---- one field ----
-		// leading whitespace (also the lead-in to a quoted field)
-		size_t ws = pos;
-		while (ws < n && (text[ws] == ' ' || text[ws] == '\t')) {
-			ws++;
+		if (pos >= n) {
+			return false;
 		}
-		std::string field;
-		if (ws < n && text[ws] == '"') {
-			// quoted field — verbatim between quotes, "" -> "
-			pos = ws + 1;
-			bool closed = false;
-			while (pos < n) {
-				const char c = text[pos];
-				if (c == '"') {
-					if (pos + 1 < n && text[pos + 1] == '"') {
-						field += '"';
-						pos += 2;
+
+		outFields.clear();
+		outLine = line;
+
+		while (true) {
+			// ---- one field ----
+			// leading whitespace (also the lead-in to a quoted field)
+			size_t ws = pos;
+			while (ws < n && (text[ws] == ' ' || text[ws] == '\t')) {
+				ws++;
+			}
+			std::string field;
+			if (ws < n && text[ws] == '"') {
+				// quoted field — verbatim between quotes, "" -> "
+				pos = ws + 1;
+				bool closed = false;
+				while (pos < n) {
+					const char c = text[pos];
+					if (c == '"') {
+						if (pos + 1 < n && text[pos + 1] == '"') {
+							field += '"';
+							pos += 2;
+							continue;
+						}
+						pos++;
+						closed = true;
+						break;
+					}
+					if (c == '\r') {
+						field += '\n';
+						pos++;
+						if (pos < n && text[pos] == '\n') {
+							pos++;
+						}
+						line++;
 						continue;
 					}
-					pos++;
-					closed = true;
-					break;
-				}
-				if (c == '\r') {
-					field += '\n';
-					pos++;
-					if (pos < n && text[pos] == '\n') {
+					if (c == '\n') {
+						field += '\n';
 						pos++;
+						line++;
+						continue;
 					}
-					line++;
-					continue;
-				}
-				if (c == '\n') {
-					field += '\n';
+					field += c;
 					pos++;
-					line++;
-					continue;
 				}
-				field += c;
-				pos++;
-			}
-			if (!closed) {
-				throw BotCsvError { file, outLine, outFields.size() + 1, "unterminated quote" };
-			}
-			// OVERTURNED rule (guide §2.1): whitespace after the closing quote is
-			// tolerated; any other content is still ambiguous data -> error.
-			while (pos < n && (text[pos] == ' ' || text[pos] == '\t')) {
-				pos++;
-			}
-			if (pos < n && text[pos] != ',' && text[pos] != '\r' && text[pos] != '\n') {
-				throw BotCsvError { file, outLine, outFields.size() + 1,
-					"content after closing quote (only whitespace is allowed there)" };
-			}
-			outFields.push_back(std::move(field));
-		} else {
-			// unquoted field — up to delimiter/terminator, then trimmed
-			pos = ws; // leading whitespace already conceptually trimmed
-			const size_t start = pos;
-			while (pos < n && text[pos] != ',' && text[pos] != '\r' && text[pos] != '\n') {
-				if (text[pos] == '"' && pos != start) {
+				if (!closed) {
+					throw BotCsvError { file, outLine, outFields.size() + 1, "unterminated quote" };
+				}
+				// OVERTURNED rule (guide §2.1): whitespace after the closing quote is
+				// tolerated; any other content is still ambiguous data -> error.
+				while (pos < n && (text[pos] == ' ' || text[pos] == '\t')) {
+					pos++;
+				}
+				if (pos < n && text[pos] != ',' && text[pos] != '\r' && text[pos] != '\n') {
 					throw BotCsvError { file, outLine, outFields.size() + 1,
-						"quote inside unquoted field (quote the whole field instead)" };
+						                "content after closing quote (only whitespace is allowed there)" };
 				}
-				pos++;
+				outFields.push_back(std::move(field));
+			} else {
+				// unquoted field — up to delimiter/terminator, then trimmed
+				pos = ws; // leading whitespace already conceptually trimmed
+				const size_t start = pos;
+				while (pos < n && text[pos] != ',' && text[pos] != '\r' && text[pos] != '\n') {
+					if (text[pos] == '"' && pos != start) {
+						throw BotCsvError { file, outLine, outFields.size() + 1,
+							                "quote inside unquoted field (quote the whole field instead)" };
+					}
+					pos++;
+				}
+				outFields.push_back(botCsvTrim(text.substr(start, pos - start)));
 			}
-			outFields.push_back(botCsvTrim(text.substr(start, pos - start)));
-		}
-		// ---- delimiter or end of record ----
-		if (pos >= n) {
+			// ---- delimiter or end of record ----
+			if (pos >= n) {
+				line++;
+				return true; // missing final terminator: fine
+			}
+			const char c = text[pos];
+			if (c == ',') {
+				pos++;
+				continue;
+			}
+			if (c == '\r' && pos + 1 < n && text[pos + 1] == '\n') {
+				pos += 2;
+			} else {
+				pos++; // lone \r or \n
+			}
 			line++;
-			return true; // missing final terminator: fine
+			return true;
 		}
-		const char c = text[pos];
-		if (c == ',') {
-			pos++;
-			continue;
-		}
-		if (c == '\r' && pos + 1 < n && text[pos + 1] == '\n') {
-			pos += 2;
-		} else {
-			pos++; // lone \r or \n
-		}
-		line++;
-		return true;
 	}
-}
 
 } // namespace
 
@@ -222,9 +221,7 @@ bool lexRecord(const std::string& text, const std::string& file, size_t& pos, si
 // BotCsvTable
 // ----------------------------------------------------------------------------
 
-BotCsvTable BotCsvTable::load(const std::string& path,
-                              const std::vector<std::string>& requiredCols,
-                              const std::vector<std::string>& optionalCols) {
+BotCsvTable BotCsvTable::load(const std::string &path, const std::vector<std::string> &requiredCols, const std::vector<std::string> &optionalCols) {
 	BotCsvTable t;
 	t.file_ = path;
 
@@ -261,7 +258,7 @@ BotCsvTable BotCsvTable::load(const std::string& path,
 	if (fields.size() == 1
 	    && (fields[0].find(';') != std::string::npos || fields[0].find('\t') != std::string::npos)) {
 		throw BotCsvError { path, recLine, 0,
-			"the header looks ';'- or tab-delimited; the field separator must be a comma" };
+			                "the header looks ';'- or tab-delimited; the field separator must be a comma" };
 	}
 	std::vector<bool> ignoredSlot(fields.size(), false);
 	std::vector<bool> haveRequired(requiredCols.size(), false);
@@ -286,7 +283,7 @@ BotCsvTable BotCsvTable::load(const std::string& path,
 			}
 		}
 		if (!known) {
-			for (const auto& o : optionalCols) {
+			for (const auto &o : optionalCols) {
 				if (name == o) {
 					known = true;
 					break;
@@ -297,7 +294,7 @@ BotCsvTable BotCsvTable::load(const std::string& path,
 			// KEPT STRICT (guide §2.2): a typo'd column silently ignored is the exact
 			// silent-wrong-load class this migration removes.
 			throw BotCsvError { path, recLine, i + 1,
-				fmt::format("unrecognized header column '{}' (prefix with '_' if it is a deliberate annotation column)", name) };
+				                fmt::format("unrecognized header column '{}' (prefix with '_' if it is a deliberate annotation column)", name) };
 		}
 		t.colIndex_[name] = i;
 	}
@@ -322,7 +319,7 @@ BotCsvTable BotCsvTable::load(const std::string& path,
 		}
 		if (fields.size() != expected) {
 			throw BotCsvError { path, recLine, 0,
-				fmt::format("expected {} fields, got {}", expected, fields.size()) };
+				                fmt::format("expected {} fields, got {}", expected, fields.size()) };
 		}
 		Row row;
 		row.sourceLine = recLine;
@@ -334,7 +331,7 @@ BotCsvTable BotCsvTable::load(const std::string& path,
 	return t;
 }
 
-const std::string& BotCsvTable::raw(size_t row, const std::string& col) const {
+const std::string &BotCsvTable::raw(size_t row, const std::string &col) const {
 	const auto it = colIndex_.find(col);
 	if (it == colIndex_.end()) {
 		return kEmpty; // optional column absent from this file
@@ -342,7 +339,7 @@ const std::string& BotCsvTable::raw(size_t row, const std::string& col) const {
 	return rows_[row].fields[it->second];
 }
 
-int64_t BotCsvTable::getInt(size_t row, const std::string& col, int64_t minVal, int64_t maxVal) const {
+int64_t BotCsvTable::getInt(size_t row, const std::string &col, int64_t minVal, int64_t maxVal) const {
 	const std::string v = botCsvTrim(raw(row, col));
 	if (v.empty()) {
 		fail(row, col, "empty value in required integer column");
@@ -371,14 +368,14 @@ int64_t BotCsvTable::getInt(size_t row, const std::string& col, int64_t minVal, 
 	return out;
 }
 
-int64_t BotCsvTable::getIntOr(size_t row, const std::string& col, int64_t minVal, int64_t maxVal, int64_t def) const {
+int64_t BotCsvTable::getIntOr(size_t row, const std::string &col, int64_t minVal, int64_t maxVal, int64_t def) const {
 	if (botCsvTrim(raw(row, col)).empty()) {
 		return def;
 	}
 	return getInt(row, col, minVal, maxVal);
 }
 
-void BotCsvTable::fail(size_t row, const std::string& col, const std::string& reason) const {
+void BotCsvTable::fail(size_t row, const std::string &col, const std::string &reason) const {
 	throw BotCsvError { file_, rows_[row].sourceLine, 0, fmt::format("column '{}': {}", col, reason) };
 }
 
@@ -386,7 +383,7 @@ void BotCsvTable::fail(size_t row, const std::string& col, const std::string& re
 // Writer + atomic replace (Milestone 1 users: datadump; Milestone 2: the editor)
 // ----------------------------------------------------------------------------
 
-std::string botCsvField(const std::string& s) {
+std::string botCsvField(const std::string &s) {
 	bool quote = s.find_first_of(",\"\r\n") != std::string::npos;
 	if (!quote && !s.empty()) {
 		const char f = s.front();
@@ -409,7 +406,7 @@ std::string botCsvField(const std::string& s) {
 	return out;
 }
 
-bool botCsvAtomicWrite(const std::string& path, const std::string& content, std::string& errOut) {
+bool botCsvAtomicWrite(const std::string &path, const std::string &content, std::string &errOut) {
 	namespace fs = std::filesystem;
 	const std::string tmp = path + ".tmp";
 
@@ -467,7 +464,7 @@ bool botCsvAtomicWrite(const std::string& path, const std::string& content, std:
 // Strict enum table
 // ----------------------------------------------------------------------------
 
-WaypointType botCsvWaypointType(const BotCsvTable& t, size_t row, const std::string& col) {
+WaypointType botCsvWaypointType(const BotCsvTable &t, size_t row, const std::string &col) {
 	// STRICT: exactly the strings parseWaypointType (bot_engine_impl.hpp:1138) recognizes.
 	// The DB enum also allowed 'lever'/'label'/'conditional' — zero live rows use them and
 	// parseWaypointType silently mapped them (and any typo) to NODE. That silent fallback
@@ -509,40 +506,38 @@ WaypointType botCsvWaypointType(const BotCsvTable& t, size_t row, const std::str
 std::string BotEngine::buildAuthoredDataDump() const {
 	std::string out;
 	out.reserve(1 << 22);
-	const auto wpLine = [&out](const char* tag, const Waypoint& w) {
-		out += fmt::format("{} type={} pos={},{},{} item={} extra={} fc={}\n",
-			tag, static_cast<int>(w.type), w.pos.x, w.pos.y, w.pos.z,
-			w.itemId, w.extraData, w.isWalkOnFc ? 1 : 0);
+	const auto wpLine = [&out](const char* tag, const Waypoint &w) {
+		out += fmt::format("{} type={} pos={},{},{} item={} extra={} fc={}\n", tag, static_cast<int>(w.type), w.pos.x, w.pos.y, w.pos.z, w.itemId, w.extraData, w.isWalkOnFc ? 1 : 0);
 	};
 
 	// hunt scripts, sorted by id
 	std::vector<const HuntScript*> scripts;
 	scripts.reserve(huntScripts_.size());
-	for (const auto& s : huntScripts_) {
+	for (const auto &s : huntScripts_) {
 		scripts.push_back(&s);
 	}
-	std::sort(scripts.begin(), scripts.end(),
-		[](const HuntScript* a, const HuntScript* b) { return a->id < b->id; });
+	std::sort(scripts.begin(), scripts.end(), [](const HuntScript* a, const HuntScript* b) { return a->id < b->id; });
 	out += fmt::format("scripts n={}\n", scripts.size());
 	for (const auto* s : scripts) {
 		out += fmt::format(
 			"script id={} name={} town={} lvl={}..{} vocmask={} kd={},{},{},{} quest={} cat={} group={}\n",
 			s->id, s->name, s->townId, s->levelMin, s->levelMax, s->vocationMask,
 			s->keepDistanceEK, s->keepDistanceMS, s->keepDistanceED, s->keepDistanceRP,
-			s->isQuest ? 1 : 0, s->scriptCategory, s->spawnGroup);
+			s->isQuest ? 1 : 0, s->scriptCategory, s->spawnGroup
+		);
 		// BOT_LURE_KITE: appended ONLY when set. Emitting it unconditionally would
 		// shift every line of the dump and destroy its value as a byte-identical
 		// parity gate against the pre-feature build.
 		if (s->minMonsters > 0) {
 			out += fmt::format("script_lure id={} min={}\n", s->id, s->minMonsters);
 		}
-		for (const auto& w : s->travelToWaypoints) {
+		for (const auto &w : s->travelToWaypoints) {
 			wpLine(" t>", w);
 		}
-		for (const auto& w : s->patrolWaypoints) {
+		for (const auto &w : s->patrolWaypoints) {
 			wpLine(" p>", w);
 		}
-		for (const auto& w : s->travelFromWaypoints) {
+		for (const auto &w : s->travelFromWaypoints) {
 			wpLine(" f>", w);
 		}
 		auto targets = s->targetNames;
@@ -561,46 +556,42 @@ std::string BotEngine::buildAuthoredDataDump() const {
 
 	// city POIs: towns sorted, entries sorted by name (unique per town)
 	std::vector<uint32_t> poiTowns;
-	for (const auto& kv : cityPOIs_) {
+	for (const auto &kv : cityPOIs_) {
 		poiTowns.push_back(kv.first);
 	}
 	std::sort(poiTowns.begin(), poiTowns.end());
 	for (const uint32_t townId : poiTowns) {
 		auto entries = cityPOIs_.at(townId);
-		std::sort(entries.begin(), entries.end(),
-			[](const BotPOI& a, const BotPOI& b) { return a.name < b.name; });
-		for (const auto& p : entries) {
-			out += fmt::format("poi town={} name={} pos={},{},{} type={}\n",
-				townId, p.name, p.pos.x, p.pos.y, p.pos.z, static_cast<int>(p.type));
+		std::sort(entries.begin(), entries.end(), [](const BotPOI &a, const BotPOI &b) { return a.name < b.name; });
+		for (const auto &p : entries) {
+			out += fmt::format("poi town={} name={} pos={},{},{} type={}\n", townId, p.name, p.pos.x, p.pos.y, p.pos.z, static_cast<int>(p.type));
 		}
 	}
 
 	// route graphs: towns sorted; route POIs sorted by name; pairs sorted by (src,dst)
 	std::vector<uint32_t> routeTowns;
-	for (const auto& kv : cityRouteGraphs_) {
+	for (const auto &kv : cityRouteGraphs_) {
 		routeTowns.push_back(kv.first);
 	}
 	std::sort(routeTowns.begin(), routeTowns.end());
 	for (const uint32_t townId : routeTowns) {
-		const auto& graph = cityRouteGraphs_.at(townId);
+		const auto &graph = cityRouteGraphs_.at(townId);
 		std::vector<std::pair<std::string, Position>> pois(graph.pois.begin(), graph.pois.end());
-		std::sort(pois.begin(), pois.end(),
-			[](const auto& a, const auto& b) { return a.first < b.first; });
-		for (const auto& [name, pos] : pois) {
-			out += fmt::format("routepoi town={} name={} pos={},{},{}\n",
-				townId, name, pos.x, pos.y, pos.z);
+		std::sort(pois.begin(), pois.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
+		for (const auto &[name, pos] : pois) {
+			out += fmt::format("routepoi town={} name={} pos={},{},{}\n", townId, name, pos.x, pos.y, pos.z);
 		}
 		std::vector<std::pair<std::string, std::string>> pairKeys;
-		for (const auto& [src, dsts] : graph.pairs) {
-			for (const auto& [dst, wps] : dsts) {
+		for (const auto &[src, dsts] : graph.pairs) {
+			for (const auto &[dst, wps] : dsts) {
 				pairKeys.emplace_back(src, dst);
 			}
 		}
 		std::sort(pairKeys.begin(), pairKeys.end());
-		for (const auto& [src, dst] : pairKeys) {
-			const auto& wps = graph.pairs.at(src).at(dst);
+		for (const auto &[src, dst] : pairKeys) {
+			const auto &wps = graph.pairs.at(src).at(dst);
 			out += fmt::format("route town={} {}~{} n={}\n", townId, src, dst, wps.size());
-			for (const auto& w : wps) {
+			for (const auto &w : wps) {
 				wpLine("  r>", w);
 			}
 		}
@@ -608,21 +599,20 @@ std::string BotEngine::buildAuthoredDataDump() const {
 
 	// global adventurer-stone route (vector order is semantic)
 	out += fmt::format("advstone n={}\n", adventurerStoneRoute_.size());
-	for (const auto& w : adventurerStoneRoute_) {
+	for (const auto &w : adventurerStoneRoute_) {
 		wpLine(" a>", w);
 	}
 
 	// travel positions: towns sorted; ENTRY ORDER KEPT (index 0 = canonical entry)
 	std::vector<uint32_t> travelTowns;
-	for (const auto& kv : travelPositions_) {
+	for (const auto &kv : travelPositions_) {
 		travelTowns.push_back(kv.first);
 	}
 	std::sort(travelTowns.begin(), travelTowns.end());
 	for (const uint32_t townId : travelTowns) {
 		const auto nameIt = travelTownNames_.find(townId);
-		out += fmt::format("travel town={} name={} entries=", townId,
-			nameIt != travelTownNames_.end() ? nameIt->second : "");
-		for (const auto& [pos, poi] : travelPositions_.at(townId)) {
+		out += fmt::format("travel town={} name={} entries=", townId, nameIt != travelTownNames_.end() ? nameIt->second : "");
+		for (const auto &[pos, poi] : travelPositions_.at(townId)) {
 			out += fmt::format("({},{},{},{})", pos.x, pos.y, pos.z, poi);
 		}
 		out += '\n';
@@ -630,14 +620,13 @@ std::string BotEngine::buildAuthoredDataDump() const {
 
 	// equipment sorted by key (level*10+voc)
 	std::vector<uint32_t> eqKeys;
-	for (const auto& kv : equipmentData_) {
+	for (const auto &kv : equipmentData_) {
 		eqKeys.push_back(kv.first);
 	}
 	std::sort(eqKeys.begin(), eqKeys.end());
 	for (const uint32_t key : eqKeys) {
-		const auto& e = equipmentData_.at(key);
-		out += fmt::format("equip key={} head={} armor={} legs={} feet={} weapon={} shield={} backpack={}\n",
-			key, e.head, e.armor, e.legs, e.feet, e.weapon, e.shield, e.backpack);
+		const auto &e = equipmentData_.at(key);
+		out += fmt::format("equip key={} head={} armor={} legs={} feet={} weapon={} shield={} backpack={}\n", key, e.head, e.armor, e.legs, e.feet, e.weapon, e.shield, e.backpack);
 	}
 	return out;
 }

@@ -41,14 +41,18 @@ local PASSES_ENABLED = true
 
 local function rampScale()
 	local elapsedH = (os.time() - SERVER_START_TIME) / 3600
-	if elapsedH >= RAMP_UP_HOURS then return 1.0 end
+	if elapsedH >= RAMP_UP_HOURS then
+		return 1.0
+	end
 	return math.min(1.0, elapsedH / RAMP_UP_HOURS)
 end
 
 local function scaleCount(count)
 	-- Always at least 1 if the unscaled count was at least 1
 	local s = math.floor(count * rampScale() + 0.5)
-	if s < 1 and count >= 1 then s = 1 end
+	if s < 1 and count >= 1 then
+		s = 1
+	end
 	return s
 end
 
@@ -74,11 +78,15 @@ local function ensureLoaded()
 	-- SELECT) without invalidating the expensive prices cache.
 	if #BotMarket.botGuids == 0 then
 		BotMarket._loadBots()
-		if #BotMarket.botGuids == 0 then return false end
+		if #BotMarket.botGuids == 0 then
+			return false
+		end
 	end
 	-- Need at least one item with a price
 	local total = 0
-	for _, list in pairs(BotMarket.itemsByBin) do total = total + #list end
+	for _, list in pairs(BotMarket.itemsByBin) do
+		total = total + #list
+	end
 	return total > 0
 end
 
@@ -101,7 +109,9 @@ local sellerNextFireAt = 0
 local sellerPass = GlobalEvent("BotMarketSeller")
 
 local function runSellerPass()
-	if not ensureLoaded() then return end
+	if not ensureLoaded() then
+		return
+	end
 	local passT0 = marketNowMs()
 	local offersAttempted = 0
 
@@ -125,10 +135,14 @@ local function runSellerPass()
 	local FIRE_INSERT_CAP = 4
 	local covFirst, rerolls, capBlocked, failed = 0, 0, 0, 0
 	for _, botGuid in ipairs(picks) do
-		if offersAttempted >= FIRE_INSERT_CAP then break end
+		if offersAttempted >= FIRE_INSERT_CAP then
+			break
+		end
 		local offers = math.random(1, 3)
 		for _ = 1, offers do
-			if offersAttempted >= FIRE_INSERT_CAP then break end
+			if offersAttempted >= FIRE_INSERT_CAP then
+				break
+			end
 			-- Direction and item are chosen together: saturation is a property of the (item, side)
 			-- pair, so the side has to be settled first.
 			local itemId, action, tag, rr = BotMarket.pickOffer()
@@ -137,7 +151,9 @@ local function runSellerPass()
 				-- Every candidate for this side was already at its depth cap.
 				capBlocked = capBlocked + 1
 			else
-				if tag == "coverage" or tag == "coverage_fallback" then covFirst = covFirst + 1 end
+				if tag == "coverage" or tag == "coverage_fallback" then
+					covFirst = covFirst + 1
+				end
 				local actionStr = (action == MARKETACTION_SELL) and "SELL" or "BUY"
 				local price = BotMarket.computeListingPrice(itemId, actionStr)
 				if price and price > 0 then
@@ -161,19 +177,23 @@ local function runSellerPass()
 		end
 	end
 
-	logger.info(string.format(
-		"[MARKET_PASS] pass=seller picks=%d offersAttempted=%d covFirst=%d rerolls=%d capBlocked=%d failed=%d wall=%dms",
-		#picks, offersAttempted, covFirst, rerolls, capBlocked, failed, marketNowMs() - passT0))
+	logger.info(string.format("[MARKET_PASS] pass=seller picks=%d offersAttempted=%d covFirst=%d rerolls=%d capBlocked=%d failed=%d wall=%dms", #picks, offersAttempted, covFirst, rerolls, capBlocked, failed, marketNowMs() - passT0))
 end
 
 function sellerPass.onThink(interval)
 	if not Game.botEngineLoaded() then
 		return true
 	end
-	if not PASSES_ENABLED then return true end
-	if BOT_CONFIG and BOT_CONFIG.MASTER_DISABLE then return true end
+	if not PASSES_ENABLED then
+		return true
+	end
+	if BOT_CONFIG and BOT_CONFIG.MASTER_DISABLE then
+		return true
+	end
 	local now = os.time()
-	if now < sellerNextFireAt then return true end
+	if now < sellerNextFireAt then
+		return true
+	end
 	sellerNextFireAt = now + math.random(BotMarket.SELLER_INTERVAL_MIN, BotMarket.SELLER_INTERVAL_MAX)
 
 	-- Wrap in pcall so a single error doesn't kill the GlobalEvent
@@ -251,7 +271,9 @@ local function interleaveByPlayer(winners)
 	while #out < #winners do
 		for _, pid in ipairs(order) do
 			local w = byPlayer[pid][round]
-			if w then out[#out + 1] = w end
+			if w then
+				out[#out + 1] = w
+			end
 		end
 		round = round + 1
 	end
@@ -272,9 +294,7 @@ scheduleDrain = function(queue, idx, gen, stats)
 		local entry = queue[idx]
 		if not entry then
 			acceptInFlight = false
-			logger.info(string.format(
-				"[MARKET_ACCEPT] drained queue=%d accepted=%d units=%d rejected=%d noBot=%d errors=%d",
-				#queue, stats.accepted, stats.qty, stats.failed, stats.noBot, stats.errors))
+			logger.info(string.format("[MARKET_ACCEPT] drained queue=%d accepted=%d units=%d rejected=%d noBot=%d errors=%d", #queue, stats.accepted, stats.qty, stats.failed, stats.noBot, stats.errors))
 			return
 		end
 
@@ -318,24 +338,24 @@ scheduleDrain = function(queue, idx, gen, stats)
 end
 
 local function runAcceptPass()
-	if not ensureLoaded() then return end
+	if not ensureLoaded() then
+		return
+	end
 	-- 0 disables the sweep entirely: math.random(1,100) <= 0 is never true, so rolling
 	-- would just burn a query every interval.
-	if BotMarket.ACCEPT_CHANCE_PCT <= 0 then return end
+	if BotMarket.ACCEPT_CHANCE_PCT <= 0 then
+		return
+	end
 
 	-- Never let two sweeps overlap: the second would re-roll offers the first has already
 	-- queued but not yet settled. Same latch shape as BotMarket.refreshDepth, including the
 	-- never-latch-forever escape.
 	if acceptInFlight then
 		if os.time() - acceptLastProgressAt <= ACCEPT_STALL_SECS then
-			logger.info(string.format(
-				"[MARKET_ACCEPT] previous sweep still draining (%ds in) — skipping this fire",
-				os.time() - acceptStartedAt))
+			logger.info(string.format("[MARKET_ACCEPT] previous sweep still draining (%ds in) — skipping this fire", os.time() - acceptStartedAt))
 			return
 		end
-		logger.warn(string.format(
-			"[MARKET_ACCEPT] previous sweep stalled (no drain step for %ds) — clearing latch and re-running",
-			os.time() - acceptLastProgressAt))
+		logger.warn(string.format("[MARKET_ACCEPT] previous sweep stalled (no drain step for %ds) — clearing latch and re-running", os.time() - acceptLastProgressAt))
 	end
 	acceptInFlight = true
 	acceptStartedAt = os.time()
@@ -347,13 +367,11 @@ local function runAcceptPass()
 	-- One query for BOTH directions. No ORDER BY on purpose — the old passes' price
 	-- ordering is exactly what biased the budget toward one player, and with an independent
 	-- per-row roll there is nothing left for an ordering to do.
-	local q = string.format(
-		"SELECT `id`, `player_id`, `sale`, `itemtype`, `amount`, `price` FROM `market_offers` " ..
-		"WHERE `player_id` NOT IN (SELECT `id` FROM `players` WHERE `account_id` = %d) LIMIT %d",
-		BotMarket.BOT_ACCOUNT_ID, BotMarket.ACCEPT_ROW_LIMIT
-	)
+	local q = string.format("SELECT `id`, `player_id`, `sale`, `itemtype`, `amount`, `price` FROM `market_offers` " .. "WHERE `player_id` NOT IN (SELECT `id` FROM `players` WHERE `account_id` = %d) LIMIT %d", BotMarket.BOT_ACCOUNT_ID, BotMarket.ACCEPT_ROW_LIMIT)
 	db.botAsyncStoreQuery(q, function(resultId)
-		if gen ~= BOT_MARKET_ACCEPT_GEN then return end
+		if gen ~= BOT_MARKET_ACCEPT_GEN then
+			return
+		end
 		local cbT0 = marketNowMs()
 
 		-- Falsy resultId is a query ERROR *or* an empty table — storeQuery returns nullptr
@@ -439,13 +457,7 @@ local function runAcceptPass()
 			parts[#parts + 1] = string.format("%s=%d", reason, n)
 		end
 		table.sort(parts)
-		logger.info(string.format(
-			"[MARKET_ACCEPT] qlat=%dms rows=%d%s rolled=%d queued=%d units=%d/%d norefGold=%d cb=%dms | %s",
-			cbT0 - qT0, rows,
-			(rows >= BotMarket.ACCEPT_ROW_LIMIT) and " ROWS_CAPPED" or "",
-			rolled, #queue, qtyRolled, qtyOffered, norefSpent, marketNowMs() - cbT0,
-			table.concat(parts, " ")
-		))
+		logger.info(string.format("[MARKET_ACCEPT] qlat=%dms rows=%d%s rolled=%d queued=%d units=%d/%d norefGold=%d cb=%dms | %s", cbT0 - qT0, rows, (rows >= BotMarket.ACCEPT_ROW_LIMIT) and " ROWS_CAPPED" or "", rolled, #queue, qtyRolled, qtyOffered, norefSpent, marketNowMs() - cbT0, table.concat(parts, " ")))
 
 		if #queue == 0 then
 			acceptInFlight = false
@@ -459,12 +471,18 @@ function acceptPass.onThink(interval)
 	if not Game.botEngineLoaded() then
 		return true
 	end
-	if not PASSES_ENABLED then return true end
+	if not PASSES_ENABLED then
+		return true
+	end
 	-- MASTER_DISABLE gates this pass, unlike the old buyer/fulfiller passes which checked
 	-- only PASSES_ENABLED and kept trading with the bot system otherwise switched off.
-	if BOT_CONFIG and BOT_CONFIG.MASTER_DISABLE then return true end
+	if BOT_CONFIG and BOT_CONFIG.MASTER_DISABLE then
+		return true
+	end
 	local now = os.time()
-	if now < acceptNextFireAt then return true end
+	if now < acceptNextFireAt then
+		return true
+	end
 	acceptNextFireAt = now + math.random(BotMarket.ACCEPT_INTERVAL_MIN, BotMarket.ACCEPT_INTERVAL_MAX)
 
 	local ok, err = pcall(runAcceptPass)
@@ -508,15 +526,18 @@ function purgePass.onThink(interval)
 	if not Game.botEngineLoaded() then
 		return true
 	end
-	if BOT_CONFIG and BOT_CONFIG.MASTER_DISABLE then return true end
-	if not BotMarket or not BotMarket.BOT_ACCOUNT_ID then return true end
+	if BOT_CONFIG and BOT_CONFIG.MASTER_DISABLE then
+		return true
+	end
+	if not BotMarket or not BotMarket.BOT_ACCOUNT_ID then
+		return true
+	end
 	local now = os.time()
-	if now < purgeNextFireAt then return true end
+	if now < purgeNextFireAt then
+		return true
+	end
 	purgeNextFireAt = now + 300
-	db.botAsyncQuery(string.format(
-		"DELETE FROM `market_offers` WHERE `player_id` IN (SELECT `id` FROM `players` WHERE `account_id` = %d) AND `created` < %d LIMIT %d",
-		BotMarket.BOT_ACCOUNT_ID, now - PURGE_MAX_AGE_SECS, PURGE_BATCH
-	))
+	db.botAsyncQuery(string.format("DELETE FROM `market_offers` WHERE `player_id` IN (SELECT `id` FROM `players` WHERE `account_id` = %d) AND `created` < %d LIMIT %d", BotMarket.BOT_ACCOUNT_ID, now - PURGE_MAX_AGE_SECS, PURGE_BATCH))
 	return true
 end
 
@@ -541,10 +562,16 @@ function depthPass.onThink(interval)
 	if not Game.botEngineLoaded() then
 		return true
 	end
-	if BOT_CONFIG and BOT_CONFIG.MASTER_DISABLE then return true end
-	if not BotMarket or not BotMarket.loaded then return true end
+	if BOT_CONFIG and BOT_CONFIG.MASTER_DISABLE then
+		return true
+	end
+	if not BotMarket or not BotMarket.loaded then
+		return true
+	end
 	local now = os.time()
-	if now < depthNextFireAt then return true end
+	if now < depthNextFireAt then
+		return true
+	end
 	depthNextFireAt = now + BotMarket.DEPTH_REFRESH_SECS
 
 	local ok, err = pcall(BotMarket.refreshDepth)
@@ -585,10 +612,16 @@ function trimPass.onThink(interval)
 	if not Game.botEngineLoaded() then
 		return true
 	end
-	if BOT_CONFIG and BOT_CONFIG.MASTER_DISABLE then return true end
-	if not BotMarket or not BotMarket.BOT_ACCOUNT_ID then return true end
+	if BOT_CONFIG and BOT_CONFIG.MASTER_DISABLE then
+		return true
+	end
+	if not BotMarket or not BotMarket.BOT_ACCOUNT_ID then
+		return true
+	end
 	local now = os.time()
-	if now < trimNextFireAt then return true end
+	if now < trimNextFireAt then
+		return true
+	end
 	trimNextFireAt = now + 300
 
 	-- Skip the DELETE entirely when the ledger says nothing is over cap. EXPLAIN shows this
@@ -601,27 +634,33 @@ function trimPass.onThink(interval)
 	local maxDepth = 0
 	for _, side in ipairs({ MARKETACTION_BUY, MARKETACTION_SELL }) do
 		for _, n in pairs(BotMarket.depthN[side] or {}) do
-			if n > maxDepth then maxDepth = n end
+			if n > maxDepth then
+				maxDepth = n
+			end
 		end
 	end
 	if BotMarket.depthLoadedAt > 0 and maxDepth <= BotMarket.MAX_OFFERS_PER_ITEM_SIDE then
 		return true
 	end
 
-	db.botAsyncQuery(string.format(
-		"DELETE FROM `market_offers` WHERE `id` IN (" ..
-		"  SELECT `id` FROM (" ..
-		"    SELECT `r`.`id` FROM (" ..
-		"      SELECT `mo`.`id`, ROW_NUMBER() OVER (" ..
-		"        PARTITION BY `mo`.`itemtype`, `mo`.`sale` ORDER BY `mo`.`created` DESC) AS `rn`" ..
-		"      FROM `market_offers` `mo`" ..
-		"      JOIN `players` `p` ON `p`.`id` = `mo`.`player_id`" ..
-		"      WHERE `p`.`account_id` = %d" ..
-		"    ) `r` WHERE `r`.`rn` > %d ORDER BY `r`.`rn` DESC LIMIT %d" ..
-		"  ) `d`" ..
-		")",
-		BotMarket.BOT_ACCOUNT_ID, BotMarket.MAX_OFFERS_PER_ITEM_SIDE, TRIM_BATCH
-	))
+	db.botAsyncQuery(
+		string.format(
+			"DELETE FROM `market_offers` WHERE `id` IN ("
+				.. "  SELECT `id` FROM ("
+				.. "    SELECT `r`.`id` FROM ("
+				.. "      SELECT `mo`.`id`, ROW_NUMBER() OVER ("
+				.. "        PARTITION BY `mo`.`itemtype`, `mo`.`sale` ORDER BY `mo`.`created` DESC) AS `rn`"
+				.. "      FROM `market_offers` `mo`"
+				.. "      JOIN `players` `p` ON `p`.`id` = `mo`.`player_id`"
+				.. "      WHERE `p`.`account_id` = %d"
+				.. "    ) `r` WHERE `r`.`rn` > %d ORDER BY `r`.`rn` DESC LIMIT %d"
+				.. "  ) `d`"
+				.. ")",
+			BotMarket.BOT_ACCOUNT_ID,
+			BotMarket.MAX_OFFERS_PER_ITEM_SIDE,
+			TRIM_BATCH
+		)
+	)
 	logger.info(string.format("[MARKET_TRIM] batch<=%d cap=%d", TRIM_BATCH, BotMarket.MAX_OFFERS_PER_ITEM_SIDE))
 	return true
 end
@@ -633,47 +672,60 @@ function monitor.onThink(interval)
 	if not Game.botEngineLoaded() then
 		return true
 	end
-	if BOT_CONFIG and BOT_CONFIG.MASTER_DISABLE then return true end
-	if not BotMarket or not BotMarket.BOT_ACCOUNT_ID then return true end -- review WARN: defensive nil guard
+	if BOT_CONFIG and BOT_CONFIG.MASTER_DISABLE then
+		return true
+	end
+	if not BotMarket or not BotMarket.BOT_ACCOUNT_ID then
+		return true
+	end -- review WARN: defensive nil guard
 	local qT0 = marketNowMs()
 	-- PERF Tier 1-E-b: async query (see runBuyerPass comment)
-	db.botAsyncStoreQuery(string.format(
-		"SELECT " ..
-		"  SUM(CASE WHEN `sale`=1 AND `player_id` IN (SELECT id FROM players WHERE account_id=%d) THEN 1 ELSE 0 END) AS `bot_sells`, " ..
-		"  SUM(CASE WHEN `sale`=0 AND `player_id` IN (SELECT id FROM players WHERE account_id=%d) THEN 1 ELSE 0 END) AS `bot_buys`, " ..
-		"  SUM(CASE WHEN `sale`=1 AND `player_id` NOT IN (SELECT id FROM players WHERE account_id=%d) THEN 1 ELSE 0 END) AS `real_sells`, " ..
-		"  SUM(CASE WHEN `sale`=0 AND `player_id` NOT IN (SELECT id FROM players WHERE account_id=%d) THEN 1 ELSE 0 END) AS `real_buys` " ..
-		"FROM `market_offers`",
-		BotMarket.BOT_ACCOUNT_ID, BotMarket.BOT_ACCOUNT_ID, BotMarket.BOT_ACCOUNT_ID, BotMarket.BOT_ACCOUNT_ID
-	), function(resultId)
-		if not resultId then return end
-		local bs = Result.getNumber(resultId, "bot_sells") or 0
-		local bb = Result.getNumber(resultId, "bot_buys") or 0
-		local rs = Result.getNumber(resultId, "real_sells") or 0
-		local rb = Result.getNumber(resultId, "real_buys") or 0
-		-- qlat = queue->callback latency of the 75k-row aggregation: a free mysqld
-		-- busyness probe every 5 min (JITTER telemetry 2026-06-10).
-		--
-		-- distinct/maxDepth come from the in-memory ledger rather than a second query: they are the
-		-- acceptance signal for the depth-cap work (spread should climb, maxDepth should settle at
-		-- MAX_OFFERS_PER_ITEM_SIDE), and reading them costs nothing.
-		local distinctS, distinctB, maxDepth = 0, 0, 0
-		for _, n in pairs(BotMarket.depthN[MARKETACTION_SELL] or {}) do
-			distinctS = distinctS + 1
-			if n > maxDepth then maxDepth = n end
+	db.botAsyncStoreQuery(
+		string.format(
+			"SELECT "
+				.. "  SUM(CASE WHEN `sale`=1 AND `player_id` IN (SELECT id FROM players WHERE account_id=%d) THEN 1 ELSE 0 END) AS `bot_sells`, "
+				.. "  SUM(CASE WHEN `sale`=0 AND `player_id` IN (SELECT id FROM players WHERE account_id=%d) THEN 1 ELSE 0 END) AS `bot_buys`, "
+				.. "  SUM(CASE WHEN `sale`=1 AND `player_id` NOT IN (SELECT id FROM players WHERE account_id=%d) THEN 1 ELSE 0 END) AS `real_sells`, "
+				.. "  SUM(CASE WHEN `sale`=0 AND `player_id` NOT IN (SELECT id FROM players WHERE account_id=%d) THEN 1 ELSE 0 END) AS `real_buys` "
+				.. "FROM `market_offers`",
+			BotMarket.BOT_ACCOUNT_ID,
+			BotMarket.BOT_ACCOUNT_ID,
+			BotMarket.BOT_ACCOUNT_ID,
+			BotMarket.BOT_ACCOUNT_ID
+		),
+		function(resultId)
+			if not resultId then
+				return
+			end
+			local bs = Result.getNumber(resultId, "bot_sells") or 0
+			local bb = Result.getNumber(resultId, "bot_buys") or 0
+			local rs = Result.getNumber(resultId, "real_sells") or 0
+			local rb = Result.getNumber(resultId, "real_buys") or 0
+			-- qlat = queue->callback latency of the 75k-row aggregation: a free mysqld
+			-- busyness probe every 5 min (JITTER telemetry 2026-06-10).
+			--
+			-- distinct/maxDepth come from the in-memory ledger rather than a second query: they are the
+			-- acceptance signal for the depth-cap work (spread should climb, maxDepth should settle at
+			-- MAX_OFFERS_PER_ITEM_SIDE), and reading them costs nothing.
+			local distinctS, distinctB, maxDepth = 0, 0, 0
+			for _, n in pairs(BotMarket.depthN[MARKETACTION_SELL] or {}) do
+				distinctS = distinctS + 1
+				if n > maxDepth then
+					maxDepth = n
+				end
+			end
+			for _, n in pairs(BotMarket.depthN[MARKETACTION_BUY] or {}) do
+				distinctB = distinctB + 1
+				if n > maxDepth then
+					maxDepth = n
+				end
+			end
+			logger.info(
+				string.format("[BotMarketMonitor] active offers: bot=%d (S=%d B=%d), real=%d (S=%d B=%d), ramp=%.0f%%, qlat=%dms, distinctS=%d distinctB=%d maxDepth=%d uncoveredS=%d uncoveredB=%d", bs + bb, bs, bb, rs + rb, rs, rb, rampScale() * 100, marketNowMs() - qT0, distinctS, distinctB, maxDepth, #(BotMarket.uncovered[MARKETACTION_SELL] or {}), #(BotMarket.uncovered[MARKETACTION_BUY] or {}))
+			)
+			Result.free(resultId)
 		end
-		for _, n in pairs(BotMarket.depthN[MARKETACTION_BUY] or {}) do
-			distinctB = distinctB + 1
-			if n > maxDepth then maxDepth = n end
-		end
-		logger.info(string.format(
-			"[BotMarketMonitor] active offers: bot=%d (S=%d B=%d), real=%d (S=%d B=%d), ramp=%.0f%%, qlat=%dms, distinctS=%d distinctB=%d maxDepth=%d uncoveredS=%d uncoveredB=%d",
-			bs + bb, bs, bb, rs + rb, rs, rb, rampScale() * 100, marketNowMs() - qT0,
-			distinctS, distinctB, maxDepth,
-			#(BotMarket.uncovered[MARKETACTION_SELL] or {}), #(BotMarket.uncovered[MARKETACTION_BUY] or {})
-		))
-		Result.free(resultId)
-	end)
+	)
 	return true
 end
 

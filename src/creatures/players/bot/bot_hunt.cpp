@@ -17,9 +17,11 @@
 
 #include "creatures/players/bot/bot_engine_impl.hpp"
 
-bool BotEngine::tryStartHunt(BotState& bot) {
+bool BotEngine::tryStartHunt(BotState &bot) {
 	auto player = bot.getPlayer();
-	if (!player) return false;
+	if (!player) {
+		return false;
+	}
 
 	int32_t level = player->getLevel();
 
@@ -29,28 +31,48 @@ bool BotEngine::tryStartHunt(BotState& bot) {
 	std::string wantedCategory = bot.isQuestBot ? "quest" : "hunt";
 
 	std::vector<const HuntScript*> eligible;
-	for (const auto& script : huntScripts_) {
-		if (!script.enabled) continue;
-		if (script.patrolWaypoints.empty()) continue;
+	for (const auto &script : huntScripts_) {
+		if (!script.enabled) {
+			continue;
+		}
+		if (script.patrolWaypoints.empty()) {
+			continue;
+		}
 
 		// Script category filter — quest bots get quests, regular bots get hunts
-		if (script.scriptCategory != wantedCategory) continue;
+		if (script.scriptCategory != wantedCategory) {
+			continue;
+		}
 
 		// Level filter
-		if (script.levelMin > 0 && level < static_cast<int32_t>(script.levelMin)) continue;
-		if (script.levelMax > 0 && level > static_cast<int32_t>(script.levelMax)) continue;
+		if (script.levelMin > 0 && level < static_cast<int32_t>(script.levelMin)) {
+			continue;
+		}
+		if (script.levelMax > 0 && level > static_cast<int32_t>(script.levelMax)) {
+			continue;
+		}
 
 		if (script.isQuest || script.scriptCategory == "quest") {
 			// Quests are shared, not reserved: a walkthrough is not a spawn to camp, so the
 			// only gate is how soon the next bot may start the same one.
-			if (botQuestOnCooldown(script.id)) continue;
+			if (botQuestOnCooldown(script.id)) {
+				continue;
+			}
 		} else {
 			// 1-bot-per-spawn
-			if (activeHunts_.count(script.id)) continue;
-			if (!script.spawnGroup.empty() && activeSpawnGroups_.count(script.spawnGroup)) continue;
+			if (activeHunts_.count(script.id)) {
+				continue;
+			}
+			if (!script.spawnGroup.empty() && activeSpawnGroups_.count(script.spawnGroup)) {
+				continue;
+			}
 		}
-		if (isScriptPlayerClaimed(script.id, script.spawnGroup)) continue; // player spawn-claim
-		if (isScriptHuntRepelled(script)) continue; // hunt-flagged player nearby
+		if (isScriptPlayerClaimed(script.id, script.spawnGroup)) {
+			continue; // player spawn-claim
+		}
+		if (isScriptHuntRepelled(script)) {
+			continue; // hunt-flagged player nearby
+		}
 
 		// Empty targetNames is allowed — bot attacks all monsters during PATROLLING
 
@@ -59,22 +81,42 @@ bool BotEngine::tryStartHunt(BotState& bot) {
 
 	// Quest bots with no eligible quests fall back to regular hunts
 	if (eligible.empty() && bot.isQuestBot) {
-		for (const auto& script : huntScripts_) {
-			if (!script.enabled) continue;
-			if (script.patrolWaypoints.empty()) continue;
-			if (script.scriptCategory != "hunt") continue;
-			if (script.levelMin > 0 && level < static_cast<int32_t>(script.levelMin)) continue;
-			if (script.levelMax > 0 && level > static_cast<int32_t>(script.levelMax)) continue;
-			if (activeHunts_.count(script.id)) continue;
-			if (!script.spawnGroup.empty() && activeSpawnGroups_.count(script.spawnGroup)) continue;
-			if (isScriptPlayerClaimed(script.id, script.spawnGroup)) continue; // player spawn-claim
-			if (isScriptHuntRepelled(script)) continue; // hunt-flagged player nearby
+		for (const auto &script : huntScripts_) {
+			if (!script.enabled) {
+				continue;
+			}
+			if (script.patrolWaypoints.empty()) {
+				continue;
+			}
+			if (script.scriptCategory != "hunt") {
+				continue;
+			}
+			if (script.levelMin > 0 && level < static_cast<int32_t>(script.levelMin)) {
+				continue;
+			}
+			if (script.levelMax > 0 && level > static_cast<int32_t>(script.levelMax)) {
+				continue;
+			}
+			if (activeHunts_.count(script.id)) {
+				continue;
+			}
+			if (!script.spawnGroup.empty() && activeSpawnGroups_.count(script.spawnGroup)) {
+				continue;
+			}
+			if (isScriptPlayerClaimed(script.id, script.spawnGroup)) {
+				continue; // player spawn-claim
+			}
+			if (isScriptHuntRepelled(script)) {
+				continue; // hunt-flagged player nearby
+			}
 			// Empty targetNames is allowed — bot attacks all monsters during PATROLLING
 			eligible.push_back(&script);
 		}
 	}
 
-	if (eligible.empty()) return false;
+	if (eligible.empty()) {
+		return false;
+	}
 
 	int idx = uniform_random(0, static_cast<int>(eligible.size()) - 1);
 	const HuntScript* selected = eligible[idx];
@@ -114,42 +156,60 @@ bool BotEngine::tryStartHunt(BotState& bot) {
 	if (selected->townId != bot.townId) {
 		bot.pendingHuntAfterTravel = true;
 		startTravel(bot, selected->townId);
-		g_logger().info("[BotEngine] {} starting hunt '{}' — traveling to town {}",
-			player->getName(), selected->name, selected->townId);
+		g_logger().info("[BotEngine] {} starting hunt '{}' — traveling to town {}", player->getName(), selected->name, selected->townId);
 		return true;
 	}
 
 	// Same town — begin preparing phase
 	beginHuntPhase(bot, HuntPhase::PREPARING);
-	g_logger().info("[BotEngine] {} starting hunt '{}' — same town {} (level={})",
-		player->getName(), selected->name, bot.townId, level);
+	g_logger().info("[BotEngine] {} starting hunt '{}' — same town {} (level={})", player->getName(), selected->name, bot.townId, level);
 	return true;
 }
 
-bool BotEngine::tryStartCityWalk(BotState& bot) {
+bool BotEngine::tryStartCityWalk(BotState &bot) {
 	auto player = bot.getPlayer();
-	if (!player) return false;
+	if (!player) {
+		return false;
+	}
 
 	// Find eligible traveling scripts that start from this bot's town
 	std::vector<const HuntScript*> eligible;
-	for (const auto& script : huntScripts_) {
-		if (!script.enabled) continue;
-		if (script.scriptCategory != "traveling") continue;
-		if (script.townId != bot.townId) continue;
+	for (const auto &script : huntScripts_) {
+		if (!script.enabled) {
+			continue;
+		}
+		if (script.scriptCategory != "traveling") {
+			continue;
+		}
+		if (script.townId != bot.townId) {
+			continue;
+		}
 
 		// Travel waypoints stored in travelToWaypoints (single phase)
-		if (script.travelToWaypoints.empty()) continue;
+		if (script.travelToWaypoints.empty()) {
+			continue;
+		}
 
 		// 1-bot-per-route reservation
-		if (activeHunts_.count(script.id)) continue;
-		if (!script.spawnGroup.empty() && activeSpawnGroups_.count(script.spawnGroup)) continue;
-		if (isScriptPlayerClaimed(script.id, script.spawnGroup)) continue; // player spawn-claim
-		if (isScriptHuntRepelled(script)) continue; // hunt-flagged player nearby
+		if (activeHunts_.count(script.id)) {
+			continue;
+		}
+		if (!script.spawnGroup.empty() && activeSpawnGroups_.count(script.spawnGroup)) {
+			continue;
+		}
+		if (isScriptPlayerClaimed(script.id, script.spawnGroup)) {
+			continue; // player spawn-claim
+		}
+		if (isScriptHuntRepelled(script)) {
+			continue; // hunt-flagged player nearby
+		}
 
 		eligible.push_back(&script);
 	}
 
-	if (eligible.empty()) return false;
+	if (eligible.empty()) {
+		return false;
+	}
 
 	// Pick random route
 	const HuntScript* selected = eligible[uniform_random(0, static_cast<int>(eligible.size()) - 1)];
@@ -180,7 +240,7 @@ bool BotEngine::tryStartCityWalk(BotState& bot) {
 	return true;
 }
 
-void BotEngine::beginHuntPhase(BotState& bot, HuntPhase phase, size_t preChosenPatrolIdx) {
+void BotEngine::beginHuntPhase(BotState &bot, HuntPhase phase, size_t preChosenPatrolIdx) {
 	bot.state = BotAIState::HUNTING;
 	bot.huntPhase = phase;
 	bot.huntWaypointIdx = 0;
@@ -212,7 +272,7 @@ void BotEngine::beginHuntPhase(BotState& bot, HuntPhase phase, size_t preChosenP
 		case HuntPhase::PREPARING:
 			// Initialize preparation state machine (depot + shop visits)
 			bot.prepareStartTime = OTSYS_TIME();
-			bot.prepareStep = 0;  // 0=walk_depot
+			bot.prepareStep = 0; // 0=walk_depot
 			bot.prepareWaitUntil = 0;
 			bot.prepareHasTarget = false;
 			castLog(bot, "PREPARE: Starting preparation (depot + shop)");
@@ -221,8 +281,11 @@ void BotEngine::beginHuntPhase(BotState& bot, HuntPhase phase, size_t preChosenP
 		case HuntPhase::TRAVEL_TO: {
 			// Check if we need to teleport to first patrol waypoint
 			const HuntScript* script = nullptr;
-			for (const auto& s : huntScripts_) {
-				if (s.id == bot.huntScriptId) { script = &s; break; }
+			for (const auto &s : huntScripts_) {
+				if (s.id == bot.huntScriptId) {
+					script = &s;
+					break;
+				}
 			}
 			if (!script || (script->patrolWaypoints.empty() && script->scriptCategory != "traveling")) {
 				abortHunt(bot, "no patrol waypoints");
@@ -233,8 +296,7 @@ void BotEngine::beginHuntPhase(BotState& bot, HuntPhase phase, size_t preChosenP
 			if (!script->travelToWaypoints.empty()) {
 				bot.huntWaypointIdx = 0;
 				s_huntTravelStart[bot.guid] = OTSYS_TIME();
-				castLog(bot, fmt::format("TRAVEL_TO: Following {} travel waypoints to spawn",
-					script->travelToWaypoints.size()));
+				castLog(bot, fmt::format("TRAVEL_TO: Following {} travel waypoints to spawn", script->travelToWaypoints.size()));
 				// Don't chain — let doHuntTravel() handle the waypoint following
 				break;
 			}
@@ -245,20 +307,18 @@ void BotEngine::beginHuntPhase(BotState& bot, HuntPhase phase, size_t preChosenP
 			// re-enters beginHuntPhase recursively, so the index has to be threaded through
 			// the nested call.
 			size_t entryIdx = botPatrolEntryIdx(script->patrolWaypoints, *script);
-			auto& entryWp = script->patrolWaypoints[entryIdx].pos;
+			auto &entryWp = script->patrolWaypoints[entryIdx].pos;
 			int32_t dist = std::max(
 				std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(entryWp.x)),
-				std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(entryWp.y)));
+				std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(entryWp.y))
+			);
 			if (dist > 30 || bot.currentPos.z != entryWp.z) {
 				if (player) {
-					Position landing = safeTeleportLanding(bot, entryWp, &script->patrolWaypoints,
-						&entryIdx, "huntStart");
+					Position landing = safeTeleportLanding(bot, entryWp, &script->patrolWaypoints, &entryIdx, "huntStart");
 					BOT_TELEPORT(player, landing, true);
 					bot.currentPos = landing;
-					castLog(bot, fmt::format("TRAVEL_TO: Teleported to patrol entry wp {}/{} ({},{},{})",
-						entryIdx + 1, script->patrolWaypoints.size(), landing.x, landing.y, landing.z));
-					trackNavEvent("hunt_teleport_patrol", bot, bot.huntScriptId, getHuntScriptName(bot, huntScripts_),
-						bot.townId, "travel_to", fmt::format("no travel wps, dist={} entry={}", dist, entryIdx));
+					castLog(bot, fmt::format("TRAVEL_TO: Teleported to patrol entry wp {}/{} ({},{},{})", entryIdx + 1, script->patrolWaypoints.size(), landing.x, landing.y, landing.z));
+					trackNavEvent("hunt_teleport_patrol", bot, bot.huntScriptId, getHuntScriptName(bot, huntScripts_), bot.townId, "travel_to", fmt::format("no travel wps, dist={} entry={}", dist, entryIdx));
 				}
 			}
 
@@ -287,21 +347,22 @@ void BotEngine::beginHuntPhase(BotState& bot, HuntPhase phase, size_t preChosenP
 			bot.huntWaypointIdx = 0;
 			{
 				const HuntScript* pscript = nullptr;
-				for (const auto& s : huntScripts_) {
-					if (s.id == bot.huntScriptId) { pscript = &s; break; }
+				for (const auto &s : huntScripts_) {
+					if (s.id == bot.huntScriptId) {
+						pscript = &s;
+						break;
+					}
 				}
 				if (pscript) {
-					bot.huntWaypointIdx =
-						(preChosenPatrolIdx != kNoPatrolIdx
-							&& preChosenPatrolIdx < pscript->patrolWaypoints.size())
+					bot.huntWaypointIdx = (preChosenPatrolIdx != kNoPatrolIdx
+					                       && preChosenPatrolIdx < pscript->patrolWaypoints.size())
 						? preChosenPatrolIdx
 						: botPatrolEntryIdx(pscript->patrolWaypoints, *pscript);
 				}
 			}
 			bot.huntPatrolCycles = 0;
 			bot.lastKillTime = 0;
-			castLog(bot, fmt::format("HUNT: Starting patrol (script={}, startWp={})",
-				bot.huntScriptId, bot.huntWaypointIdx));
+			castLog(bot, fmt::format("HUNT: Starting patrol (script={}, startWp={})", bot.huntScriptId, bot.huntWaypointIdx));
 			break;
 
 		case HuntPhase::LEAVING: {
@@ -309,22 +370,22 @@ void BotEngine::beginHuntPhase(BotState& bot, HuntPhase phase, size_t preChosenP
 			s_leavingPhaseStart[bot.guid] = OTSYS_TIME();
 			s_leavingWpTimer.erase(bot.guid);
 			const HuntScript* script = nullptr;
-			for (const auto& s : huntScripts_) {
-				if (s.id == bot.huntScriptId) { script = &s; break; }
+			for (const auto &s : huntScripts_) {
+				if (s.id == bot.huntScriptId) {
+					script = &s;
+					break;
+				}
 			}
 			bot.huntWaypointIdx = 0;
 			if (bot.isRecoveryRoute && !bot.recoveryWaypoints.empty()) {
-				castLog(bot, fmt::format("LEAVING: Following {} recovery waypoints back to town",
-					bot.recoveryWaypoints.size()));
+				castLog(bot, fmt::format("LEAVING: Following {} recovery waypoints back to town", bot.recoveryWaypoints.size()));
 			} else if (script && !script->travelFromWaypoints.empty()) {
-				castLog(bot, fmt::format("LEAVING: Following {} return waypoints back to town",
-					script->travelFromWaypoints.size()));
+				castLog(bot, fmt::format("LEAVING: Following {} return waypoints back to town", script->travelFromWaypoints.size()));
 			} else {
 				// No travel_from — try recovery route, then teleport
 				if (!findNearestRecoveryRoute(bot)) {
 					castLog(bot, "LEAVING: No travelFrom waypoints and no recovery route, teleporting");
-					trackNavEvent("leaving_teleport", bot, bot.huntScriptId, getHuntScriptName(bot, huntScripts_),
-						bot.townId, "hunt_leaving", "no travelFrom or recovery route");
+					trackNavEvent("leaving_teleport", bot, bot.huntScriptId, getHuntScriptName(bot, huntScripts_), bot.townId, "hunt_leaving", "no travelFrom or recovery route");
 					teleportToTemple(bot);
 					beginHuntPhase(bot, HuntPhase::RESUPPLYING);
 				}
@@ -349,7 +410,7 @@ void BotEngine::beginHuntPhase(BotState& bot, HuntPhase phase, size_t preChosenP
 			bot.huntResupplyPhase = 0;
 			bot.resupplyRerolled = false;
 			bot.prepareStartTime = OTSYS_TIME();
-			bot.prepareStep = 0;  // 0=walk_depot
+			bot.prepareStep = 0; // 0=walk_depot
 			bot.prepareWaitUntil = 0;
 			bot.prepareHasTarget = false;
 			castLog(bot, "RESUPPLY: Starting resupply (depot + shop)");
@@ -357,9 +418,11 @@ void BotEngine::beginHuntPhase(BotState& bot, HuntPhase phase, size_t preChosenP
 	}
 }
 
-void BotEngine::doHunting(BotState& bot) {
+void BotEngine::doHunting(BotState &bot) {
 	auto player = bot.getPlayer();
-	if (!player) return;
+	if (!player) {
+		return;
+	}
 
 	// Safety timeout — the absolute ceiling, measured from huntStartTime and applied on EVERY
 	// phase. huntStartTime is not reset at the PATROLLING->LEAVING transition, so this is what
@@ -368,8 +431,11 @@ void BotEngine::doHunting(BotState& bot) {
 	// one linear route, not a loop that can be cut anywhere.
 	{
 		const HuntScript* safetyScript = nullptr;
-		for (const auto& s : huntScripts_) {
-			if (s.id == bot.huntScriptId) { safetyScript = &s; break; }
+		for (const auto &s : huntScripts_) {
+			if (s.id == bot.huntScriptId) {
+				safetyScript = &s;
+				break;
+			}
 		}
 		// Three ceilings, one reader. A party hunt's own clock (PARTY_HUNT_TIME_MIN/MAX, 7200-10800s)
 		// is LONGER than the ordinary hunt ceiling, so before 2026-08-05 every party hunt was cut at
@@ -408,9 +474,11 @@ void BotEngine::doHunting(BotState& bot) {
 }
 
 // Preparation phase: walk to depot, wait, walk to shop, wait, then advance to TRAVEL_TO
-void BotEngine::doHuntPrepare(BotState& bot) {
+void BotEngine::doHuntPrepare(BotState &bot) {
 	auto player = bot.getPlayer();
-	if (!player) return;
+	if (!player) {
+		return;
+	}
 
 	// 5-minute timeout for preparation
 	if (OTSYS_TIME() - bot.prepareStartTime > RESUPPLY_TIMEOUT * 1000LL) {
@@ -440,15 +508,14 @@ void BotEngine::doHuntPrepare(BotState& bot) {
 				castLog(bot, "PREPARE: Following city route to depot");
 			} else {
 				// Fallback: find depot POI and walk directly
-				auto& allPOIs = getCityPOIs();
+				auto &allPOIs = getCityPOIs();
 				auto it = allPOIs.find(bot.townId);
 				if (it != allPOIs.end()) {
-					for (const auto& poi : it->second) {
+					for (const auto &poi : it->second) {
 						if (poi.type == POIType::DEPOT) {
 							bot.prepareTarget = poi.pos;
 							bot.prepareHasTarget = true;
-							castLog(bot, fmt::format("PREPARE: Walking directly to depot at ({},{},{})",
-								poi.pos.x, poi.pos.y, poi.pos.z));
+							castLog(bot, fmt::format("PREPARE: Walking directly to depot at ({},{},{})", poi.pos.x, poi.pos.y, poi.pos.z));
 							break;
 						}
 					}
@@ -463,7 +530,9 @@ void BotEngine::doHuntPrepare(BotState& bot) {
 		// Follow city route if active
 		if (bot.followingCityRoute) {
 			bool following = followCityRoute(bot);
-			if (following) return; // Still navigating
+			if (following) {
+				return; // Still navigating
+			}
 			// Route completed — check if we're at depot
 		}
 
@@ -472,11 +541,11 @@ void BotEngine::doHuntPrepare(BotState& bot) {
 		Position depotPos = bot.prepareTarget;
 		if (graphIt != cityRouteGraphs_.end()) {
 			auto poiIt = graphIt->second.pois.find("depot");
-			if (poiIt != graphIt->second.pois.end()) depotPos = poiIt->second;
+			if (poiIt != graphIt->second.pois.end()) {
+				depotPos = poiIt->second;
+			}
 		}
-		if (isAtPosition(bot.currentPos, depotPos, 5) ||
-			(bot.prepareHasTarget && isAtPosition(bot.currentPos, bot.prepareTarget, 3) &&
-			bot.currentPos.z == bot.prepareTarget.z)) {
+		if (isAtPosition(bot.currentPos, depotPos, 5) || (bot.prepareHasTarget && isAtPosition(bot.currentPos, bot.prepareTarget, 3) && bot.currentPos.z == bot.prepareTarget.z)) {
 			// Arrived at depot area — find a reachable depot locker
 			Position lockerPos = findReachableDepotLocker(bot);
 			if (lockerPos.x > 0) {
@@ -484,15 +553,13 @@ void BotEngine::doHuntPrepare(BotState& bot) {
 				bot.prepareHasTarget = true;
 				bot.pathFailCount = 0;
 				bot.prepareStep = 1; // Walk to locker
-				castLog(bot, fmt::format("PREPARE: At depot area, walking to locker at ({},{},{})",
-					lockerPos.x, lockerPos.y, lockerPos.z));
+				castLog(bot, fmt::format("PREPARE: At depot area, walking to locker at ({},{},{})", lockerPos.x, lockerPos.y, lockerPos.z));
 			} else {
 				// No locker found — just wait here
 				bot.prepareStep = 1;
 				bot.prepareWaitUntil = OTSYS_TIME() + uniform_random(30, 90) * 1000LL;
 				bot.prepareHasTarget = false;
-				castLog(bot, fmt::format("PREPARE: At depot (no locker found), waiting {}s",
-					(bot.prepareWaitUntil - OTSYS_TIME()) / 1000));
+				castLog(bot, fmt::format("PREPARE: At depot (no locker found), waiting {}s", (bot.prepareWaitUntil - OTSYS_TIME()) / 1000));
 			}
 			return;
 		}
@@ -504,8 +571,7 @@ void BotEngine::doHuntPrepare(BotState& bot) {
 				tryAttackBlockingMonster(bot);
 				bot.pathFailCount++;
 				if (bot.pathFailCount % 30 == 1) {
-					castLogError(bot, fmt::format("PREPARE: Stuck walking to depot fails={}",
-						bot.pathFailCount));
+					castLogError(bot, fmt::format("PREPARE: Stuck walking to depot fails={}", bot.pathFailCount));
 				}
 				if (bot.pathFailCount >= 150) {
 					castLogError(bot, "PREPARE: Cannot reach depot, skipping");
@@ -524,7 +590,9 @@ void BotEngine::doHuntPrepare(BotState& bot) {
 	if (bot.prepareStep == 1) {
 		// If we have a wait timer set, just wait
 		if (bot.prepareWaitUntil > 0) {
-			if (OTSYS_TIME() < bot.prepareWaitUntil) return;
+			if (OTSYS_TIME() < bot.prepareWaitUntil) {
+				return;
+			}
 			// Done at depot — go to shop
 			bot.prepareStep = 2;
 			bot.prepareHasTarget = false;
@@ -537,7 +605,9 @@ void BotEngine::doHuntPrepare(BotState& bot) {
 
 		// Walking to locker
 		if (bot.prepareHasTarget) {
-			if (!player->listWalkDir.empty()) return;
+			if (!player->listWalkDir.empty()) {
+				return;
+			}
 
 			// Track walk retries — after 5 idle ticks, blacklist locker and try a new one
 			s_depotWalkRetries[bot.guid]++;
@@ -553,9 +623,7 @@ void BotEngine::doHuntPrepare(BotState& bot) {
 				}
 				Position newLocker = findReachableDepotLocker(bot);
 				if (newLocker.x != 0) {
-					castLog(bot, fmt::format("PREPARE: Retrying with locker {}/5 at ({},{},{})",
-						s_depotBlacklist[bot.guid].size() + 1,
-						newLocker.x, newLocker.y, newLocker.z));
+					castLog(bot, fmt::format("PREPARE: Retrying with locker {}/5 at ({},{},{})", s_depotBlacklist[bot.guid].size() + 1, newLocker.x, newLocker.y, newLocker.z));
 					bot.prepareTarget = newLocker;
 					bot.pathFailCount = 0;
 					s_depotWalkRetries[bot.guid] = 0;
@@ -572,17 +640,19 @@ void BotEngine::doHuntPrepare(BotState& bot) {
 			// If locker is on a different z-level, trigger floor change first
 			if (bot.currentPos.z != bot.prepareTarget.z && bot.fcState == FloorChangeState::NONE) {
 				bool goDown = bot.prepareTarget.z > bot.currentPos.z;
-				castLog(bot, fmt::format("PREPARE: Locker at z={}, bot at z={}, floor change {}",
-					bot.prepareTarget.z, bot.currentPos.z, goDown ? "DOWN" : "UP"));
+				castLog(bot, fmt::format("PREPARE: Locker at z={}, bot at z={}, floor change {}", bot.prepareTarget.z, bot.currentPos.z, goDown ? "DOWN" : "UP"));
 				startFloorChange(bot, goDown, bot.prepareTarget);
 				return;
 			}
-			if (bot.fcState != FloorChangeState::NONE) return;
+			if (bot.fcState != FloorChangeState::NONE) {
+				return;
+			}
 
 			// Check if adjacent to locker (dist <= 1)
 			int32_t dist = std::max(
 				std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(bot.prepareTarget.x)),
-				std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(bot.prepareTarget.y)));
+				std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(bot.prepareTarget.y))
+			);
 
 			if (dist <= 1 && bot.currentPos.z == bot.prepareTarget.z) {
 				// Adjacent to locker — say something and start wait timer
@@ -590,8 +660,7 @@ void BotEngine::doHuntPrepare(BotState& bot) {
 				bot.prepareWaitUntil = OTSYS_TIME() + uniform_random(30, 90) * 1000LL;
 				bot.prepareHasTarget = false;
 				clearDepotBlacklist(bot.guid);
-				castLog(bot, fmt::format("PREPARE: At depot locker, waiting {}s",
-					(bot.prepareWaitUntil - OTSYS_TIME()) / 1000));
+				castLog(bot, fmt::format("PREPARE: At depot locker, waiting {}s", (bot.prepareWaitUntil - OTSYS_TIME()) / 1000));
 				return;
 			}
 
@@ -600,9 +669,7 @@ void BotEngine::doHuntPrepare(BotState& bot) {
 			if (!walked) {
 				bot.pathFailCount++;
 				if (bot.pathFailCount % 5 == 1) {
-					castLogError(bot, fmt::format("PREPARE: Walk to locker fail {} dist={} pos=({},{},{})->({},{},{})",
-						bot.pathFailCount, dist, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
-						bot.prepareTarget.x, bot.prepareTarget.y, bot.prepareTarget.z));
+					castLogError(bot, fmt::format("PREPARE: Walk to locker fail {} dist={} pos=({},{},{})->({},{},{})", bot.pathFailCount, dist, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, bot.prepareTarget.x, bot.prepareTarget.y, bot.prepareTarget.z));
 				}
 				if (bot.pathFailCount >= 5) {
 					// Can't reach locker — just wait here
@@ -637,15 +704,14 @@ void BotEngine::doHuntPrepare(BotState& bot) {
 				castLog(bot, "PREPARE: Following city route to shop");
 			} else {
 				// Fallback: find shop POI and walk directly
-				auto& allPOIs = getCityPOIs();
+				auto &allPOIs = getCityPOIs();
 				auto it = allPOIs.find(bot.townId);
 				if (it != allPOIs.end()) {
-					for (const auto& poi : it->second) {
+					for (const auto &poi : it->second) {
 						if (poi.type == POIType::SHOP) {
 							bot.prepareTarget = poi.pos;
 							bot.prepareHasTarget = true;
-							castLog(bot, fmt::format("PREPARE: Walking directly to shop at ({},{},{})",
-								poi.pos.x, poi.pos.y, poi.pos.z));
+							castLog(bot, fmt::format("PREPARE: Walking directly to shop at ({},{},{})", poi.pos.x, poi.pos.y, poi.pos.z));
 							break;
 						}
 					}
@@ -655,8 +721,7 @@ void BotEngine::doHuntPrepare(BotState& bot) {
 					// which made the cast log read as a bug: "Depot done, heading to shop" was
 					// followed one ~100ms tick later by "TRAVEL_TO: ...", with the skip itself
 					// invisible.
-					castLog(bot, fmt::format("PREPARE: No shop route or POI in town {} — skipping shop",
-						bot.townName.empty() ? std::to_string(bot.townId) : bot.townName));
+					castLog(bot, fmt::format("PREPARE: No shop route or POI in town {} — skipping shop", bot.townName.empty() ? std::to_string(bot.townId) : bot.townName));
 					bot.prepareStep = 5;
 					return;
 				}
@@ -666,18 +731,18 @@ void BotEngine::doHuntPrepare(BotState& bot) {
 		// Follow city route if active
 		if (bot.followingCityRoute) {
 			bool following = followCityRoute(bot);
-			if (following) return;
+			if (following) {
+				return;
+			}
 		}
 
 		// Check if we arrived at shop
-		if (isAtPosition(bot.currentPos, bot.prepareTarget, 3) &&
-			bot.currentPos.z == bot.prepareTarget.z) {
+		if (isAtPosition(bot.currentPos, bot.prepareTarget, 3) && bot.currentPos.z == bot.prepareTarget.z) {
 			bot.prepareStep = 3;
 			bot.prepareWaitUntil = OTSYS_TIME() + uniform_random(10, 60) * 1000LL;
 			bot.prepareHasTarget = false;
 			g_game().internalCreatureSay(player, TALKTYPE_SAY, "hi", false);
-			castLog(bot, fmt::format("PREPARE: At shop, waiting {}s",
-				(bot.prepareWaitUntil - OTSYS_TIME()) / 1000));
+			castLog(bot, fmt::format("PREPARE: At shop, waiting {}s", (bot.prepareWaitUntil - OTSYS_TIME()) / 1000));
 			return;
 		}
 
@@ -688,8 +753,7 @@ void BotEngine::doHuntPrepare(BotState& bot) {
 				tryAttackBlockingMonster(bot);
 				bot.pathFailCount++;
 				if (bot.pathFailCount % 30 == 1) {
-					castLogError(bot, fmt::format("PREPARE: Stuck walking to shop fails={}",
-						bot.pathFailCount));
+					castLogError(bot, fmt::format("PREPARE: Stuck walking to shop fails={}", bot.pathFailCount));
 				}
 				if (bot.pathFailCount >= 150) {
 					castLogError(bot, "PREPARE: Cannot reach shop, skipping");
@@ -706,7 +770,9 @@ void BotEngine::doHuntPrepare(BotState& bot) {
 
 	// Step 3: Waiting at shop
 	if (bot.prepareStep == 3) {
-		if (OTSYS_TIME() < bot.prepareWaitUntil) return;
+		if (OTSYS_TIME() < bot.prepareWaitUntil) {
+			return;
+		}
 		bot.prepareStep = 4;
 		castLog(bot, "PREPARE: Shop done");
 		return;
@@ -718,8 +784,11 @@ void BotEngine::doHuntPrepare(BotState& bot) {
 			// Check if any of the first 5 travel_to (or patrol) waypoints are reachable via pathfinding
 			bool canReach = false;
 			const HuntScript* script = nullptr;
-			for (const auto& s : huntScripts_) {
-				if (s.id == bot.huntScriptId) { script = &s; break; }
+			for (const auto &s : huntScripts_) {
+				if (s.id == bot.huntScriptId) {
+					script = &s;
+					break;
+				}
 			}
 			const std::vector<Waypoint>* wps = nullptr;
 			if (script && !script->travelToWaypoints.empty()) {
@@ -730,7 +799,7 @@ void BotEngine::doHuntPrepare(BotState& bot) {
 			if (wps && player) {
 				size_t checkCount = std::min(wps->size(), static_cast<size_t>(5));
 				for (size_t i = 0; i < checkCount; i++) {
-					auto& wp = (*wps)[i].pos;
+					auto &wp = (*wps)[i].pos;
 					std::vector<Direction> dirs;
 					// Gesior-aligned reachability probe — 50 nodes is plenty for a
 					// boolean "can we reach this from current town?" check across the
@@ -762,7 +831,9 @@ void BotEngine::doHuntPrepare(BotState& bot) {
 
 		if (bot.followingCityRoute) {
 			bool following = followCityRoute(bot);
-			if (following) return;
+			if (following) {
+				return;
+			}
 			bot.prepareHasTarget = false;
 		}
 
@@ -780,9 +851,11 @@ void BotEngine::doHuntPrepare(BotState& bot) {
 	}
 }
 
-void BotEngine::doHuntTravel(BotState& bot) {
+void BotEngine::doHuntTravel(BotState &bot) {
 	auto player = bot.getPlayer();
-	if (!player) return;
+	if (!player) {
+		return;
+	}
 
 	// Fix #6 (Nizzley): helper for traveling-script "end gracefully as IDLE" path.
 	// Unifies the three sites below where the old code would unconditionally
@@ -794,7 +867,9 @@ void BotEngine::doHuntTravel(BotState& bot) {
 		s_huntTravelStart.erase(bot.guid);
 		if (s) {
 			activeHunts_.erase(bot.huntScriptId);
-			if (!s->spawnGroup.empty()) activeSpawnGroups_.erase(s->spawnGroup);
+			if (!s->spawnGroup.empty()) {
+				activeSpawnGroups_.erase(s->spawnGroup);
+			}
 			castLog(bot, fmt::format("CITY WALK: '{}' ending as IDLE ({})", s->name, reason));
 		}
 		bot.huntScriptId = 0;
@@ -805,8 +880,11 @@ void BotEngine::doHuntTravel(BotState& bot) {
 
 	// Resolve current script once — used by both timeout and downstream branches.
 	const HuntScript* script = nullptr;
-	for (const auto& s : huntScripts_) {
-		if (s.id == bot.huntScriptId) { script = &s; break; }
+	for (const auto &s : huntScripts_) {
+		if (s.id == bot.huntScriptId) {
+			script = &s;
+			break;
+		}
 	}
 
 	// Time-based TRAVEL_TO phase timeout — teleport to spawn after 5 min (20 for a quest: the
@@ -829,16 +907,11 @@ void BotEngine::doHuntTravel(BotState& bot) {
 		size_t timeoutEntryIdx = kNoPatrolIdx;
 		if (script && !script->patrolWaypoints.empty()) {
 			timeoutEntryIdx = botPatrolEntryIdx(script->patrolWaypoints, *script);
-			Position landing = safeTeleportLanding(bot, script->patrolWaypoints[timeoutEntryIdx].pos,
-				&script->patrolWaypoints, &timeoutEntryIdx, "huntStartTimeout");
+			Position landing = safeTeleportLanding(bot, script->patrolWaypoints[timeoutEntryIdx].pos, &script->patrolWaypoints, &timeoutEntryIdx, "huntStartTimeout");
 			BOT_TELEPORT(player, landing, true);
 			bot.currentPos = landing;
-			castLogError(bot, fmt::format("TRAVEL_TO: Timeout ({}s), teleported to patrol entry wp {}/{} ({},{},{})",
-				travelMaxMs / 1000, timeoutEntryIdx + 1, script->patrolWaypoints.size(),
-				landing.x, landing.y, landing.z));
-			trackNavEvent("hunt_travel_timeout", bot, bot.huntScriptId, getHuntScriptName(bot, huntScripts_),
-				bot.townId, "travel_to", fmt::format("timeout={}s entry={}",
-					travelMaxMs / 1000, timeoutEntryIdx));
+			castLogError(bot, fmt::format("TRAVEL_TO: Timeout ({}s), teleported to patrol entry wp {}/{} ({},{},{})", travelMaxMs / 1000, timeoutEntryIdx + 1, script->patrolWaypoints.size(), landing.x, landing.y, landing.z));
+			trackNavEvent("hunt_travel_timeout", bot, bot.huntScriptId, getHuntScriptName(bot, huntScripts_), bot.townId, "travel_to", fmt::format("timeout={}s entry={}", travelMaxMs / 1000, timeoutEntryIdx));
 		}
 		s_huntTravelStart.erase(bot.guid);
 		beginHuntPhase(bot, HuntPhase::PATROLLING, timeoutEntryIdx);
@@ -854,7 +927,7 @@ void BotEngine::doHuntTravel(BotState& bot) {
 		return;
 	}
 
-	auto& travelWps = script->travelToWaypoints;
+	auto &travelWps = script->travelToWaypoints;
 	if (travelWps.empty()) {
 		// Fix #6: same defense — traveling scripts with no travel waypoints
 		// shouldn't flip to PATROLLING either.
@@ -866,19 +939,17 @@ void BotEngine::doHuntTravel(BotState& bot) {
 		size_t entryIdx = kNoPatrolIdx;
 		if (!script->patrolWaypoints.empty()) {
 			entryIdx = botPatrolEntryIdx(script->patrolWaypoints, *script);
-			auto& entryWp = script->patrolWaypoints[entryIdx].pos;
+			auto &entryWp = script->patrolWaypoints[entryIdx].pos;
 			int32_t dist = std::max(
 				std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(entryWp.x)),
-				std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(entryWp.y)));
+				std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(entryWp.y))
+			);
 			if (dist > 30 || bot.currentPos.z != entryWp.z) {
-				Position landing = safeTeleportLanding(bot, entryWp, &script->patrolWaypoints,
-					&entryIdx, "huntStartNoTravel");
+				Position landing = safeTeleportLanding(bot, entryWp, &script->patrolWaypoints, &entryIdx, "huntStartNoTravel");
 				BOT_TELEPORT(player, landing, true);
 				bot.currentPos = landing;
-				castLog(bot, fmt::format("TRAVEL_TO: Teleported to patrol entry wp {}/{} ({},{},{})",
-					entryIdx + 1, script->patrolWaypoints.size(), landing.x, landing.y, landing.z));
-				trackNavEvent("hunt_teleport_patrol", bot, bot.huntScriptId, getHuntScriptName(bot, huntScripts_),
-					bot.townId, "travel_to", fmt::format("no travel wps, dist={} entry={}", dist, entryIdx));
+				castLog(bot, fmt::format("TRAVEL_TO: Teleported to patrol entry wp {}/{} ({},{},{})", entryIdx + 1, script->patrolWaypoints.size(), landing.x, landing.y, landing.z));
+				trackNavEvent("hunt_teleport_patrol", bot, bot.huntScriptId, getHuntScriptName(bot, huntScripts_), bot.townId, "travel_to", fmt::format("no travel wps, dist={} entry={}", dist, entryIdx));
 			}
 		}
 		beginHuntPhase(bot, HuntPhase::PATROLLING, entryIdx);
@@ -894,7 +965,9 @@ void BotEngine::doHuntTravel(BotState& bot) {
 	// costs is why quests get QUEST_TRAVEL_MAX_MS rather than the hunt's 5 minutes.
 	if (botScriptIsQuest(script)) {
 		scanAndAttackMonster(bot);
-		if (bot.huntTargetId > 0) return;
+		if (bot.huntTargetId > 0) {
+			return;
+		}
 	}
 
 	// ROUND2 A1: a party leader waits for stragglers in EVERY phase, not just PATROLLING. Placed
@@ -916,9 +989,10 @@ void BotEngine::doHuntTravel(BotState& bot) {
 		// leg. Quests walk all three legs through such tiles by design. Quest-only, so no hunt
 		// route changes behavior. botScriptIsQuest is null-safe.
 		config.enableTeleportStand = botScriptIsQuest(script);
-		auto result = followWaypoints(bot, travelWps, bot.huntWaypointIdx,
-			bot.huntWaypointSkipCount, config);
-		if (result.inProgress) return;
+		auto result = followWaypoints(bot, travelWps, bot.huntWaypointIdx, bot.huntWaypointSkipCount, config);
+		if (result.inProgress) {
+			return;
+		}
 		// BOT_HUNT_ENTRY_AND_TELEPORT_SAFETY Phase 0. followWaypoints' sanity abort sets
 		// waypointIdx = waypoints.size() AND result.aborted — so without this check the
 		// "completed all travel waypoints" branch below reads an abort as an arrival and
@@ -926,8 +1000,7 @@ void BotEngine::doHuntTravel(BotState& bot) {
 		// TRAVEL_TO and LEAVING never did.
 		if (result.aborted) {
 			s_huntTravelStart.erase(bot.guid);
-			trackNavEvent("travel_route_aborted", bot, bot.huntScriptId, getHuntScriptName(bot, huntScripts_),
-				bot.townId, "travel_to", fmt::format("wps={}", travelWps.size()));
+			trackNavEvent("travel_route_aborted", bot, bot.huntScriptId, getHuntScriptName(bot, huntScripts_), bot.townId, "travel_to", fmt::format("wps={}", travelWps.size()));
 			abortHunt(bot, "travel route aborted");
 			return;
 		}
@@ -968,27 +1041,23 @@ void BotEngine::doHuntTravel(BotState& bot) {
 		// scripts, where travel_to does not reach the spawn and a bridge is needed regardless.
 		size_t entryIdx = kNoPatrolIdx;
 		if (!script->patrolWaypoints.empty()) {
-			entryIdx = botPatrolEntryIdx(script->patrolWaypoints, *script,
-				&bot.currentPos, HUNT_PATROL_ENTRY_BRIDGE_DIST);
+			entryIdx = botPatrolEntryIdx(script->patrolWaypoints, *script, &bot.currentPos, HUNT_PATROL_ENTRY_BRIDGE_DIST);
 			if (entryIdx == kNoPatrolIdx) {
 				entryIdx = botPatrolEntryIdx(script->patrolWaypoints, *script);
 			}
-			auto& entryWp = script->patrolWaypoints[entryIdx].pos;
+			auto &entryWp = script->patrolWaypoints[entryIdx].pos;
 			int32_t dist = std::max(
 				std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(entryWp.x)),
-				std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(entryWp.y)));
+				std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(entryWp.y))
+			);
 			if (dist > HUNT_PATROL_ENTRY_BRIDGE_DIST || bot.currentPos.z != entryWp.z) {
-				Position landing = safeTeleportLanding(bot, entryWp, &script->patrolWaypoints,
-					&entryIdx, "huntStartAfterTravel");
+				Position landing = safeTeleportLanding(bot, entryWp, &script->patrolWaypoints, &entryIdx, "huntStartAfterTravel");
 				BOT_TELEPORT(player, landing, true);
 				bot.currentPos = landing;
-				castLog(bot, fmt::format("TRAVEL_TO: Teleported to patrol entry wp {}/{} ({},{},{}) ({} tiles away, no walkable entry)",
-					entryIdx + 1, script->patrolWaypoints.size(), landing.x, landing.y, landing.z, dist));
-				trackNavEvent("hunt_teleport_patrol", bot, bot.huntScriptId, getHuntScriptName(bot, huntScripts_),
-					bot.townId, "travel_to", fmt::format("after travel wps, dist={} entry={}", dist, entryIdx));
+				castLog(bot, fmt::format("TRAVEL_TO: Teleported to patrol entry wp {}/{} ({},{},{}) ({} tiles away, no walkable entry)", entryIdx + 1, script->patrolWaypoints.size(), landing.x, landing.y, landing.z, dist));
+				trackNavEvent("hunt_teleport_patrol", bot, bot.huntScriptId, getHuntScriptName(bot, huntScripts_), bot.townId, "travel_to", fmt::format("after travel wps, dist={} entry={}", dist, entryIdx));
 			} else {
-				castLog(bot, fmt::format("TRAVEL_TO: Walking into patrol at wp {}/{} ({},{},{}) — {} tiles, no teleport",
-					entryIdx + 1, script->patrolWaypoints.size(), entryWp.x, entryWp.y, entryWp.z, dist));
+				castLog(bot, fmt::format("TRAVEL_TO: Walking into patrol at wp {}/{} ({},{},{}) — {} tiles, no teleport", entryIdx + 1, script->patrolWaypoints.size(), entryWp.x, entryWp.y, entryWp.z, dist));
 			}
 		}
 		s_huntTravelStart.erase(bot.guid);
@@ -996,17 +1065,22 @@ void BotEngine::doHuntTravel(BotState& bot) {
 	}
 }
 
-void BotEngine::doHuntLeaving(BotState& bot) {
+void BotEngine::doHuntLeaving(BotState &bot) {
 	auto player = bot.getPlayer();
-	if (!player) return;
+	if (!player) {
+		return;
+	}
 
 	// Get the hunt script. Resolved BEFORE the phase timeout because the timeout budget is
 	// quest-dependent — the same resolve-once-at-top shape doHuntTravel uses. NOTE `script` may
 	// legitimately be nullptr here (the recovery-route path below tolerates it), which is why
 	// every read goes through botScriptIsQuest rather than dereferencing directly.
 	const HuntScript* script = nullptr;
-	for (const auto& s : huntScripts_) {
-		if (s.id == bot.huntScriptId) { script = &s; break; }
+	for (const auto &s : huntScripts_) {
+		if (s.id == bot.huntScriptId) {
+			script = &s;
+			break;
+		}
 	}
 
 	// Time-based LEAVING phase timeout — teleport home after 5 min (20 for a quest). This is the
@@ -1016,11 +1090,8 @@ void BotEngine::doHuntLeaving(BotState& bot) {
 	auto now = OTSYS_TIME();
 	auto phaseIt = s_leavingPhaseStart.find(bot.guid);
 	if (phaseIt != s_leavingPhaseStart.end() && now - phaseIt->second > leavingMaxMs) {
-		castLogError(bot, fmt::format("LEAVING: Phase timeout ({}s), teleporting to temple",
-			leavingMaxMs / 1000));
-		trackNavEvent("leaving_timeout", bot, bot.huntScriptId, getHuntScriptName(bot, huntScripts_),
-			bot.townId, "hunt_leaving",
-			fmt::format("script={} timeout={}s", bot.huntScriptId, leavingMaxMs / 1000));
+		castLogError(bot, fmt::format("LEAVING: Phase timeout ({}s), teleporting to temple", leavingMaxMs / 1000));
+		trackNavEvent("leaving_timeout", bot, bot.huntScriptId, getHuntScriptName(bot, huntScripts_), bot.townId, "hunt_leaving", fmt::format("script={} timeout={}s", bot.huntScriptId, leavingMaxMs / 1000));
 		s_leavingPhaseStart.erase(bot.guid);
 		s_leavingWpTimer.erase(bot.guid);
 		teleportToTemple(bot);
@@ -1045,8 +1116,7 @@ void BotEngine::doHuntLeaving(BotState& bot) {
 		// No return waypoints — try recovery route, then teleport
 		if (!findNearestRecoveryRoute(bot)) {
 			castLog(bot, "LEAVING: No travelFrom waypoints and no recovery route, teleporting");
-			trackNavEvent("leaving_teleport", bot, bot.huntScriptId, getHuntScriptName(bot, huntScripts_),
-				bot.townId, "hunt_leaving", "no travelFrom or recovery route (doHuntLeaving)");
+			trackNavEvent("leaving_teleport", bot, bot.huntScriptId, getHuntScriptName(bot, huntScripts_), bot.townId, "hunt_leaving", "no travelFrom or recovery route (doHuntLeaving)");
 			teleportToTemple(bot);
 			beginHuntPhase(bot, HuntPhase::RESUPPLYING);
 		}
@@ -1057,7 +1127,9 @@ void BotEngine::doHuntLeaving(BotState& bot) {
 	scanAndAttackMonster(bot);
 
 	// If actively fighting a target, pause waypoint navigation
-	if (bot.huntTargetId > 0) return;
+	if (bot.huntTargetId > 0) {
+		return;
+	}
 
 	// ROUND2 A1: same leader-hold gate as PATROLLING/TRAVEL_TO. Note the hold's 20s episode is spent
 	// inside this phase's own LEAVING_PHASE_MAX_MS budget — bounded and deliberate.
@@ -1076,9 +1148,10 @@ void BotEngine::doHuntLeaving(BotState& bot) {
 		// recovery-route path that reaches here, which is why this goes through the null-safe
 		// helper rather than dereferencing.
 		config.enableTeleportStand = botScriptIsQuest(script);
-		auto result = followWaypoints(bot, *returnWps, bot.huntWaypointIdx,
-			bot.huntWaypointSkipCount, config);
-		if (result.inProgress) return;
+		auto result = followWaypoints(bot, *returnWps, bot.huntWaypointIdx, bot.huntWaypointSkipCount, config);
+		if (result.inProgress) {
+			return;
+		}
 		// BOT_HUNT_ENTRY_AND_TELEPORT_SAFETY Phase 0. Without this the abort falls into the
 		// "Returned to town" branch below: the bot announces arrival, releases its hunt
 		// reservation and walks to a depot POI in a town it is not standing in.
@@ -1093,12 +1166,10 @@ void BotEngine::doHuntLeaving(BotState& bot) {
 		if (result.aborted) {
 			s_leavingPhaseStart.erase(bot.guid);
 			s_leavingWpTimer.erase(bot.guid);
-			trackNavEvent("leaving_route_aborted", bot, bot.huntScriptId, getHuntScriptName(bot, huntScripts_),
-				bot.townId, "hunt_leaving",
-				fmt::format("recovery={} wps={}", bot.isRecoveryRoute ? 1 : 0, returnWps->size()));
+			trackNavEvent("leaving_route_aborted", bot, bot.huntScriptId, getHuntScriptName(bot, huntScripts_), bot.townId, "hunt_leaving", fmt::format("recovery={} wps={}", bot.isRecoveryRoute ? 1 : 0, returnWps->size()));
 			castLogError(bot, "LEAVING: Route aborted — teleporting to temple and resupplying");
 			activeHunts_.erase(bot.huntScriptId);
-			for (const auto& s : huntScripts_) {
+			for (const auto &s : huntScripts_) {
 				if (s.id == bot.huntScriptId && !s.spawnGroup.empty()) {
 					activeSpawnGroups_.erase(s.spawnGroup);
 					break;
@@ -1120,7 +1191,7 @@ void BotEngine::doHuntLeaving(BotState& bot) {
 		if (bot.isRecoveryRoute) {
 			// Recovery route complete — release reservation and navigate to depot
 			activeHunts_.erase(bot.huntScriptId);
-			for (const auto& s : huntScripts_) {
+			for (const auto &s : huntScripts_) {
 				if (s.id == bot.huntScriptId && !s.spawnGroup.empty()) {
 					activeSpawnGroups_.erase(s.spawnGroup);
 					break;
@@ -1134,16 +1205,15 @@ void BotEngine::doHuntLeaving(BotState& bot) {
 			bot.currentPOI = nullptr;
 
 			// Find depot POI and navigate there via city route
-			auto& allPOIs = getCityPOIs();
+			auto &allPOIs = getCityPOIs();
 			auto poiIt = allPOIs.find(bot.townId);
 			if (poiIt != allPOIs.end()) {
-				for (const auto& poi : poiIt->second) {
+				for (const auto &poi : poiIt->second) {
 					if (poi.type == POIType::DEPOT || poi.type == POIType::DEPOT_OUTSIDE) {
 						bot.walkTarget = poi.pos;
 						bot.hasWalkTarget = true;
 						bot.pendingNavDest = "depot";
-						castLog(bot, fmt::format("RECOVERY: Returned to town, navigating to depot ({},{},{})",
-							poi.pos.x, poi.pos.y, poi.pos.z));
+						castLog(bot, fmt::format("RECOVERY: Returned to town, navigating to depot ({},{},{})", poi.pos.x, poi.pos.y, poi.pos.z));
 						break;
 					}
 				}
@@ -1164,7 +1234,7 @@ void BotEngine::doHuntLeaving(BotState& bot) {
 // pack has gathered, then fights it, then goes back to luring.
 // ============================================================================
 
-uint8_t BotEngine::effectiveMinMonsters(const BotState& bot, const HuntScript* script) const {
+uint8_t BotEngine::effectiveMinMonsters(const BotState &bot, const HuntScript* script) const {
 	const int32_t cap = std::max(1, lureCfg_.maxPack);
 	// Debug override wins over data: `/cavebot <bot> lure 4` is how a spawn gets tested
 	// without editing authored data, and it must be able to arm a script that ships 0.
@@ -1183,37 +1253,52 @@ uint8_t BotEngine::effectiveMinMonsters(const BotState& bot, const HuntScript* s
 	return 0;
 }
 
-bool BotEngine::lureEligible(const BotState& bot, const HuntScript* script,
-                             const std::shared_ptr<Player>& player) const {
-	if (!lureCfg_.enable || !script || !player) return false;
-	if (bot.state != BotAIState::HUNTING || bot.huntPhase != HuntPhase::PATROLLING) return false;
+bool BotEngine::lureEligible(const BotState &bot, const HuntScript* script, const std::shared_ptr<Player> &player) const {
+	if (!lureCfg_.enable || !script || !player) {
+		return false;
+	}
+	if (bot.state != BotAIState::HUNTING || bot.huntPhase != HuntPhase::PATROLLING) {
+		return false;
+	}
 	// A quest is a linear one-shot and a "traveling" script has no spawn to farm —
 	// the same two carve-outs the attack-all rule in scanAndAttackMonster makes.
 	if (script->isQuest || script->scriptCategory == "quest"
-	    || script->scriptCategory == "traveling") return false;
-	if (script->patrolWaypoints.empty()) return false;
-	if (effectiveMinMonsters(bot, script) == 0) return false;
+	    || script->scriptCategory == "traveling") {
+		return false;
+	}
+	if (script->patrolWaypoints.empty()) {
+		return false;
+	}
+	if (effectiveMinMonsters(bot, script) == 0) {
+		return false;
+	}
 
 	// Party path skips the level gate entirely: the party IS the qualification.
-	if (bot.isPartyHuntLeader && bot.partyHuntId > 0 && lureCfg_.partyAlways) return true;
+	if (bot.isPartyHuntLeader && bot.partyHuntId > 0 && lureCfg_.partyAlways) {
+		return true;
+	}
 	// A debug override is an explicit human decision; do not second-guess it on level.
-	if (s_lureOverride.count(bot.guid)) return true;
+	if (s_lureOverride.count(bot.guid)) {
+		return true;
+	}
 	// levelMin == 0 can never qualify on the level path: the ratio would be vacuous and
 	// a level-8 bot would lure a dragon spawn.
-	if (script->levelMin == 0) return false;
+	if (script->levelMin == 0) {
+		return false;
+	}
 	return static_cast<int64_t>(player->getLevel()) * 100
-	       >= static_cast<int64_t>(script->levelMin) * lureCfg_.levelFactorPct;
+		>= static_cast<int64_t>(script->levelMin) * lureCfg_.levelFactorPct;
 }
 
-uint8_t BotEngine::censusLuredPack(BotState& bot, const HuntScript* script, int32_t& outMaxDist,
-                                   int32_t& outNearestDist, uint8_t& outSupportAggro,
-                                   bool& outSupportContact) {
+uint8_t BotEngine::censusLuredPack(BotState &bot, const HuntScript* script, int32_t &outMaxDist, int32_t &outNearestDist, uint8_t &outSupportAggro, bool &outSupportContact) {
 	outMaxDist = 0;
 	outNearestDist = 999;
 	outSupportAggro = 0;
 	outSupportContact = false;
 	auto player = bot.getPlayer();
-	if (!player || !script) return 0;
+	if (!player || !script) {
+		return 0;
+	}
 
 	const uint32_t myCreatureId = player->getID();
 	const uint32_t myPartyHunt = bot.partyHuntId;
@@ -1222,34 +1307,48 @@ uint8_t BotEngine::censusLuredPack(BotState& bot, const HuntScript* script, int3
 	uint8_t count = 0;
 	for (uint32_t mid : bot.cachedMonsterIds) {
 		auto creature = g_game().getCreatureByID(mid);
-		if (!creature || creature->isRemoved() || creature->getHealth() <= 0) continue;
+		if (!creature || creature->isRemoved() || creature->getHealth() <= 0) {
+			continue;
+		}
 		const auto cpos = creature->getPosition();
-		if (cpos.z != bot.currentPos.z) continue;
+		if (cpos.z != bot.currentPos.z) {
+			continue;
+		}
 
 		// Who is it chewing on? One resolve, three answers — the same getAttackedCreature
 		// signal botIsQuestRetaliationTarget uses. No A* reachability probe here: a
 		// monster that is actively chasing us is reachable by construction, and a probe
 		// per monster per tick is exactly the cost this feature cannot afford.
 		auto attacked = creature->getAttackedCreature();
-		if (!attacked) continue;
+		if (!attacked) {
+			continue;
+		}
 
 		const int32_t dist = std::max(
 			std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(cpos.x)),
-			std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(cpos.y)));
+			std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(cpos.y))
+		);
 
 		if (attacked->getID() == myCreatureId) {
-			if (dist > lureCfg_.radius) continue;
+			if (dist > lureCfg_.radius) {
+				continue;
+			}
 			// Name filter mirrors scanAndAttackMonster so "worth gathering" and "worth
 			// attacking" cannot disagree. Empty targetNames = attack-all, and we are
 			// PATROLLING + non-quest + non-traveling by lureEligible.
 			bool nameMatch = script->targetNames.empty();
 			if (!nameMatch) {
 				const char* mn = creature->getName().c_str();
-				for (const auto& tn : script->targetNames) {
-					if (strcasecmp(mn, tn.c_str()) == 0) { nameMatch = true; break; }
+				for (const auto &tn : script->targetNames) {
+					if (strcasecmp(mn, tn.c_str()) == 0) {
+						nameMatch = true;
+						break;
+					}
 				}
 			}
-			if (!nameMatch) continue;
+			if (!nameMatch) {
+				continue;
+			}
 			++count;
 			outMaxDist = std::max(outMaxDist, dist);
 			outNearestDist = std::min(outNearestDist, dist);
@@ -1261,23 +1360,28 @@ uint8_t BotEngine::censusLuredPack(BotState& bot, const HuntScript* script, int3
 		// enters BotAIState::COMBAT — that path is PvP-only). This is what trigger 6
 		// reads. NOTE the id spaces differ: the test above compares CREATURE ids, but
 		// s_botToPartyHunt is keyed by GUID.
-		if (myPartyHunt == 0) continue;
+		if (myPartyHunt == 0) {
+			continue;
+		}
 		auto ap = attacked->getPlayer();
-		if (!ap) continue; // monster infighting, or a summon — not our problem
+		if (!ap) {
+			continue; // monster infighting, or a summon — not our problem
+		}
 		const auto phIt = s_botToPartyHunt.find(ap->getGUID());
-		if (phIt == s_botToPartyHunt.end() || phIt->second != myPartyHunt) continue;
+		if (phIt == s_botToPartyHunt.end() || phIt->second != myPartyHunt) {
+			continue;
+		}
 		++outSupportAggro;
 		const auto spos = attacked->getPosition();
 		if (spos.z == cpos.z
-		    && std::max(std::abs(static_cast<int32_t>(spos.x) - static_cast<int32_t>(cpos.x)),
-		                std::abs(static_cast<int32_t>(spos.y) - static_cast<int32_t>(cpos.y))) <= 1) {
+		    && std::max(std::abs(static_cast<int32_t>(spos.x) - static_cast<int32_t>(cpos.x)), std::abs(static_cast<int32_t>(spos.y) - static_cast<int32_t>(cpos.y))) <= 1) {
 			outSupportContact = true;
 		}
 	}
 	return count;
 }
 
-uint8_t BotEngine::lurePackAliveAggroed(BotState& bot, const HuntScript* script) {
+uint8_t BotEngine::lurePackAliveAggroed(BotState &bot, const HuntScript* script) {
 	int32_t maxD = 0, nearD = 0;
 	uint8_t supportAggro = 0;
 	bool supportContact = false;
@@ -1287,9 +1391,11 @@ uint8_t BotEngine::lurePackAliveAggroed(BotState& bot, const HuntScript* script)
 	return static_cast<uint8_t>(std::min<int32_t>(255, mine + supportAggro));
 }
 
-void BotEngine::forceLureEngage(BotState& bot, uint8_t trigger, const char* reason) {
-	auto& run = s_lure[bot.guid];
-	if (run.phase == LurePhase::Engaging) return;
+void BotEngine::forceLureEngage(BotState &bot, uint8_t trigger, const char* reason) {
+	auto &run = s_lure[bot.guid];
+	if (run.phase == LurePhase::Engaging) {
+		return;
+	}
 	run.phase = LurePhase::Engaging;
 	run.lastTrigger = trigger;
 	run.paceUntilMs = 0;
@@ -1300,19 +1406,18 @@ void BotEngine::forceLureEngage(BotState& bot, uint8_t trigger, const char* reas
 	auto player = bot.getPlayer();
 	// Unconditional info line, not castLog: castLog is verboseLog-gated, so it is not a
 	// usable acceptance baseline from journalctl.
-	g_logger().info("[BotEngine] LURE ENGAGE {} script={} pack={} peak={} elapsed={}s trigger={} ({})",
-		player ? player->getName() : std::to_string(bot.guid), bot.huntScriptId,
-		run.count, run.peak,
-		run.startMs > 0 ? (OTSYS_TIME() - run.startMs) / 1000 : 0, trigger, reason);
+	g_logger().info("[BotEngine] LURE ENGAGE {} script={} pack={} peak={} elapsed={}s trigger={} ({})", player ? player->getName() : std::to_string(bot.guid), bot.huntScriptId, run.count, run.peak, run.startMs > 0 ? (OTSYS_TIME() - run.startMs) / 1000 : 0, trigger, reason);
 }
 
-LureVerdict BotEngine::tickLure(BotState& bot, const HuntScript* script) {
+LureVerdict BotEngine::tickLure(BotState &bot, const HuntScript* script) {
 	// Cheapest possible exit for the disabled case: this runs for every hunting bot on
 	// every tick, and with the feature off it must not even hash a guid. The s_lure
 	// emptiness test is what still lets an operator disable it live (via
 	// _global reloadconfig) without leaving runs stranded mid-lure.
 	if (!lureCfg_.enable) {
-		if (!s_lure.empty()) clearLureRun(bot.guid);
+		if (!s_lure.empty()) {
+			clearLureRun(bot.guid);
+		}
 		return LureVerdict::Inactive;
 	}
 	auto player = bot.getPlayer();
@@ -1334,7 +1439,7 @@ LureVerdict BotEngine::tickLure(BotState& bot, const HuntScript* script) {
 	}
 
 	const int64_t now = OTSYS_TIME();
-	auto& run = s_lure[bot.guid];
+	auto &run = s_lure[bot.guid];
 	if (run.phase == LurePhase::Off) {
 		run = LureRun {};
 		run.phase = LurePhase::Luring;
@@ -1346,7 +1451,9 @@ LureVerdict BotEngine::tickLure(BotState& bot, const HuntScript* script) {
 		// Drop anything we were already fighting, so the walk can start clean.
 		if (bot.huntTargetId > 0) {
 			bot.huntTargetId = 0;
-			if (player) player->setAttackedCreature(nullptr);
+			if (player) {
+				player->setAttackedCreature(nullptr);
+			}
 		}
 		castLog(bot, fmt::format("LURE: armed, target pack {}", effectiveMinMonsters(bot, script)));
 	}
@@ -1402,41 +1509,64 @@ LureVerdict BotEngine::tickLure(BotState& bot, const HuntScript* script) {
 	run.contactSinceMs = inContact ? (run.contactSinceMs == 0 ? now : run.contactSinceMs) : 0;
 	run.supportSinceMs = supportContact ? (run.supportSinceMs == 0 ? now : run.supportSinceMs) : 0;
 	run.decaySinceMs = (pack > 0 && run.peak > pack)
-		? (run.decaySinceMs == 0 ? now : run.decaySinceMs) : 0;
+		? (run.decaySinceMs == 0 ? now : run.decaySinceMs)
+		: 0;
 
 	const uint8_t want = effectiveMinMonsters(bot, script);
 	const int32_t hpPct = (player && player->getMaxHealth() > 0)
-		? static_cast<int32_t>(player->getHealth() * 100 / player->getMaxHealth()) : 100;
+		? static_cast<int32_t>(player->getHealth() * 100 / player->getMaxHealth())
+		: 100;
 
 	uint8_t trigger = 0;
 	const char* reason = nullptr;
-	if (pack >= want) {                                       trigger = 1; reason = "pack_full"; }
-	else if (hpPct < lureCfg_.hpFloorPct) {                   trigger = 2; reason = "hp_floor"; }
-	else if (now - run.startMs > lureCfg_.maxMs) {            trigger = 3; reason = "timeout"; }
-	else if (bot.huntWaypointIdx < run.startWpIdx) {          trigger = 4; reason = "lap_wrap"; }
-	else if (stalled && pack > 0) {                           trigger = 5; reason = "blocked"; }
-	else if (run.supportSinceMs > 0
-	         && now - run.supportSinceMs > lureCfg_.contactMs) { trigger = 6; reason = "support_contact"; }
-	else if (supportAggro >= 2) {                             trigger = 6; reason = "support_aggro"; }
-	else if (run.decaySinceMs > 0
-	         && now - run.decaySinceMs > lureCfg_.decayMs) {  trigger = 7; reason = "shedding"; }
-	else if (run.contactSinceMs > 0
-	         && now - run.contactSinceMs > lureCfg_.contactMs && stalled) {
+	if (pack >= want) {
+		trigger = 1;
+		reason = "pack_full";
+	} else if (hpPct < lureCfg_.hpFloorPct) {
+		trigger = 2;
+		reason = "hp_floor";
+	} else if (now - run.startMs > lureCfg_.maxMs) {
+		trigger = 3;
+		reason = "timeout";
+	} else if (bot.huntWaypointIdx < run.startWpIdx) {
+		trigger = 4;
+		reason = "lap_wrap";
+	} else if (stalled && pack > 0) {
+		trigger = 5;
+		reason = "blocked";
+	} else if (run.supportSinceMs > 0 && now - run.supportSinceMs > lureCfg_.contactMs) {
+		trigger = 6;
+		reason = "support_contact";
+	} else if (supportAggro >= 2) {
+		trigger = 6;
+		reason = "support_aggro";
+	} else if (run.decaySinceMs > 0 && now - run.decaySinceMs > lureCfg_.decayMs) {
+		trigger = 7;
+		reason = "shedding";
+	} else if (run.contactSinceMs > 0 && now - run.contactSinceMs > lureCfg_.contactMs && stalled) {
 		// Cornered WHILE luring. This is the one that matters most for a keep-distance
 		// bot: it has no retreat while holding fire (chaseTarget is unreachable without
 		// a target), so the only way to get its kiting back is to start fighting.
-		trigger = 8; reason = "contact_stalled";
+		trigger = 8;
+		reason = "contact_stalled";
 	}
 	// Party members below the HP floor — the leader is the only one who can end the lure.
 	if (trigger == 0 && bot.partyHuntId > 0) {
-		for (const auto& [guid, phId] : s_botToPartyHunt) {
-			if (phId != bot.partyHuntId || guid == bot.guid) continue;
+		for (const auto &[guid, phId] : s_botToPartyHunt) {
+			if (phId != bot.partyHuntId || guid == bot.guid) {
+				continue;
+			}
 			const auto idx = guidToIndex_.find(guid);
-			if (idx == guidToIndex_.end()) continue;
+			if (idx == guidToIndex_.end()) {
+				continue;
+			}
 			auto mp = bots_[idx->second].getPlayer();
-			if (!mp || mp->getMaxHealth() <= 0) continue;
+			if (!mp || mp->getMaxHealth() <= 0) {
+				continue;
+			}
 			if (mp->getHealth() * 100 / mp->getMaxHealth() < lureCfg_.hpFloorPct) {
-				trigger = 6; reason = "member_hp";
+				trigger = 6;
+				reason = "member_hp";
 				break;
 			}
 		}
@@ -1448,34 +1578,41 @@ LureVerdict BotEngine::tickLure(BotState& bot, const HuntScript* script) {
 	}
 
 	if (bot.tickCounter % 10 == 0) {
-		castLog(bot, fmt::format("LURE: {}/{} pack maxD={} nearD={} t={}s",
-			pack, want, maxDist, nearestDist == 999 ? -1 : nearestDist,
-			(now - run.startMs) / 1000));
+		castLog(bot, fmt::format("LURE: {}/{} pack maxD={} nearD={} t={}s", pack, want, maxDist, nearestDist == 999 ? -1 : nearestDist, (now - run.startMs) / 1000));
 	}
 
 	// Pace: stand still so the TAIL catches up. Never while anything is close — walking
 	// is the only spacing a luring bot has, so standing still next to a monster is how
 	// it dies. Bounded so a monster stuck behind a wall cannot freeze the patrol.
 	if (pack > 0 && maxDist >= lureCfg_.paceDist && nearestDist > contactBand + 1) {
-		if (run.paceUntilMs == 0) run.paceUntilMs = now + lureCfg_.paceMaxMs;
-		if (now < run.paceUntilMs) return LureVerdict::Pace;
+		if (run.paceUntilMs == 0) {
+			run.paceUntilMs = now + lureCfg_.paceMaxMs;
+		}
+		if (now < run.paceUntilMs) {
+			return LureVerdict::Pace;
+		}
 	} else {
 		run.paceUntilMs = 0;
 	}
 	return LureVerdict::Luring;
 }
 
-void BotEngine::doHuntPatrol(BotState& bot) {
+void BotEngine::doHuntPatrol(BotState &bot) {
 	auto player = bot.getPlayer();
-	if (!player) return;
+	if (!player) {
+		return;
+	}
 
 	// Script resolved FIRST, before any other gate. Two things below need it: the quest carve-out
 	// in the hunt-end decision, and the lap-completion test. It used to be resolved further down,
 	// after the combat and kill-linger early-returns, which made a quest-aware hunt-end check
 	// impossible to write at the top of the function.
 	const HuntScript* script = nullptr;
-	for (const auto& s : huntScripts_) {
-		if (s.id == bot.huntScriptId) { script = &s; break; }
+	for (const auto &s : huntScripts_) {
+		if (s.id == bot.huntScriptId) {
+			script = &s;
+			break;
+		}
 	}
 
 	// ---- Hunt-end decision -------------------------------------------------------------------
@@ -1504,11 +1641,11 @@ void BotEngine::doHuntPatrol(BotState& bot) {
 	const bool questScript = botScriptIsQuest(script);
 	bool endNow = killLimitReached
 		|| (timeUp && (questScript || lapComplete
-		               // No script or no patrol to walk: there is no lap that can ever complete, so
-		               // the clock has to be honoured here or the bot rides to the absolute ceiling
-		               // and gets aborted instead of walking its authored return leg. A null script
-		               // is a documented outcome (stale or disabled huntScriptId).
-		               || !script || script->patrolWaypoints.empty()));
+	                   // No script or no patrol to walk: there is no lap that can ever complete, so
+	                   // the clock has to be honoured here or the bot rides to the absolute ceiling
+	                   // and gets aborted instead of walking its authored return leg. A null script
+	                   // is a documented outcome (stale or disabled huntScriptId).
+	                   || !script || script->patrolWaypoints.empty()));
 
 	// BOT_LURE_KITE: hunt-end lure hold. A lure-armed bot is LURING most of the time
 	// between engagements, so the clock expiring mid-lure is the COMMON case, not an
@@ -1524,12 +1661,14 @@ void BotEngine::doHuntPatrol(BotState& bot) {
 	// we are near the absolute safety ceiling — a party hunt only reserves ~600s there.
 	if (endNow && !killLimitReached && script && lureCfg_.enable) {
 		const int64_t ceilingMs = static_cast<int64_t>(
-			bot.partyHuntId > 0 ? PARTY_SAFETY_TIMEOUT : HUNT_SAFETY_TIMEOUT) * 1000LL;
+									  bot.partyHuntId > 0 ? PARTY_SAFETY_TIMEOUT : HUNT_SAFETY_TIMEOUT
+								  )
+			* 1000LL;
 		const bool nearCeiling = bot.huntStartTime > 0
 			&& OTSYS_TIME() > bot.huntStartTime + ceilingMs - 120000LL;
 		auto lureIt = s_lure.find(bot.guid);
 		if (!nearCeiling && lureIt != s_lure.end() && lureIt->second.phase != LurePhase::Off) {
-			auto& run = lureIt->second;
+			auto &run = lureIt->second;
 			if (run.holdUntilMs == 0) {
 				run.holdUntilMs = OTSYS_TIME() + lureCfg_.maxMs;
 				forceLureEngage(bot, 9, "hunt_end_hold");
@@ -1541,10 +1680,7 @@ void BotEngine::doHuntPatrol(BotState& bot) {
 	}
 
 	if (endNow) {
-		g_logger().info("[BotEngine] {} hunt ended (kills={}, elapsed={}s, reason={}, pos={},{},{})",
-			player->getName(), bot.huntKillCount, (OTSYS_TIME() - bot.huntStartTime) / 1000,
-			killLimitReached ? "kill_limit" : "time",
-			bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
+		g_logger().info("[BotEngine] {} hunt ended (kills={}, elapsed={}s, reason={}, pos={},{},{})", player->getName(), bot.huntKillCount, (OTSYS_TIME() - bot.huntStartTime) / 1000, killLimitReached ? "kill_limit" : "time", bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
 		// Track successful hunt in DB (only if bot actually killed something).
 		// JITTER FIX 2026-06-12: async via the dedicated bot-DB worker — this was the
 		// last direct sync executeQuery on a runtime hot path (fired on every hunt
@@ -1562,7 +1698,8 @@ void BotEngine::doHuntPatrol(BotState& bot) {
 				"INSERT INTO `bot_hunt_script_stats` (`script_id`, `successful_hunts`, `total_kills`) "
 				"VALUES ({}, 1, {}) ON DUPLICATE KEY UPDATE "
 				"`successful_hunts` = `successful_hunts` + 1, `total_kills` = `total_kills` + {}",
-				bot.huntScriptId, bot.huntKillCount, bot.huntKillCount));
+				bot.huntScriptId, bot.huntKillCount, bot.huntKillCount
+			));
 		}
 		beginHuntPhase(bot, HuntPhase::LEAVING);
 		return;
@@ -1599,7 +1736,9 @@ void BotEngine::doHuntPatrol(BotState& bot) {
 	// back-and-forth seen on cast with no monsters alive. Safe to return here: combat
 	// (scanAndAttackMonster, chase included) already ran above, and everything below is
 	// movement that the pause must suppress for at most botLootDelayMaxMs.
-	if (tickCorpseOpenAdjacent(bot)) return;
+	if (tickCorpseOpenAdjacent(bot)) {
+		return;
+	}
 
 	// The walk pass runs above the target gate only so it can drop a live run promptly
 	// when combat starts; it refuses to walk while huntTargetId is set.
@@ -1609,23 +1748,31 @@ void BotEngine::doHuntPatrol(BotState& bot) {
 	// pack. The census and the adjacent open above keep running on purpose: the census
 	// is what claims the PREVIOUS engagement's corpses inside the ~10s CORPSEOWNER
 	// window, and skipping it would leak them for nothing.
-	if (!luring && tickCorpseWalk(bot)) return;
+	if (!luring && tickCorpseWalk(bot)) {
+		return;
+	}
 
 	// Pace: the tail of the pack is drifting toward the edge of the screen, so stand
 	// still and let it close. Returns here rather than falling through to the waypoint
 	// follower — standing still IS the behaviour. Bounded by botLurePaceMaxMs, and
 	// never entered while anything is already close (see tickLure).
-	if (lureVerdict == LureVerdict::Pace) return;
+	if (lureVerdict == LureVerdict::Pace) {
+		return;
+	}
 
 	// If we have a target, don't advance waypoints. (While luring there is no target by
 	// construction, so this gate is transparent and the patrol keeps moving.)
-	if (bot.huntTargetId > 0) return;
+	if (bot.huntTargetId > 0) {
+		return;
+	}
 
 	// Linger near recent kills — don't advance if reachable targets still nearby.
 	// Skipped while luring: lingering is for a bot that just finished a fight, and a
 	// luring bot must not stop next to a corpse with a live pack on its heels.
 	if (!luring && bot.lastKillTime > 0 && OTSYS_TIME() - bot.lastKillTime < 2000) {
-		if (hasNearbyReachableTargets(bot)) return;
+		if (hasNearbyReachableTargets(bot)) {
+			return;
+		}
 	}
 
 	// This bail-out deliberately stays HERE, below the scan, rather than moving up next to the
@@ -1633,7 +1780,9 @@ void BotEngine::doHuntPatrol(BotState& bot) {
 	// stale or disabled huntScriptId, changing behaviour that has nothing to do with this fix. The
 	// only thing that had to move up is the CLOCK, and the endNow branch above already covers the
 	// !script / empty-patrol case explicitly.
-	if (!script || script->patrolWaypoints.empty()) return;
+	if (!script || script->patrolWaypoints.empty()) {
+		return;
+	}
 
 	// Handle patrol cycle completion (wrap around waypoints)
 	if (bot.huntWaypointIdx >= script->patrolWaypoints.size()) {
@@ -1685,22 +1834,26 @@ void BotEngine::doHuntPatrol(BotState& bot) {
 		config.zChangeGraceMs = 500;
 		config.enableLookaheadSkip = true;
 		config.enableTeleportStand = true;
-		auto result = followWaypoints(bot, script->patrolWaypoints, bot.huntWaypointIdx,
-			bot.huntWaypointSkipCount, config);
+		auto result = followWaypoints(bot, script->patrolWaypoints, bot.huntWaypointIdx, bot.huntWaypointSkipCount, config);
 		if (result.aborted) {
 			abortHunt(bot, "stuck at waypoint");
 		}
 	}
 }
 
-bool BotEngine::advanceHuntWaypoint(BotState& bot) {
+bool BotEngine::advanceHuntWaypoint(BotState &bot) {
 	const HuntScript* script = nullptr;
-	for (const auto& s : huntScripts_) {
-		if (s.id == bot.huntScriptId) { script = &s; break; }
+	for (const auto &s : huntScripts_) {
+		if (s.id == bot.huntScriptId) {
+			script = &s;
+			break;
+		}
 	}
-	if (!script || script->patrolWaypoints.empty()) return false;
+	if (!script || script->patrolWaypoints.empty()) {
+		return false;
+	}
 
-	auto& waypoints = script->patrolWaypoints;
+	auto &waypoints = script->patrolWaypoints;
 	if (bot.huntWaypointIdx >= waypoints.size()) {
 		// Quest scripts are one-shot — walk the authored return leg, same as doHuntPatrol.
 		// NOTE this whole function is currently dead code (declared and defined, zero
@@ -1731,8 +1884,8 @@ bool BotEngine::advanceHuntWaypoint(BotState& bot) {
 		return true;
 	}
 
-	auto& waypoint = waypoints[bot.huntWaypointIdx];
-	auto& wp = waypoint.pos;
+	auto &waypoint = waypoints[bot.huntWaypointIdx];
+	auto &wp = waypoint.pos;
 
 	// TELEPORT waypoints fire immediately — no walking, no arrival check.
 	if (waypoint.type == WaypointType::TELEPORT) {
@@ -1747,8 +1900,7 @@ bool BotEngine::advanceHuntWaypoint(BotState& bot) {
 			BOT_TELEPORT(player, landing, true);
 			bot.currentPos = landing;
 			bot.lastPos = landing;
-			castLog(bot, fmt::format("PATROL: TELEPORT wp {}/{} → ({},{},{})",
-				bot.huntWaypointIdx + 1, waypoints.size(), landing.x, landing.y, landing.z));
+			castLog(bot, fmt::format("PATROL: TELEPORT wp {}/{} → ({},{},{})", bot.huntWaypointIdx + 1, waypoints.size(), landing.x, landing.y, landing.z));
 		}
 		bot.huntWaypointIdx++;
 		bot.huntWaypointSkipCount = 0;
@@ -1761,11 +1913,9 @@ bool BotEngine::advanceHuntWaypoint(BotState& bot) {
 	int32_t arrivalDist;
 	if (walkOnFc) {
 		arrivalDist = 3;
-	} else if (waypoint.type == WaypointType::STAND || waypoint.type == WaypointType::HOLE ||
-			   waypoint.type == WaypointType::STAIRS_UP || waypoint.type == WaypointType::STAIRS_DOWN) {
+	} else if (waypoint.type == WaypointType::STAND || waypoint.type == WaypointType::HOLE || waypoint.type == WaypointType::STAIRS_UP || waypoint.type == WaypointType::STAIRS_DOWN) {
 		arrivalDist = 0;
-	} else if (waypoint.type == WaypointType::MACHETE || waypoint.type == WaypointType::USE_WITH ||
-			   waypoint.type == WaypointType::LADDER || waypoint.type == WaypointType::ROPE) {
+	} else if (waypoint.type == WaypointType::MACHETE || waypoint.type == WaypointType::USE_WITH || waypoint.type == WaypointType::LADDER || waypoint.type == WaypointType::ROPE) {
 		arrivalDist = 1;
 	} else if (waypoint.type == WaypointType::NPC_INTERACT) {
 		arrivalDist = 3;
@@ -1793,10 +1943,14 @@ bool BotEngine::advanceHuntWaypoint(BotState& bot) {
 	if (!arrived) {
 		int32_t dist = std::max(
 			std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(wp.x)),
-			std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(wp.y)));
+			std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(wp.y))
+		);
 		bool teleportedFromWp = (bot.lastPos.x == wp.x && bot.lastPos.y == wp.y
-								&& bot.lastPos.z == wp.z) && (dist > arrivalDist);
-		if (teleportedFromWp) arrived = true;
+		                         && bot.lastPos.z == wp.z)
+			&& (dist > arrivalDist);
+		if (teleportedFromWp) {
+			arrived = true;
+		}
 	}
 
 	if (arrived) {
@@ -1808,8 +1962,7 @@ bool BotEngine::advanceHuntWaypoint(BotState& bot) {
 		// Handle action waypoints (machete, use_with, npc_interact)
 		handleActionWaypoint(bot, waypoint);
 
-		castLog(bot, fmt::format("PATROL: Reached {} wp {}/{} ({},{},{})",
-			waypointTypeName(waypoint.type), bot.huntWaypointIdx + 1, waypoints.size(), wp.x, wp.y, wp.z));
+		castLog(bot, fmt::format("PATROL: Reached {} wp {}/{} ({},{},{})", waypointTypeName(waypoint.type), bot.huntWaypointIdx + 1, waypoints.size(), wp.x, wp.y, wp.z));
 		bot.huntWaypointIdx++;
 		bot.huntWaypointSkipCount = 0;
 		return true;
@@ -1825,21 +1978,27 @@ bool BotEngine::advanceHuntWaypoint(BotState& bot) {
 		);
 
 		for (size_t i = bot.huntWaypointIdx + 1; i < scanLimit; i++) {
-			auto& futureWp = waypoints[i];
+			auto &futureWp = waypoints[i];
 
 			// STOP at floor-change waypoints (stairs, holes, ladders, etc.)
-			if (isFloorChangeType(futureWp.type)) break;
+			if (isFloorChangeType(futureWp.type)) {
+				break;
+			}
 
 			// STOP at implicit FC or teleport (next wp has different z)
 			if (i + 1 < waypoints.size()) {
 				int32_t dz = std::abs(
-					static_cast<int32_t>(waypoints[i + 1].pos.z) -
-					static_cast<int32_t>(futureWp.pos.z));
-				if (dz > 0) break;
+					static_cast<int32_t>(waypoints[i + 1].pos.z) - static_cast<int32_t>(futureWp.pos.z)
+				);
+				if (dz > 0) {
+					break;
+				}
 			}
 
 			// Must be same z as bot
-			if (futureWp.pos.z != bot.currentPos.z) break;
+			if (futureWp.pos.z != bot.currentPos.z) {
+				break;
+			}
 
 			// Check proximity with relaxed distance
 			if (isAtPosition(bot.currentPos, futureWp.pos, PATROL_LOOKAHEAD_DIST)) {
@@ -1850,30 +2009,35 @@ bool BotEngine::advanceHuntWaypoint(BotState& bot) {
 
 		if (bestSkipIdx >= 0) {
 			int32_t skipped = bestSkipIdx - static_cast<int32_t>(bot.huntWaypointIdx);
-			castLog(bot, fmt::format("PATROL: Look-ahead skip {} wp(s) ({}->{}/{}) — bot at ({},{},{})",
-				skipped, bot.huntWaypointIdx + 1, bestSkipIdx + 1, waypoints.size(),
-				bot.currentPos.x, bot.currentPos.y, bot.currentPos.z));
+			castLog(bot, fmt::format("PATROL: Look-ahead skip {} wp(s) ({}->{}/{}) — bot at ({},{},{})", skipped, bot.huntWaypointIdx + 1, bestSkipIdx + 1, waypoints.size(), bot.currentPos.x, bot.currentPos.y, bot.currentPos.z));
 			bot.huntWaypointIdx = static_cast<size_t>(bestSkipIdx);
 			bot.huntWaypointSkipCount = 0;
-			return false;  // let navigateToHuntWaypoint walk the final 1-3 tiles forward
+			return false; // let navigateToHuntWaypoint walk the final 1-3 tiles forward
 		}
 	}
 
 	return false;
 }
 
-bool BotEngine::navigateToHuntWaypoint(BotState& bot) {
+bool BotEngine::navigateToHuntWaypoint(BotState &bot) {
 	const HuntScript* script = nullptr;
-	for (const auto& s : huntScripts_) {
-		if (s.id == bot.huntScriptId) { script = &s; break; }
+	for (const auto &s : huntScripts_) {
+		if (s.id == bot.huntScriptId) {
+			script = &s;
+			break;
+		}
 	}
-	if (!script || script->patrolWaypoints.empty()) return false;
+	if (!script || script->patrolWaypoints.empty()) {
+		return false;
+	}
 
-	auto& waypoints = script->patrolWaypoints;
-	if (bot.huntWaypointIdx >= waypoints.size()) return false;
+	auto &waypoints = script->patrolWaypoints;
+	if (bot.huntWaypointIdx >= waypoints.size()) {
+		return false;
+	}
 
-	auto& waypoint = waypoints[bot.huntWaypointIdx];
-	auto& wp = waypoint.pos;
+	auto &waypoint = waypoints[bot.huntWaypointIdx];
+	auto &wp = waypoint.pos;
 
 	// Z-transition needed (but NOT for walk-on FCs — those are handled pre-FC on same z)
 	bool walkOnFc = isWalkOnFcTile(wp);
@@ -1882,8 +2046,7 @@ bool BotEngine::navigateToHuntWaypoint(BotState& bot) {
 	if (bot.currentPos.z != wp.z && !walkOnFc) {
 		bot.huntWaypointSkipCount++;
 		if (bot.huntWaypointSkipCount >= 10) {
-			castLogError(bot, fmt::format("PATROL: Skipping unreachable wp {}/{} at ({},{},{}) (z mismatch: bot z={})",
-				bot.huntWaypointIdx + 1, waypoints.size(), wp.x, wp.y, wp.z, bot.currentPos.z));
+			castLogError(bot, fmt::format("PATROL: Skipping unreachable wp {}/{} at ({},{},{}) (z mismatch: bot z={})", bot.huntWaypointIdx + 1, waypoints.size(), wp.x, wp.y, wp.z, bot.currentPos.z));
 			bot.huntWaypointIdx++;
 			bot.huntWaypointSkipCount = 0;
 		}
@@ -1904,24 +2067,35 @@ bool BotEngine::navigateToHuntWaypoint(BotState& bot) {
 		if (isTeleportWp && waypoint.type == WaypointType::STAND) {
 			int32_t dist = std::max(
 				std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(wp.x)),
-				std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(wp.y)));
+				std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(wp.y))
+			);
 			if (dist <= 1) {
 				auto tpPlayer = bot.getPlayer();
-				if (!tpPlayer) return false;
+				if (!tpPlayer) {
+					return false;
+				}
 				// Adjacent — step onto teleport tile with FLAG_NOLIMIT
 				int32_t dx = static_cast<int32_t>(wp.x) - static_cast<int32_t>(bot.currentPos.x);
 				int32_t dy = static_cast<int32_t>(wp.y) - static_cast<int32_t>(bot.currentPos.y);
 				Direction dir;
-				if (dx == 0 && dy == -1) dir = DIRECTION_NORTH;
-				else if (dx == 1 && dy == 0) dir = DIRECTION_EAST;
-				else if (dx == 0 && dy == 1) dir = DIRECTION_SOUTH;
-				else if (dx == -1 && dy == 0) dir = DIRECTION_WEST;
-				else if (dx == 1 && dy == -1) dir = DIRECTION_NORTHEAST;
-				else if (dx == 1 && dy == 1) dir = DIRECTION_SOUTHEAST;
-				else if (dx == -1 && dy == 1) dir = DIRECTION_SOUTHWEST;
-				else dir = DIRECTION_NORTHWEST;
-				castLog(bot, fmt::format("PATROL: Stepping onto teleport tile wp {}/{} at ({},{},{}) from dist={}",
-					bot.huntWaypointIdx + 1, waypoints.size(), wp.x, wp.y, wp.z, dist));
+				if (dx == 0 && dy == -1) {
+					dir = DIRECTION_NORTH;
+				} else if (dx == 1 && dy == 0) {
+					dir = DIRECTION_EAST;
+				} else if (dx == 0 && dy == 1) {
+					dir = DIRECTION_SOUTH;
+				} else if (dx == -1 && dy == 0) {
+					dir = DIRECTION_WEST;
+				} else if (dx == 1 && dy == -1) {
+					dir = DIRECTION_NORTHEAST;
+				} else if (dx == 1 && dy == 1) {
+					dir = DIRECTION_SOUTHEAST;
+				} else if (dx == -1 && dy == 1) {
+					dir = DIRECTION_SOUTHWEST;
+				} else {
+					dir = DIRECTION_NORTHWEST;
+				}
+				castLog(bot, fmt::format("PATROL: Stepping onto teleport tile wp {}/{} at ({},{},{}) from dist={}", bot.huntWaypointIdx + 1, waypoints.size(), wp.x, wp.y, wp.z, dist));
 				g_game().internalMoveCreature(tpPlayer, dir, FLAG_NOLIMIT);
 			} else {
 				// Not adjacent yet — walk to within 1 tile
@@ -1963,8 +2137,7 @@ bool BotEngine::navigateToHuntWaypoint(BotState& bot) {
 			int32_t navDist;
 			if (walkOnFc) {
 				navDist = 0;
-			} else if (waypoint.type == WaypointType::STAND || waypoint.type == WaypointType::HOLE ||
-					   waypoint.type == WaypointType::STAIRS_UP || waypoint.type == WaypointType::STAIRS_DOWN) {
+			} else if (waypoint.type == WaypointType::STAND || waypoint.type == WaypointType::HOLE || waypoint.type == WaypointType::STAIRS_UP || waypoint.type == WaypointType::STAIRS_DOWN) {
 				navDist = 0;
 			} else {
 				navDist = 1;
@@ -1982,9 +2155,7 @@ bool BotEngine::navigateToHuntWaypoint(BotState& bot) {
 			}
 			if (bot.huntWaypointSkipCount > 5) {
 				castLogError(bot, fmt::format("PATROL: Skipping stuck {} wp {}/{} at ({},{},{})", waypointTypeName(waypoint.type), bot.huntWaypointIdx + 1, waypoints.size(), wp.x, wp.y, wp.z));
-				trackNavEvent("patrol_wp_stuck", bot, bot.huntScriptId, getHuntScriptName(bot, huntScripts_),
-					bot.townId, "patrol",
-					fmt::format("wp {}/{} type={}", bot.huntWaypointIdx + 1, waypoints.size(), waypointTypeName(waypoint.type)));
+				trackNavEvent("patrol_wp_stuck", bot, bot.huntScriptId, getHuntScriptName(bot, huntScripts_), bot.townId, "patrol", fmt::format("wp {}/{} type={}", bot.huntWaypointIdx + 1, waypoints.size(), waypointTypeName(waypoint.type)));
 				bot.huntWaypointIdx++;
 			}
 		}
@@ -1993,9 +2164,11 @@ bool BotEngine::navigateToHuntWaypoint(BotState& bot) {
 	return true;
 }
 
-void BotEngine::scanAndAttackMonster(BotState& bot) {
+void BotEngine::scanAndAttackMonster(BotState &bot) {
 	auto player = bot.getPlayer();
-	if (!player) return;
+	if (!player) {
+		return;
+	}
 
 	// If we have a current target, check if still valid
 	if (bot.huntTargetId > 0) {
@@ -2008,7 +2181,9 @@ void BotEngine::scanAndAttackMonster(BotState& bot) {
 			// adjacent-open latency to ~one tick and catches the corpse of a monster killed
 			// at max range just before the patrol walks on. Guarded so a disabled feature
 			// never allocates a map entry.
-			if (lootCfg_.enable) s_lootRun[bot.guid].lastCensusMs = 0;
+			if (lootCfg_.enable) {
+				s_lootRun[bot.guid].lastCensusMs = 0;
+			}
 			// Track party hunt kills for death-abort threshold
 			if (bot.partyHuntId > 0) {
 				auto kcIt = s_partyHuntKillCount.find(bot.partyHuntId);
@@ -2022,8 +2197,7 @@ void BotEngine::scanAndAttackMonster(BotState& bot) {
 			s_approachCooldown.erase(bot.guid);
 			player->setAttackedCreature(nullptr);
 			if (bot.huntDebugKillLimit > 0) {
-				castLog(bot, fmt::format("KILL: Monster killed! (kills={}/{})",
-					bot.huntKillCount, bot.huntDebugKillLimit));
+				castLog(bot, fmt::format("KILL: Monster killed! (kills={}/{})", bot.huntKillCount, bot.huntDebugKillLimit));
 			} else {
 				castLog(bot, fmt::format("KILL: Monster killed! (kills={})", bot.huntKillCount));
 			}
@@ -2097,15 +2271,12 @@ void BotEngine::scanAndAttackMonster(BotState& bot) {
 				fpp.maxTargetDist = range2;
 
 				std::vector<Direction> dirList;
-				canReach = g_game().map.getPathMatching(player, tpos2, dirList,
-					FrozenPathingConditionCall(tpos2), fpp);
+				canReach = g_game().map.getPathMatching(player, tpos2, dirList, FrozenPathingConditionCall(tpos2), fpp);
 			}
 
 			if (!canReach) {
 				// No LOS and no walkable path — "There is no way." → abandon immediately
-				castLogError(bot, fmt::format("CHASE_FAIL: {} (id={}) at ({},{},{}) — no path (There is no way.)",
-					target->getName(), bot.huntTargetId,
-					tpos2.x, tpos2.y, tpos2.z));
+				castLogError(bot, fmt::format("CHASE_FAIL: {} (id={}) at ({},{},{}) — no path (There is no way.)", target->getName(), bot.huntTargetId, tpos2.x, tpos2.y, tpos2.z));
 				bot.huntIgnoredMonsters.insert(bot.huntTargetId);
 				bot.huntTargetId = 0;
 				bot.huntChaseFailCount = 0;
@@ -2129,7 +2300,7 @@ void BotEngine::scanAndAttackMonster(BotState& bot) {
 			s_targetHpTracker[bot.guid] = { currentTargetHp, now };
 			s_lastTrackedTargetId[bot.guid] = bot.huntTargetId;
 		} else {
-			auto& [lastHp, lastDecreaseTime] = s_targetHpTracker[bot.guid];
+			auto &[lastHp, lastDecreaseTime] = s_targetHpTracker[bot.guid];
 			if (currentTargetHp < lastHp) {
 				// HP decreased — update tracking
 				lastHp = currentTargetHp;
@@ -2151,8 +2322,7 @@ void BotEngine::scanAndAttackMonster(BotState& bot) {
 			}
 			// Check if 10 seconds passed with no HP decrease while actively attacking
 			if (now - lastDecreaseTime > HUNT_HP_STUCK_TIMEOUT * 1000 && bot.lastCombatProgress > 0) {
-				castLogError(bot, fmt::format("CHASE_FAIL: {} (id={}) HP stuck at {} for {}s, abandoning",
-					target->getName(), bot.huntTargetId, currentTargetHp, HUNT_HP_STUCK_TIMEOUT));
+				castLogError(bot, fmt::format("CHASE_FAIL: {} (id={}) HP stuck at {} for {}s, abandoning", target->getName(), bot.huntTargetId, currentTargetHp, HUNT_HP_STUCK_TIMEOUT));
 				bot.huntIgnoredMonsters.insert(bot.huntTargetId);
 				bot.huntTargetId = 0;
 				bot.huntChaseFailCount = 0;
@@ -2168,10 +2338,15 @@ void BotEngine::scanAndAttackMonster(BotState& bot) {
 
 	// No target — scan for monsters
 	const HuntScript* script = nullptr;
-	for (const auto& s : huntScripts_) {
-		if (s.id == bot.huntScriptId) { script = &s; break; }
+	for (const auto &s : huntScripts_) {
+		if (s.id == bot.huntScriptId) {
+			script = &s;
+			break;
+		}
 	}
-	if (!script) return;
+	if (!script) {
+		return;
+	}
 
 	uint8_t baseVoc = getBaseVocation(bot.vocationId);
 	int32_t attackRange = getAttackRange(baseVoc);
@@ -2186,12 +2361,18 @@ void BotEngine::scanAndAttackMonster(BotState& bot) {
 
 	for (uint32_t mid : bot.cachedMonsterIds) {
 		auto creature = g_game().getCreatureByID(mid);
-		if (!creature || creature->isRemoved() || creature->getHealth() <= 0) continue;
+		if (!creature || creature->isRemoved() || creature->getHealth() <= 0) {
+			continue;
+		}
 		auto cpos = creature->getPosition();
-		if (cpos.z != bot.currentPos.z) continue;
+		if (cpos.z != bot.currentPos.z) {
+			continue;
+		}
 
 		uint32_t cid = creature->getID();
-		if (bot.huntIgnoredMonsters.count(cid)) continue;
+		if (bot.huntIgnoredMonsters.count(cid)) {
+			continue;
+		}
 
 		// PERF_INVESTIGATION_2026-05-24 Tier 1-C: swap per-creature std::transform
 		// lowercase + == compare for strcasecmp. The target list is pre-lowered at
@@ -2205,10 +2386,9 @@ void BotEngine::scanAndAttackMonster(BotState& bot) {
 
 		bool nameMatch = false;
 		if (script->targetNames.empty()) {
-			nameMatch = (bot.huntPhase == HuntPhase::PATROLLING && !script->isQuest
-			             && script->scriptCategory != "traveling");
+			nameMatch = (bot.huntPhase == HuntPhase::PATROLLING && !script->isQuest && script->scriptCategory != "traveling");
 		} else {
-			for (const auto& targetName : script->targetNames) {
+			for (const auto &targetName : script->targetNames) {
 				if (strcasecmp(monsterNameC, targetName.c_str()) == 0) {
 					nameMatch = true;
 					break;
@@ -2220,7 +2400,9 @@ void BotEngine::scanAndAttackMonster(BotState& bot) {
 		if (!nameMatch && botIsQuestRetaliationTarget(script, player->getID(), creature)) {
 			nameMatch = true;
 		}
-		if (!nameMatch) continue;
+		if (!nameMatch) {
+			continue;
+		}
 
 		// Verify monster is reachable: walkable path + LOS from destination
 		// clearSight=true ensures FrozenPathingConditionCall checks isSightClear(testPos, targetPos)
@@ -2232,28 +2414,32 @@ void BotEngine::scanAndAttackMonster(BotState& bot) {
 			fpp.allowDiagonal = true;
 			fpp.keepDistance = false;
 			fpp.maxSearchDist = MONSTER_SCAN_RADIUS;
-			fpp.minTargetDist = 0;  // reachability: can path through close tiles
+			fpp.minTargetDist = 0; // reachability: can path through close tiles
 			fpp.maxTargetDist = attackRange;
 
 			std::vector<Direction> dirList;
-			if (!g_game().map.getPathMatching(player, cpos, dirList,
-					FrozenPathingConditionCall(cpos), fpp)) {
+			if (!g_game().map.getPathMatching(player, cpos, dirList, FrozenPathingConditionCall(cpos), fpp)) {
 				continue; // no walkable path — skip
 			}
 		}
 
 		int32_t dist = std::max(
 			std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(cpos.x)),
-			std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(cpos.y)));
+			std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(cpos.y))
+		);
 
 		// When keepDistance active, prefer targets already at safe distance
 		// to avoid picking melee-range monsters that force immediate retreat
 		if (keepDist > 0) {
 			bool isSafe = (dist >= keepDist && dist <= attackRange);
 			if (isSafe && !bestIsSafe) {
-				bestTarget = creature; bestDist = dist; bestIsSafe = true;
+				bestTarget = creature;
+				bestDist = dist;
+				bestIsSafe = true;
 			} else if (isSafe == bestIsSafe && dist < bestDist) {
-				bestTarget = creature; bestDist = dist; bestIsSafe = isSafe;
+				bestTarget = creature;
+				bestDist = dist;
+				bestIsSafe = isSafe;
 			}
 		} else {
 			if (dist < bestDist) {
@@ -2278,22 +2464,26 @@ void BotEngine::scanAndAttackMonster(BotState& bot) {
 			player->setFollowCreature(nullptr);
 		}
 
-		castLog(bot, fmt::format("TARGET: {} at ({},{},{}) dist={}",
-			bestTarget->getName(),
-			bestTarget->getPosition().x, bestTarget->getPosition().y, bestTarget->getPosition().z,
-			bestDist));
+		castLog(bot, fmt::format("TARGET: {} at ({},{},{}) dist={}", bestTarget->getName(), bestTarget->getPosition().x, bestTarget->getPosition().y, bestTarget->getPosition().z, bestDist));
 	}
 }
 
-bool BotEngine::hasNearbyReachableTargets(BotState& bot) {
+bool BotEngine::hasNearbyReachableTargets(BotState &bot) {
 	auto player = bot.getPlayer();
-	if (!player) return false;
+	if (!player) {
+		return false;
+	}
 
 	const HuntScript* script = nullptr;
-	for (const auto& s : huntScripts_) {
-		if (s.id == bot.huntScriptId) { script = &s; break; }
+	for (const auto &s : huntScripts_) {
+		if (s.id == bot.huntScriptId) {
+			script = &s;
+			break;
+		}
 	}
-	if (!script) return false;
+	if (!script) {
+		return false;
+	}
 
 	uint8_t baseVoc = getBaseVocation(bot.vocationId);
 	int32_t attackRange = getAttackRange(baseVoc);
@@ -2304,10 +2494,16 @@ bool BotEngine::hasNearbyReachableTargets(BotState& bot) {
 
 	for (uint32_t mid : bot.cachedMonsterIds) {
 		auto creature = g_game().getCreatureByID(mid);
-		if (!creature || creature->isRemoved() || creature->getHealth() <= 0) continue;
+		if (!creature || creature->isRemoved() || creature->getHealth() <= 0) {
+			continue;
+		}
 		auto mpos = creature->getPosition();
-		if (mpos.z != bot.currentPos.z) continue;
-		if (bot.huntIgnoredMonsters.count(creature->getID())) continue;
+		if (mpos.z != bot.currentPos.z) {
+			continue;
+		}
+		if (bot.huntIgnoredMonsters.count(creature->getID())) {
+			continue;
+		}
 
 		// Name match.
 		// Empty targetNames means "attack all monsters" — only honored during PATROLLING,
@@ -2316,11 +2512,13 @@ bool BotEngine::hasNearbyReachableTargets(BotState& bot) {
 		std::transform(monsterName.begin(), monsterName.end(), monsterName.begin(), ::tolower);
 		bool nameMatch = false;
 		if (script->targetNames.empty()) {
-			nameMatch = (bot.huntPhase == HuntPhase::PATROLLING && !script->isQuest
-			             && script->scriptCategory != "traveling");
+			nameMatch = (bot.huntPhase == HuntPhase::PATROLLING && !script->isQuest && script->scriptCategory != "traveling");
 		} else {
-			for (const auto& targetName : script->targetNames) {
-				if (monsterName == targetName) { nameMatch = true; break; }
+			for (const auto &targetName : script->targetNames) {
+				if (monsterName == targetName) {
+					nameMatch = true;
+					break;
+				}
 			}
 		}
 		// Quest retaliation — same rule as scanAndAttackMonster, so "is anything worth staying
@@ -2328,7 +2526,9 @@ bool BotEngine::hasNearbyReachableTargets(BotState& bot) {
 		if (!nameMatch && botIsQuestRetaliationTarget(script, player->getID(), creature)) {
 			nameMatch = true;
 		}
-		if (!nameMatch) continue;
+		if (!nameMatch) {
+			continue;
+		}
 
 		// Verify monster is reachable: walkable path + LOS from destination
 		{
@@ -2338,12 +2538,11 @@ bool BotEngine::hasNearbyReachableTargets(BotState& bot) {
 			fpp.allowDiagonal = true;
 			fpp.keepDistance = false;
 			fpp.maxSearchDist = MONSTER_SCAN_RADIUS;
-			fpp.minTargetDist = 0;  // reachability: can path through close tiles
+			fpp.minTargetDist = 0; // reachability: can path through close tiles
 			fpp.maxTargetDist = attackRange;
 
 			std::vector<Direction> dirList;
-			if (!g_game().map.getPathMatching(player, mpos, dirList,
-					FrozenPathingConditionCall(mpos), fpp)) {
+			if (!g_game().map.getPathMatching(player, mpos, dirList, FrozenPathingConditionCall(mpos), fpp)) {
 				continue; // no walkable path — skip
 			}
 		}
@@ -2353,7 +2552,7 @@ bool BotEngine::hasNearbyReachableTargets(BotState& bot) {
 	return false;
 }
 
-void BotEngine::endHunt(BotState& bot) {
+void BotEngine::endHunt(BotState &bot) {
 	auto player = bot.getPlayer();
 
 	// BOT_LURE_KITE hygiene. Correctness does NOT depend on this — both features
@@ -2363,7 +2562,7 @@ void BotEngine::endHunt(BotState& bot) {
 
 	// Release reservation
 	activeHunts_.erase(bot.huntScriptId);
-	for (auto& s : huntScripts_) {
+	for (auto &s : huntScripts_) {
 		if (s.id == bot.huntScriptId && !s.spawnGroup.empty()) {
 			activeSpawnGroups_.erase(s.spawnGroup);
 			break;
@@ -2391,8 +2590,7 @@ void BotEngine::endHunt(BotState& bot) {
 		auto town = player->getTown();
 		if (town) {
 			auto templePos = town->getTemplePosition();
-			dist = std::max(std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(templePos.x)),
-							std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(templePos.y)));
+			dist = std::max(std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(templePos.x)), std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(templePos.y)));
 		}
 	}
 	if (dist > 50) {
@@ -2421,7 +2619,7 @@ void BotEngine::endHunt(BotState& bot) {
 	bot.nextRerollTime = OTSYS_TIME() + uniform_random(10, 30) * 1000;
 }
 
-void BotEngine::abortHunt(BotState& bot, const std::string& reason) {
+void BotEngine::abortHunt(BotState &bot, const std::string &reason) {
 	auto player = bot.getPlayer();
 
 	// BOT_LURE_KITE hygiene. Correctness does NOT depend on this — both features
@@ -2434,7 +2632,7 @@ void BotEngine::abortHunt(BotState& bot, const std::string& reason) {
 	s_huntTravelStart.erase(bot.guid);
 	endIceFishSession(bot, "hunt aborted");
 	activeHunts_.erase(bot.huntScriptId);
-	for (auto& s : huntScripts_) {
+	for (auto &s : huntScripts_) {
 		if (s.id == bot.huntScriptId && !s.spawnGroup.empty()) {
 			activeSpawnGroups_.erase(s.spawnGroup);
 			break;
@@ -2445,11 +2643,8 @@ void BotEngine::abortHunt(BotState& bot, const std::string& reason) {
 		player->setAttackedCreature(nullptr);
 	}
 
-	castLogError(bot, fmt::format("HUNT ABORT: script={} reason='{}' kills={}",
-		bot.huntScriptId, reason, bot.huntKillCount));
-	trackNavEvent("hunt_abort", bot, bot.huntScriptId, getHuntScriptName(bot, huntScripts_),
-		bot.townId, "hunt",
-		fmt::format("reason={} kills={}", reason, bot.huntKillCount));
+	castLogError(bot, fmt::format("HUNT ABORT: script={} reason='{}' kills={}", bot.huntScriptId, reason, bot.huntKillCount));
+	trackNavEvent("hunt_abort", bot, bot.huntScriptId, getHuntScriptName(bot, huntScripts_), bot.townId, "hunt", fmt::format("reason={} kills={}", reason, bot.huntKillCount));
 
 	// Dissolve party hunt if this EK was leading one
 	if (bot.isPartyHuntLeader && bot.partyHuntId > 0) {
@@ -2486,9 +2681,11 @@ void BotEngine::abortHunt(BotState& bot, const std::string& reason) {
 	bot.nextRerollTime = OTSYS_TIME() + uniform_random(5, 15) * 1000;
 }
 
-void BotEngine::doHuntResupply(BotState& bot) {
+void BotEngine::doHuntResupply(BotState &bot) {
 	auto player = bot.getPlayer();
-	if (!player) return;
+	if (!player) {
+		return;
+	}
 
 	// 5-minute overall timeout
 	if (OTSYS_TIME() - bot.huntResupplyStart > RESUPPLY_TIMEOUT * 1000LL) {
@@ -2500,7 +2697,9 @@ void BotEngine::doHuntResupply(BotState& bot) {
 	// PZ-blocked: don't walk the depot/shop legs into a protection zone while pz-locked (the
 	// real 60s server lock blocks PZ entry). Defer until it clears; the 5-min timeout above
 	// remains a valid backstop in the pathological repeated-relock case.
-	if (player->isPzLocked()) return;
+	if (player->isPzLocked()) {
+		return;
+	}
 
 	// Run preparation state machine (depot + shop visits)
 	doHuntPrepare(bot);
@@ -2514,7 +2713,7 @@ void BotEngine::doHuntResupply(BotState& bot) {
 		// Release old hunt reservation
 		uint32_t oldScriptId = bot.huntScriptId;
 		activeHunts_.erase(bot.huntScriptId);
-		for (auto& s : huntScripts_) {
+		for (auto &s : huntScripts_) {
 			if (s.id == bot.huntScriptId && !s.spawnGroup.empty()) {
 				activeSpawnGroups_.erase(s.spawnGroup);
 				break;
@@ -2530,7 +2729,10 @@ void BotEngine::doHuntResupply(BotState& bot) {
 		// BOT_PARTY_INVITE_RENDEZVOUS trap #1 - tryStartHunt has NO party guard of its own, so a
 		// member winding down for a party assembly would start a brand new hunt right here and
 		// never converge. End the hunt instead and let the supervisor observe the release.
-		if (s_rvMember.count(bot.guid) > 0) { endHunt(bot); return; }
+		if (s_rvMember.count(bot.guid) > 0) {
+			endHunt(bot);
+			return;
+		}
 
 		// botResupplyRehuntPct: go straight back out instead of returning to TABLE A.
 		// NOTE both LIVE resupply sites use this key; the VIRTUAL (hibernated) resupply path in
@@ -2538,7 +2740,7 @@ void BotEngine::doHuntResupply(BotState& bot) {
 		// pre-existing and deliberate -- a hibernated bot's re-hunt is decided by the virtual
 		// simulator, not here -- but it means this key describes awake bots only.
 		if (uniform_random(1, 100) <= static_cast<int32_t>(g_configManager().getNumber(BOT_RESUPPLY_REHUNT_PCT))
-		&& tryStartHunt(bot)) {
+		    && tryStartHunt(bot)) {
 			// tryStartHunt handles everything:
 			// - Different town → startTravel() already called
 			// - Same town → beginHuntPhase(PREPARING) resets prepareStep=0,
@@ -2559,7 +2761,7 @@ void BotEngine::doHuntResupply(BotState& bot) {
 	}
 }
 
-void BotEngine::finishResupplyAndReroll(BotState& bot) {
+void BotEngine::finishResupplyAndReroll(BotState &bot) {
 	// Reset stuck-loop counters on reroll
 	s_fcConsecutiveFailures.erase(bot.guid);
 	clearDepotBlacklist(bot.guid);
@@ -2578,7 +2780,7 @@ void BotEngine::finishResupplyAndReroll(BotState& bot) {
 
 	// Release old hunt
 	activeHunts_.erase(bot.huntScriptId);
-	for (auto& s : huntScripts_) {
+	for (auto &s : huntScripts_) {
 		if (s.id == bot.huntScriptId && !s.spawnGroup.empty()) {
 			activeSpawnGroups_.erase(s.spawnGroup);
 			break;
@@ -2592,11 +2794,14 @@ void BotEngine::finishResupplyAndReroll(BotState& bot) {
 	bot.huntIgnoredMonsters.clear();
 
 	// BOT_PARTY_INVITE_RENDEZVOUS trap #1 (second site) - same reasoning as doHuntResupply.
-	if (s_rvMember.count(bot.guid) > 0) { endHunt(bot); return; }
+	if (s_rvMember.count(bot.guid) > 0) {
+		endHunt(bot);
+		return;
+	}
 
 	// botResupplyRehuntPct -- see the note at the other call site in doHuntResupply.
 	if (uniform_random(1, 100) <= static_cast<int32_t>(g_configManager().getNumber(BOT_RESUPPLY_REHUNT_PCT))
-		&& tryStartHunt(bot)) {
+	    && tryStartHunt(bot)) {
 		// Started a new hunt — if it's the same script, resume it.
 		//
 		// This used to go straight to PATROLLING with no teleport, on the theory that the
@@ -2637,9 +2842,13 @@ static bool isPlayerCorpseId(uint16_t id) {
 		for (uint16_t seed : { static_cast<uint16_t>(ITEM_MALE_CORPSE), static_cast<uint16_t>(ITEM_FEMALE_CORPSE) }) {
 			uint16_t cur = seed;
 			for (int guard = 0; guard < 16 && cur != 0; ++guard) {
-				if (!out.insert(cur).second) break; // cycle guard
+				if (!out.insert(cur).second) {
+					break; // cycle guard
+				}
 				const int32_t next = Item::items[cur].decayTo;
-				if (next <= 0) break;
+				if (next <= 0) {
+					break;
+				}
 				cur = static_cast<uint16_t>(next);
 			}
 		}
@@ -2648,9 +2857,8 @@ static bool isPlayerCorpseId(uint16_t id) {
 	return chain.count(id) > 0;
 }
 
-static int32_t lootCheb(const Position& a, const Position& b) {
-	return std::max(std::abs(static_cast<int32_t>(a.x) - static_cast<int32_t>(b.x)),
-	                std::abs(static_cast<int32_t>(a.y) - static_cast<int32_t>(b.y)));
+static int32_t lootCheb(const Position &a, const Position &b) {
+	return std::max(std::abs(static_cast<int32_t>(a.x) - static_cast<int32_t>(b.x)), std::abs(static_cast<int32_t>(a.y) - static_cast<int32_t>(b.y)));
 }
 
 void BotEngine::clearLootState(uint32_t guid) {
@@ -2659,22 +2867,36 @@ void BotEngine::clearLootState(uint32_t guid) {
 
 // Shared preamble for census / adjacent / walk. Kept as one function so the
 // "never while a real player is in the party" belt cannot be forgotten by one pass.
-bool BotEngine::lootGatePasses(BotState& bot, const std::shared_ptr<Player>& player) {
-	if (!lootCfg_.enable) return false;
-	if (bot.huntPhase != HuntPhase::PATROLLING) return false;
-	if (!player || player->isRemoved() || player->getHealth() <= 0) return false;
-	if (bot.deathPauseUntil > OTSYS_TIME()) return false;
+bool BotEngine::lootGatePasses(BotState &bot, const std::shared_ptr<Player> &player) {
+	if (!lootCfg_.enable) {
+		return false;
+	}
+	if (bot.huntPhase != HuntPhase::PATROLLING) {
+		return false;
+	}
+	if (!player || player->isRemoved() || player->getHealth() <= 0) {
+		return false;
+	}
+	if (bot.deathPauseUntil > OTSYS_TIME()) {
+		return false;
+	}
 	// A human in the party is using the highlight as their own loot marker. Note this is
 	// belt-and-braces: party-hunt supports and human-led members carry BotAIState::PARTY
 	// and never reach doHuntPatrol at all.
-	if (const auto& party = player->getParty()) {
-		auto isReal = [](const std::shared_ptr<Player>& p) { return p && !p->isBotPlayer(); };
-		if (isReal(party->getLeader())) return false;
-		for (const auto& m : party->getMembers()) {
-			if (isReal(m)) return false;
+	if (const auto &party = player->getParty()) {
+		auto isReal = [](const std::shared_ptr<Player> &p) { return p && !p->isBotPlayer(); };
+		if (isReal(party->getLeader())) {
+			return false;
 		}
-		for (const auto& i : party->getInvitees()) {
-			if (isReal(i)) return false;
+		for (const auto &m : party->getMembers()) {
+			if (isReal(m)) {
+				return false;
+			}
+		}
+		for (const auto &i : party->getInvitees()) {
+			if (isReal(i)) {
+				return false;
+			}
 		}
 	}
 	return true;
@@ -2682,26 +2904,39 @@ bool BotEngine::lootGatePasses(BotState& bot, const std::shared_ptr<Player>& pla
 
 // Mirrors Player::canOpenCorpse / Party::canOpenCorpse, restricted to bots. We cannot
 // call canOpenCorpse itself because we bypass Actions::internalUseItem entirely.
-bool BotEngine::lootOwnerIsOurs(const std::shared_ptr<Player>& player, uint32_t ownerId) {
-	if (ownerId == 0 || !player) return false;
-	if (ownerId == player->getID()) return true;
-	const auto& party = player->getParty();
-	if (!party) return false;
-	const auto& ownerCreature = g_game().getCreatureByID(ownerId);
-	const auto& ownerPlayer = ownerCreature ? ownerCreature->getPlayer() : nullptr;
+bool BotEngine::lootOwnerIsOurs(const std::shared_ptr<Player> &player, uint32_t ownerId) {
+	if (ownerId == 0 || !player) {
+		return false;
+	}
+	if (ownerId == player->getID()) {
+		return true;
+	}
+	const auto &party = player->getParty();
+	if (!party) {
+		return false;
+	}
+	const auto &ownerCreature = g_game().getCreatureByID(ownerId);
+	const auto &ownerPlayer = ownerCreature ? ownerCreature->getPlayer() : nullptr;
 	return ownerPlayer && ownerPlayer->isBotPlayer() && ownerPlayer->getParty() == party;
 }
 
-bool BotEngine::lootRealPlayerOnScreen(BotState& bot, const std::shared_ptr<Player>& player) {
-	auto& run = s_lootRun[bot.guid];
+bool BotEngine::lootRealPlayerOnScreen(BotState &bot, const std::shared_ptr<Player> &player) {
+	auto &run = s_lootRun[bot.guid];
 	const int64_t now = OTSYS_TIME();
-	if (run.obsCacheMs != 0 && now - run.obsCacheMs < LOOT_OBS_CACHE_MS) return run.obsCache;
+	if (run.obsCacheMs != 0 && now - run.obsCacheMs < LOOT_OBS_CACHE_MS) {
+		return run.obsCache;
+	}
 	run.obsCacheMs = now;
 	bool seen = false;
-	for (const auto& spectator : Spectators().find<Player>(player->getPosition(), true)) {
-		const auto& other = spectator ? spectator->getPlayer() : nullptr;
-		if (!other || other->getID() == player->getID()) continue;
-		if (!other->isBotPlayer()) { seen = true; break; }
+	for (const auto &spectator : Spectators().find<Player>(player->getPosition(), true)) {
+		const auto &other = spectator ? spectator->getPlayer() : nullptr;
+		if (!other || other->getID() == player->getID()) {
+			continue;
+		}
+		if (!other->isBotPlayer()) {
+			seen = true;
+			break;
+		}
 	}
 	run.obsCache = seen;
 	return seen;
@@ -2710,16 +2945,25 @@ bool BotEngine::lootRealPlayerOnScreen(BotState& bot, const std::shared_ptr<Play
 // THE accept predicate. Every pass goes through this one function — the adjacent pass
 // runs during combat in shared spawns, so a partial copy of these conditions there would
 // be exactly how a bot ends up clearing an unaffiliated real player's fresh corpse.
-bool BotEngine::botMayOpenCorpse(BotState& bot, const std::shared_ptr<Player>& player,
-	const std::shared_ptr<Container>& corpse) {
-	if (!corpse || !player) return false;
-	if (!corpse->isCorpse() || corpse->isRewardCorpse()) return false;
-	if (corpse->empty() || !corpse->hasLootHighlight()) return false;
-	if (isPlayerCorpseId(corpse->getID())) return false;
+bool BotEngine::botMayOpenCorpse(BotState &bot, const std::shared_ptr<Player> &player, const std::shared_ptr<Container> &corpse) {
+	if (!corpse || !player) {
+		return false;
+	}
+	if (!corpse->isCorpse() || corpse->isRewardCorpse()) {
+		return false;
+	}
+	if (corpse->empty() || !corpse->hasLootHighlight()) {
+		return false;
+	}
+	if (isPlayerCorpseId(corpse->getID())) {
+		return false;
+	}
 
-	auto& run = s_lootRun[bot.guid];
-	for (const auto& w : run.blocked) {
-		if (w.lock() == corpse) return false;
+	auto &run = s_lootRun[bot.guid];
+	for (const auto &w : run.blocked) {
+		if (w.lock() == corpse) {
+			return false;
+		}
 	}
 
 	const uint32_t owner = corpse->getCorpseOwner();
@@ -2729,10 +2973,14 @@ bool BotEngine::botMayOpenCorpse(BotState& bot, const std::shared_ptr<Player>& p
 	// owner == 0: either stripped by the first decay stage (~10s) or never set. Claimed
 	// means we saw it while it was still provably ours, which is the only key that
 	// outlives the strip.
-	for (const auto& w : run.claimed) {
-		if (w.lock() == corpse) return true;
+	for (const auto &w : run.claimed) {
+		if (w.lock() == corpse) {
+			return true;
+		}
 	}
-	if (!lootCfg_.publicCleanup) return false;
+	if (!lootCfg_.publicCleanup) {
+		return false;
+	}
 	// Ownerless corpses are lootable by anyone, so opening one is what a passing real
 	// player does — but not in front of a human who may be coming back for it.
 	if (lootRealPlayerOnScreen(bot, player)) {
@@ -2742,8 +2990,7 @@ bool BotEngine::botMayOpenCorpse(BotState& bot, const std::shared_ptr<Player>& p
 	return true;
 }
 
-void BotEngine::openCorpse(BotState& bot, const std::shared_ptr<Container>& corpse,
-	const Position& at, const char* mode) {
+void BotEngine::openCorpse(BotState &bot, const std::shared_ptr<Container> &corpse, const Position &at, const char* mode) {
 	const bool wasPublic = corpse->getCorpseOwner() == 0;
 	// nullptr, NOT the bot: with a player argument Item::sendUpdateToClient targets only
 	// that player (or their party), and a clientless bot would send nothing at all. With
@@ -2751,7 +2998,7 @@ void BotEngine::openCorpse(BotState& bot, const std::shared_ptr<Container>& corp
 	// all of them. No loot is removed — the corpse stays fully lootable.
 	corpse->clearLootHighlight();
 
-	auto& run = s_lootRun[bot.guid];
+	auto &run = s_lootRun[bot.guid];
 	// The walk window is refreshed HERE, on a successful open, and nowhere else. Refreshing
 	// on scan success would let a single unreachable corpse in radius hold the window open
 	// forever via 750ms pick-drop churn.
@@ -2776,27 +3023,28 @@ void BotEngine::openCorpse(BotState& bot, const std::shared_ptr<Container>& corp
 	if (auto it = s_routeWpTimer.find(bot.guid); it != s_routeWpTimer.end()) {
 		it->second.second = OTSYS_TIME();
 	}
-	castLog(bot, fmt::format("LOOT: opened corpse {} at ({},{},{}) mode={}",
-		corpse->getID(), at.x, at.y, at.z, mode));
+	castLog(bot, fmt::format("LOOT: opened corpse {} at ({},{},{}) mode={}", corpse->getID(), at.x, at.y, at.z, mode));
 }
 
 // Ends the active WALK run. `blacklist` distinguishes "this corpse defeated us" from
 // "something interrupted us": a run dropped because combat resumed must NOT be
 // blacklisted, or a 30s fight would permanently condemn a perfectly reachable corpse.
-void BotEngine::endLootRun(BotState& bot, bool blacklist, bool cancelWalk) {
-	auto& run = s_lootRun[bot.guid];
+void BotEngine::endLootRun(BotState &bot, bool blacklist, bool cancelWalk) {
+	auto &run = s_lootRun[bot.guid];
 	if (cancelWalk && run.hasTarget) {
 		// Same pattern exitCombat uses. Dropping only the bookkeeping left the bot
 		// finishing a detour it had already abandoned, with combat's retreat blocked
 		// behind it for the whole route.
-		if (const auto& p = bot.getPlayer()) {
+		if (const auto &p = bot.getPlayer()) {
 			p->listWalkDir.clear();
 			p->stopEventWalk();
 		}
 	}
 	if (blacklist) {
-		if (const auto& c = run.corpse.lock()) {
-			if (run.blocked.size() >= LOOT_BLOCK_CAP) run.blocked.erase(run.blocked.begin());
+		if (const auto &c = run.corpse.lock()) {
+			if (run.blocked.size() >= LOOT_BLOCK_CAP) {
+				run.blocked.erase(run.blocked.begin());
+			}
 			run.blocked.emplace_back(c);
 			s_lootStats.blacklisted++;
 		}
@@ -2817,74 +3065,99 @@ void BotEngine::endLootRun(BotState& bot, bool blacklist, bool cancelWalk) {
 	run.nextStepMs = 0;
 }
 
-void BotEngine::tickCorpseCensus(BotState& bot) {
-	const auto& player = bot.getPlayer();
-	if (!lootGatePasses(bot, player)) return;
+void BotEngine::tickCorpseCensus(BotState &bot) {
+	const auto &player = bot.getPlayer();
+	if (!lootGatePasses(bot, player)) {
+		return;
+	}
 
-	auto& run = s_lootRun[bot.guid];
+	auto &run = s_lootRun[bot.guid];
 	const int64_t now = OTSYS_TIME();
-	if (run.lastCensusMs != 0 && now - run.lastCensusMs < lootCfg_.scanMs) return;
+	if (run.lastCensusMs != 0 && now - run.lastCensusMs < lootCfg_.scanMs) {
+		return;
+	}
 	run.lastCensusMs = now;
 	s_lootStats.censusPasses++;
 
-	std::erase_if(run.claimed, [](const std::weak_ptr<Container>& w) { return w.expired(); });
-	std::erase_if(run.blocked, [](const std::weak_ptr<Container>& w) { return w.expired(); });
+	std::erase_if(run.claimed, [](const std::weak_ptr<Container> &w) { return w.expired(); });
+	std::erase_if(run.blocked, [](const std::weak_ptr<Container> &w) { return w.expired(); });
 	run.candidates.clear();
 
 	// 7 = the client viewport. The corpse lands on the MONSTER's tile, not near the bot,
 	// so anything tighter silently skips most mage/paladin kills.
 	const int32_t radius = std::clamp(lootCfg_.radius, 1, 12);
-	const Position& me = bot.currentPos;
+	const Position &me = bot.currentPos;
 	for (int32_t ox = -radius; ox <= radius; ox++) {
 		const int32_t px = static_cast<int32_t>(me.x) + ox;
-		if (px < 0 || px > 65535) continue;
+		if (px < 0 || px > 65535) {
+			continue;
+		}
 		for (int32_t oy = -radius; oy <= radius; oy++) {
 			const int32_t py = static_cast<int32_t>(me.y) + oy;
-			if (py < 0 || py > 65535) continue;
+			if (py < 0 || py > 65535) {
+				continue;
+			}
 			const Position pos(static_cast<uint16_t>(px), static_cast<uint16_t>(py), me.z);
-			const auto& tile = g_game().map.getTile(pos);
-			if (!tile) continue;
+			const auto &tile = g_game().map.getTile(pos);
+			if (!tile) {
+				continue;
+			}
 			const auto* items = tile->getItemList();
-			if (!items || items->empty()) continue;
-			for (const auto& item : *items) {
-				const auto& corpse = item ? item->getContainer() : nullptr;
-				if (!corpse || !corpse->isCorpse()) continue;
+			if (!items || items->empty()) {
+				continue;
+			}
+			for (const auto &item : *items) {
+				const auto &corpse = item ? item->getContainer() : nullptr;
+				if (!corpse || !corpse->isCorpse()) {
+					continue;
+				}
 				// Claim FIRST, filter second: the claim is the whole reason this pass runs
 				// during combat, and it is only possible while CORPSEOWNER still exists.
 				if (lootOwnerIsOurs(player, corpse->getCorpseOwner()) && !isPlayerCorpseId(corpse->getID())) {
 					bool known = false;
-					for (const auto& w : run.claimed) {
-						if (w.lock() == corpse) { known = true; break; }
+					for (const auto &w : run.claimed) {
+						if (w.lock() == corpse) {
+							known = true;
+							break;
+						}
 					}
 					if (!known) {
-						if (run.claimed.size() >= LOOT_CLAIM_CAP) run.claimed.erase(run.claimed.begin());
+						if (run.claimed.size() >= LOOT_CLAIM_CAP) {
+							run.claimed.erase(run.claimed.begin());
+						}
 						run.claimed.emplace_back(corpse);
 						s_lootStats.claimed++;
 					}
 				}
-				if (!botMayOpenCorpse(bot, player, corpse)) continue;
+				if (!botMayOpenCorpse(bot, player, corpse)) {
+					continue;
+				}
 				run.candidates.emplace_back(corpse, pos);
 			}
 		}
 	}
 }
 
-bool BotEngine::tickCorpseOpenAdjacent(BotState& bot) {
-	const auto& player = bot.getPlayer();
-	if (!lootGatePasses(bot, player)) return false;
+bool BotEngine::tickCorpseOpenAdjacent(BotState &bot) {
+	const auto &player = bot.getPlayer();
+	if (!lootGatePasses(bot, player)) {
+		return false;
+	}
 
-	auto& run = s_lootRun[bot.guid];
+	auto &run = s_lootRun[bot.guid];
 	const int64_t now = OTSYS_TIME();
 
 	// A corpse already picked and waiting out its human pause.
-	if (const auto& pending = run.adjPending.lock()) {
+	if (const auto &pending = run.adjPending.lock()) {
 		const bool stillGood = botMayOpenCorpse(bot, player, pending)
 			&& run.adjPendingPos.z == bot.currentPos.z
 			&& lootCheb(bot.currentPos, run.adjPendingPos) <= 1;
 		if (stillGood) {
 			// Still waiting: HOLD the tick. Returning false here is what let the patrol
 			// walk the bot away mid-pause.
-			if (now < run.adjOpenAtMs) return true;
+			if (now < run.adjOpenAtMs) {
+				return true;
+			}
 			openCorpse(bot, pending, run.adjPendingPos, "adj");
 			run.adjPending.reset();
 			return true;
@@ -2895,18 +3168,20 @@ bool BotEngine::tickCorpseOpenAdjacent(BotState& bot) {
 	}
 	run.adjPending.reset();
 
-	for (const auto& [weakCorpse, pos] : run.candidates) {
-		if (pos.z != bot.currentPos.z || lootCheb(bot.currentPos, pos) > 1) continue;
-		const auto& corpse = weakCorpse.lock();
-		if (!corpse || !botMayOpenCorpse(bot, player, corpse)) continue;
+	for (const auto &[weakCorpse, pos] : run.candidates) {
+		if (pos.z != bot.currentPos.z || lootCheb(bot.currentPos, pos) > 1) {
+			continue;
+		}
+		const auto &corpse = weakCorpse.lock();
+		if (!corpse || !botMayOpenCorpse(bot, player, corpse)) {
+			continue;
+		}
 		// Without this pause an EK's corpses unsparkle the instant they hit the ground,
 		// which reads as a script rather than a player looting between swings. The pause
 		// is fine; what was missing is that somebody has to own the bot for its duration.
 		run.adjPending = corpse;
 		run.adjPendingPos = pos;
-		run.adjOpenAtMs = now + uniform_random(
-			std::min(lootCfg_.delayMinMs, lootCfg_.delayMaxMs),
-			std::max(lootCfg_.delayMinMs, lootCfg_.delayMaxMs));
+		run.adjOpenAtMs = now + uniform_random(std::min(lootCfg_.delayMinMs, lootCfg_.delayMaxMs), std::max(lootCfg_.delayMinMs, lootCfg_.delayMaxMs));
 		s_lootStats.adjArmed++;
 
 		// If a walk run delivered us to THIS corpse, attribute the open to the walk. The
@@ -2944,7 +3219,7 @@ bool BotEngine::tickCorpseOpenAdjacent(BotState& bot) {
 // most botLootRadius away, well inside one search, so none of goTo's machinery is
 // wanted here: either there is a path to a tile adjacent to the corpse or the run fails
 // honestly and the fail cap retires it.
-bool BotEngine::lootStepTo(BotState& bot, const std::shared_ptr<Player>& player, const Position& target) {
+bool BotEngine::lootStepTo(BotState &bot, const std::shared_ptr<Player> &player, const Position &target) {
 	FindPathParams fpp;
 	fpp.fullPathSearch = true;
 	fpp.clearSight = false;
@@ -2958,25 +3233,34 @@ bool BotEngine::lootStepTo(BotState& bot, const std::shared_ptr<Player>& player,
 	if (!g_game().map.getPathMatchingCond(player, target, dirList, FrozenPathingConditionCall(target), fpp)) {
 		return false;
 	}
-	if (dirList.empty()) return true; // already adjacent; the adjacent pass takes it
+	if (dirList.empty()) {
+		return true; // already adjacent; the adjacent pass takes it
+	}
 	botStartAutoWalk(bot, player, dirList);
 	return true;
 }
 
-bool BotEngine::tickCorpseWalk(BotState& bot) {
+bool BotEngine::tickCorpseWalk(BotState &bot) {
 	// false disables this pass outright rather than running it in drop-everything mode,
 	// which would burn a pick+drop cycle every census for nothing.
-	if (!lootCfg_.walk) return false;
-	const auto& player = bot.getPlayer();
-	if (!lootGatePasses(bot, player)) return false;
+	if (!lootCfg_.walk) {
+		return false;
+	}
+	const auto &player = bot.getPlayer();
+	if (!lootGatePasses(bot, player)) {
+		return false;
+	}
 
-	auto& run = s_lootRun[bot.guid];
+	auto &run = s_lootRun[bot.guid];
 	const int64_t now = OTSYS_TIME();
 
 	// A floor change owns the bot's feet outright; never compete with it.
 	// Interruptions drop the run WITHOUT blacklisting — see endLootRun.
 	if (bot.fcState != FloorChangeState::NONE) {
-		if (run.hasTarget) { s_lootStats.walkDropped++; endLootRun(bot, false); }
+		if (run.hasTarget) {
+			s_lootStats.walkDropped++;
+			endLootRun(bot, false);
+		}
 		return false;
 	}
 	// NO detours while fighting. The census and the adjacent open still run in combat —
@@ -2987,13 +3271,19 @@ bool BotEngine::tickCorpseWalk(BotState& bot) {
 	// distance 0, so lootDestSafeInCombat was a no-op) alternated between corpse and
 	// target indefinitely. The claim outlives the strip precisely so the walk can wait.
 	if (bot.huntTargetId > 0) {
-		if (run.hasTarget) { s_lootStats.walkDropped++; endLootRun(bot, false); }
+		if (run.hasTarget) {
+			s_lootStats.walkDropped++;
+			endLootRun(bot, false);
+		}
 		return false;
 	}
 	// Belt: with the adjacent pass owning its own tick this should be unreachable, but if
 	// a pause is armed the walk must not start a competing route.
 	if (!run.adjPending.expired()) {
-		if (run.hasTarget) { s_lootStats.walkDropped++; endLootRun(bot, false); }
+		if (run.hasTarget) {
+			s_lootStats.walkDropped++;
+			endLootRun(bot, false);
+		}
 		return false;
 	}
 	// lastKillTime is set when the leader's TARGET dies, with no damage-attribution check,
@@ -3001,12 +3291,15 @@ bool BotEngine::tickCorpseWalk(BotState& bot) {
 	const bool windowOpen = (bot.lastKillTime > 0 && now - bot.lastKillTime <= lootCfg_.windowMs)
 		|| now < run.windowUntilMs;
 	if (!windowOpen) {
-		if (run.hasTarget) { s_lootStats.walkDropped++; endLootRun(bot, false); }
+		if (run.hasTarget) {
+			s_lootStats.walkDropped++;
+			endLootRun(bot, false);
+		}
 		return false;
 	}
 
 	if (run.hasTarget) {
-		const auto& corpse = run.corpse.lock();
+		const auto &corpse = run.corpse.lock();
 		if (!corpse || !botMayOpenCorpse(bot, player, corpse)) {
 			s_lootStats.walkDropped++;
 			endLootRun(bot, false); // gone, already opened, or newly filtered out
@@ -3023,7 +3316,9 @@ bool BotEngine::tickCorpseWalk(BotState& bot) {
 			// was visible on cast as the bot stuttering back and forth in front of the
 			// corpse. followWaypoints takes exactly this precaution. It also makes combat
 			// movement strictly win: whatever the chase logic queued runs to completion.
-			if (!player->listWalkDir.empty()) return true;
+			if (!player->listWalkDir.empty()) {
+				return true;
+			}
 			if (now >= run.nextStepMs) {
 				run.nextStepMs = now + LOOT_STEP_MS;
 				if (!lootStepTo(bot, player, run.pos)) {
@@ -3042,19 +3337,29 @@ bool BotEngine::tickCorpseWalk(BotState& bot) {
 	int32_t bestDist = std::numeric_limits<int32_t>::max();
 	std::shared_ptr<Container> best;
 	Position bestPos;
-	for (const auto& [weakCorpse, pos] : run.candidates) {
-		if (pos.z != bot.currentPos.z) continue;
+	for (const auto &[weakCorpse, pos] : run.candidates) {
+		if (pos.z != bot.currentPos.z) {
+			continue;
+		}
 		const int32_t dist = lootCheb(bot.currentPos, pos);
-		if (dist <= 1 || dist >= bestDist) continue;
-		const auto& corpse = weakCorpse.lock();
-		if (!corpse || !botMayOpenCorpse(bot, player, corpse)) continue;
+		if (dist <= 1 || dist >= bestDist) {
+			continue;
+		}
+		const auto &corpse = weakCorpse.lock();
+		if (!corpse || !botMayOpenCorpse(bot, player, corpse)) {
+			continue;
+		}
 		// Cheap wall reject before we ever hand this to the pathfinder.
-		if (!g_game().map.isSightClear(bot.currentPos, pos, true)) continue;
+		if (!g_game().map.isSightClear(bot.currentPos, pos, true)) {
+			continue;
+		}
 		best = corpse;
 		bestPos = pos;
 		bestDist = dist;
 	}
-	if (!best) return false;
+	if (!best) {
+		return false;
+	}
 
 	run.corpse = best;
 	run.pos = bestPos;
@@ -3065,4 +3370,3 @@ bool BotEngine::tickCorpseWalk(BotState& bot) {
 	run.deadlineMs = now + lootCfg_.maxWalkMs;
 	return true;
 }
-

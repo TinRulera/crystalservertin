@@ -22,24 +22,13 @@
 // PZ-blocked roaming (Feature 2) — per-bot mill-around timer.
 // ============================================================================
 
-
-
-
-
 // ============================================================================
 // Waypoint type parser
 // ============================================================================
 
-
-
 // Walk-on FC/teleport: tile has FLOORCHANGE or TELEPORT flag — server handles z-transition.
 // FLOORCHANGE: stairs, open holes/trapdoors (queryDestination handles)
 // TELEPORT: ventilation grilles, slime slides, magic forcefields (action scripts handle)
-
-
-
-
-
 
 // ============================================================================
 // Player-proximity weighting helpers (2026-06-15)
@@ -50,53 +39,70 @@
 
 // Min Chebyshev distance from p to the nearest anchor. -1 when there are no anchors
 // (callers take the uniform fast path before calling, but -1 is handled defensively).
-int32_t BotEngine::minChebToAnchor(const Position& p) const {
+int32_t BotEngine::minChebToAnchor(const Position &p) const {
 	int32_t best = -1;
-	for (const auto& a : currentAnchorPts_) {
-		const int32_t d = std::max(std::abs(static_cast<int32_t>(p.x) - static_cast<int32_t>(a.x)),
-		                           std::abs(static_cast<int32_t>(p.y) - static_cast<int32_t>(a.y)));
-		if (best < 0 || d < best) best = d;
+	for (const auto &a : currentAnchorPts_) {
+		const int32_t d = std::max(std::abs(static_cast<int32_t>(p.x) - static_cast<int32_t>(a.x)), std::abs(static_cast<int32_t>(p.y) - static_cast<int32_t>(a.y)));
+		if (best < 0 || d < best) {
+			best = d;
+		}
 	}
 	return best;
 }
 
 // Tiered additive weight bonus for a candidate whose nearest anchor is minCheb tiles away.
 int32_t BotEngine::proximityBonus(int32_t minCheb) const {
-	if (minCheb < 0) return 0;                                  // no anchors
-	if (minCheb <= livenessCfg_.proxNearTiles) return livenessCfg_.proxBonusNear;
-	if (minCheb <= livenessCfg_.proxMidTiles)  return livenessCfg_.proxBonusMid;
+	if (minCheb < 0) {
+		return 0; // no anchors
+	}
+	if (minCheb <= livenessCfg_.proxNearTiles) {
+		return livenessCfg_.proxBonusNear;
+	}
+	if (minCheb <= livenessCfg_.proxMidTiles) {
+		return livenessCfg_.proxBonusMid;
+	}
 	return 0;
 }
 
 // Min anchor distance over a capped, strided sample of a hunt's patrol waypoints
 // (always includes first + last). Returns -1 if no patrol waypoints or no anchors.
-int32_t BotEngine::sampledMinChebForScript(const HuntScript& s) const {
-	const auto& wps = s.patrolWaypoints;
+int32_t BotEngine::sampledMinChebForScript(const HuntScript &s) const {
+	const auto &wps = s.patrolWaypoints;
 	const size_t n = wps.size();
-	if (n == 0) return -1;
-	const size_t cap = static_cast<size_t>(std::max(2, livenessCfg_.proxSampleCap));  // >=2 → stride safe
+	if (n == 0) {
+		return -1;
+	}
+	const size_t cap = static_cast<size_t>(std::max(2, livenessCfg_.proxSampleCap)); // >=2 → stride safe
 	const size_t stride = (n <= cap) ? 1 : (n - 1) / (cap - 1);
 	int32_t best = -1;
 	for (size_t i = 0; i < n; i += stride) {
 		const int32_t d = minChebToAnchor(wps[i].pos);
-		if (d >= 0 && (best < 0 || d < best)) best = d;
+		if (d >= 0 && (best < 0 || d < best)) {
+			best = d;
+		}
 	}
-	const int32_t dLast = minChebToAnchor(wps[n - 1].pos);     // always include last
-	if (dLast >= 0 && (best < 0 || dLast < best)) best = dLast;
+	const int32_t dLast = minChebToAnchor(wps[n - 1].pos); // always include last
+	if (dLast >= 0 && (best < 0 || dLast < best)) {
+		best = dLast;
+	}
 	return best;
 }
 
 // Min anchor distance to a town's POI footprint (depot/temple/boat/NPCs); falls back
 // to the town temple. Returns -1 when there are no anchors.
 int32_t BotEngine::minChebToTown(uint32_t townId) {
-	if (currentAnchorPts_.empty()) return -1;
+	if (currentAnchorPts_.empty()) {
+		return -1;
+	}
 	int32_t best = -1;
-	auto& allPOIs = getCityPOIs();
+	auto &allPOIs = getCityPOIs();
 	auto it = allPOIs.find(townId);
 	if (it != allPOIs.end()) {
-		for (const auto& poi : it->second) {
+		for (const auto &poi : it->second) {
 			const int32_t d = minChebToAnchor(poi.pos);
-			if (d >= 0 && (best < 0 || d < best)) best = d;
+			if (d >= 0 && (best < 0 || d < best)) {
+				best = d;
+			}
 		}
 	}
 	if (best < 0) {
@@ -109,34 +115,45 @@ int32_t BotEngine::minChebToTown(uint32_t townId) {
 
 // Weighted index pick in [0,n). Valid index for n>=1; all-zero weights degrade to
 // uniform; total capped at INT32_MAX for uniform_random(int,int).
-size_t BotEngine::weightedPick(const std::vector<int32_t>& w) {
+size_t BotEngine::weightedPick(const std::vector<int32_t> &w) {
 	const size_t n = w.size();
-	if (n == 0) return 0;                                       // defensive; callers guard n>=1
+	if (n == 0) {
+		return 0; // defensive; callers guard n>=1
+	}
 	int64_t total = 0;
-	for (int32_t x : w) total += (x > 0 ? x : 0);
-	if (total <= 0) return static_cast<size_t>(uniform_random(0, static_cast<int32_t>(n) - 1));
+	for (int32_t x : w) {
+		total += (x > 0 ? x : 0);
+	}
+	if (total <= 0) {
+		return static_cast<size_t>(uniform_random(0, static_cast<int32_t>(n) - 1));
+	}
 	// overflow guard; cap<total is dead in practice (max total « INT32_MAX)
 	const int32_t cap = static_cast<int32_t>(std::min<int64_t>(total, INT32_MAX));
 	const int32_t roll = uniform_random(1, cap);
 	int64_t cum = 0;
 	for (size_t i = 0; i < n; ++i) {
 		cum += (w[i] > 0 ? w[i] : 0);
-		if (roll <= cum) return i;
+		if (roll <= cum) {
+			return i;
+		}
 	}
-	return n - 1;                                               // rounding tail
+	return n - 1; // rounding tail
 }
 
 // Tally a weighted selection by the chosen candidate's anchor distance tier, and emit a
 // rate-limited per-selection [PROXBIAS] line (1/sec) so we can confirm the bias is firing.
-void BotEngine::recordProxSelection(int32_t chosenDist, const char* kind, uint32_t guid, const std::string& pick) {
-	if (chosenDist < 0 || chosenDist > livenessCfg_.proxMidTiles) s_proxSelFar++;
-	else if (chosenDist <= livenessCfg_.proxNearTiles) s_proxSelNear++;
-	else s_proxSelMid++;
+void BotEngine::recordProxSelection(int32_t chosenDist, const char* kind, uint32_t guid, const std::string &pick) {
+	if (chosenDist < 0 || chosenDist > livenessCfg_.proxMidTiles) {
+		s_proxSelFar++;
+	} else if (chosenDist <= livenessCfg_.proxNearTiles) {
+		s_proxSelNear++;
+	} else {
+		s_proxSelMid++;
+	}
 	const int64_t now = OTSYS_TIME();
 	if (now - s_lastProxBiasLogMs >= 1000) {
 		s_lastProxBiasLogMs = now;
-		g_logger().info("[PROXBIAS] kind={} guid={} pick='{}' minCheb={} anchors={}",
-			kind, guid, pick, chosenDist, currentAnchorPts_.size());
+		g_logger().info("[PROXBIAS] kind={} guid={} pick='{}' minCheb={} anchors={}", kind, guid, pick, chosenDist, currentAnchorPts_.size());
 	}
 }
 
@@ -159,14 +176,18 @@ bool BotEngine::shouldGateWake(uint32_t guid) {
 	const bool roamWake = (s_roamWakeGuid != 0 && s_roamWakeGuid == guid);
 	s_forceWakeGuid = 0;
 	s_roamWakeGuid = 0;
-	if (forceWake) return false;
+	if (forceWake) {
+		return false;
+	}
 
 	// Cascade exemption: party-leader cascade wakes never count against the cap. The
 	// cap shapes WHICH party wakes (via the leader's gate decision); never which
 	// members. Otherwise a party of 5 hitting an inner cap of 3 would split — leader
 	// + 2 members wake, members 3-4 stay hibernated, and Party::create runs on a
 	// partial roster. See Sonnet review in PERF_INVESTIGATION_2026-05-24.md.
-	if (s_inPartyCascade) return false;  // false = "do not gate" (mirror of the boolean inversion below)
+	if (s_inPartyCascade) {
+		return false; // false = "do not gate" (mirror of the boolean inversion below)
+	}
 
 	// PARTY_HUNT exemption (2026-06-14): never density-gate a party member's wake. With the
 	// hibernateBot lifecycle coupling, members normally only wake via the leader cascade
@@ -176,23 +197,31 @@ bool BotEngine::shouldGateWake(uint32_t guid) {
 	// inner ring around the EK (which is exactly what blocked re-wakes in the oscillation bug).
 	{
 		auto pit = guidToIndex_.find(guid);
-		if (pit != guidToIndex_.end() && bots_[pit->second].partyHuntId > 0) return false;
+		if (pit != guidToIndex_.end() && bots_[pit->second].partyHuntId > 0) {
+			return false;
+		}
 	}
 
 	// Master flag: if disabled, all wakes go through. Telemetry still fires elsewhere
 	// (refreshAnchorsIfStale runs unconditionally so [DENSITY] periodic logs continue).
-	if (!g_configManager().getBoolean(BOT_DENSITY_CAP_ENABLED)) return false;
+	if (!g_configManager().getBoolean(BOT_DENSITY_CAP_ENABLED)) {
+		return false;
+	}
 
 	auto it = guidToIndex_.find(guid);
-	if (it == guidToIndex_.end()) return false;  // invalid guid, let wakeBot handle
-	BotState& bot = bots_[it->second];
+	if (it == guidToIndex_.end()) {
+		return false; // invalid guid, let wakeBot handle
+	}
+	BotState &bot = bots_[it->second];
 
 	// Set LRU timestamp unconditionally — every wake attempt (grant or skip) rotates
 	// this bot to the back of the LRU queue so cap-locked dead zones can't form.
 	const int64_t now = OTSYS_TIME();
 	bot.lastWakeAttemptMs = now;
 
-	if (currentAnchors_.empty()) return false;  // no anchors → no cap to enforce
+	if (currentAnchors_.empty()) {
+		return false; // no anchors → no cap to enforce
+	}
 
 	// BOT_LIVENESS_PACK Phase A.4 (refined Fix #12): AdvStone island density cap.
 	// Only chest (mode 1) and training-dummy (mode 2) bots are EXEMPT — they
@@ -206,10 +235,10 @@ bool BotEngine::shouldGateWake(uint32_t guid) {
 	}
 
 	const int32_t innerRadius = static_cast<int32_t>(g_configManager().getNumber(BOT_DENSITY_CAP_INNER_RADIUS));
-	const int32_t midRadius   = static_cast<int32_t>(g_configManager().getNumber(BOT_DENSITY_CAP_MID_RADIUS));
+	const int32_t midRadius = static_cast<int32_t>(g_configManager().getNumber(BOT_DENSITY_CAP_MID_RADIUS));
 	const int32_t outerRadius = static_cast<int32_t>(g_configManager().getNumber(BOT_DENSITY_CAP_OUTER_RADIUS));
 	const uint32_t innerLimit = pctOfBotTotal(BOT_DENSITY_CAP_INNER_LIMIT_PCT);
-	const uint32_t midLimit   = pctOfBotTotal(BOT_DENSITY_CAP_MID_LIMIT_PCT);
+	const uint32_t midLimit = pctOfBotTotal(BOT_DENSITY_CAP_MID_LIMIT_PCT);
 	const uint32_t outerLimit = pctOfBotTotal(BOT_DENSITY_CAP_OUTER_LIMIT_PCT);
 
 	// outerLimitPct=0 → hard no-wake zone beyond midRadius of EVERY anchor: liveness
@@ -233,7 +262,7 @@ bool BotEngine::shouldGateWake(uint32_t guid) {
 	const bool hardBand = g_configManager().getFloat(BOT_DENSITY_CAP_OUTER_LIMIT_PCT) <= 0.0f;
 	if (hardBand) {
 		int32_t minAnchorCheb = INT32_MAX;
-		for (const auto& ap : currentAnchorPts_) {
+		for (const auto &ap : currentAnchorPts_) {
 			const int32_t adx = std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(ap.x));
 			const int32_t ady = std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(ap.y));
 			minAnchorCheb = std::min(minAnchorCheb, std::max(adx, ady));
@@ -247,25 +276,25 @@ bool BotEngine::shouldGateWake(uint32_t guid) {
 				| (static_cast<uint64_t>(bot.currentPos.x / LOG_KEY_QUANT) << 32)
 				| (static_cast<uint64_t>(bot.currentPos.y / LOG_KEY_QUANT) << 8)
 				| static_cast<uint64_t>(bot.currentPos.z);
-			int64_t& lastLog = s_lastDensityCapHitLogMs[key];
+			int64_t &lastLog = s_lastDensityCapHitLogMs[key];
 			if (now - lastLog > 60000) {
 				lastLog = now;
-				g_logger().info("[DENSITY] band_gate guid={} bot_pos=({},{},{}) minAnchorCheb={} midRadius={} (outerLimitPct=0 no-wake band)",
-					guid, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
-					minAnchorCheb, midRadius);
+				g_logger().info("[DENSITY] band_gate guid={} bot_pos=({},{},{}) minAnchorCheb={} midRadius={} (outerLimitPct=0 no-wake band)", guid, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, minAnchorCheb, midRadius);
 			}
-			return true;  // gate this wake
+			return true; // gate this wake
 		}
 	}
 
 	// Pre-flight pass: check whether ANY cluster the bot falls into is at-or-above cap
 	// in ANY ring it's in. If so, gate. Innermost-first so the [DENSITY] log shows the
 	// tightest binding constraint.
-	for (auto& cluster : currentAnchors_) {
+	for (auto &cluster : currentAnchors_) {
 		const int32_t dx = std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(cluster.centroid.x));
 		const int32_t dy = std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(cluster.centroid.y));
 		const int32_t cheb = std::max(dx, dy);
-		if (cheb > outerRadius) continue;  // bot not in this cluster's outer ring
+		if (cheb > outerRadius) {
+			continue; // bot not in this cluster's outer ring
+		}
 
 		// BOT_AMBIENT_ROAM: roamers get botRoamReserveSlots EXTRA slots per ring that only they
 		// may use, so an ambient bot never competes with an ordinary proximity wake.
@@ -286,21 +315,30 @@ bool BotEngine::shouldGateWake(uint32_t guid) {
 		auto organic = [&](int ring) -> uint32_t {
 			// Clamped: an underflow here would wrap to ~4 billion and silently disable the cap.
 			return cluster.counts[ring] > cluster.roamCounts[ring]
-				? cluster.counts[ring] - cluster.roamCounts[ring] : 0u;
+				? cluster.counts[ring] - cluster.roamCounts[ring]
+				: 0u;
 		};
 		auto gateRing = [&](int ring, uint32_t limit) -> bool {
-			if (!roamWake) return organic(ring) >= limit;
+			if (!roamWake) {
+				return organic(ring) >= limit;
+			}
 			return cluster.roamCounts[ring] >= reserve || cluster.counts[ring] >= limit + reserve;
 		};
 
 		const char* gatedRing = nullptr;
 		uint32_t gatedCount = 0, gatedLimit = 0;
 		if (cheb <= innerRadius && gateRing(0, innerLimit)) {
-			gatedRing = "inner"; gatedCount = cluster.counts[0]; gatedLimit = innerLimit + reserve;
+			gatedRing = "inner";
+			gatedCount = cluster.counts[0];
+			gatedLimit = innerLimit + reserve;
 		} else if (cheb <= midRadius && gateRing(1, midLimit)) {
-			gatedRing = "mid"; gatedCount = cluster.counts[1]; gatedLimit = midLimit + reserve;
-		} else if (outerLimit > 0 && gateRing(2, outerLimit)) {  // bot is in outer by construction
-			gatedRing = "outer"; gatedCount = cluster.counts[2]; gatedLimit = outerLimit + reserve;
+			gatedRing = "mid";
+			gatedCount = cluster.counts[1];
+			gatedLimit = midLimit + reserve;
+		} else if (outerLimit > 0 && gateRing(2, outerLimit)) { // bot is in outer by construction
+			gatedRing = "outer";
+			gatedCount = cluster.counts[2];
+			gatedLimit = outerLimit + reserve;
 		}
 
 		if (gatedRing) {
@@ -316,50 +354,58 @@ bool BotEngine::shouldGateWake(uint32_t guid) {
 			const uint64_t key = (static_cast<uint64_t>(cluster.centroid.x / LOG_KEY_QUANT) << 32)
 				| (static_cast<uint64_t>(cluster.centroid.y / LOG_KEY_QUANT) << 8)
 				| static_cast<uint64_t>(cluster.centroid.z);
-			int64_t& lastLog = s_lastDensityCapHitLogMs[key];
+			int64_t &lastLog = s_lastDensityCapHitLogMs[key];
 			if (now - lastLog > 5000) {
 				lastLog = now;
-				g_logger().info("[DENSITY] cap_hit guid={} roam={} bot_pos=({},{},{}) cluster=({},{},{}) ring={} count={} cap={} counts=[{},{},{}] roamCounts=[{},{},{}]",
-					guid, roamWake ? "yes" : "no",
-					bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
-					cluster.centroid.x, cluster.centroid.y, cluster.centroid.z,
-					gatedRing, gatedCount, gatedLimit,
-					cluster.counts[0], cluster.counts[1], cluster.counts[2],
-					cluster.roamCounts[0], cluster.roamCounts[1], cluster.roamCounts[2]);
+				g_logger().info("[DENSITY] cap_hit guid={} roam={} bot_pos=({},{},{}) cluster=({},{},{}) ring={} count={} cap={} counts=[{},{},{}] roamCounts=[{},{},{}]", guid, roamWake ? "yes" : "no", bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, cluster.centroid.x, cluster.centroid.y, cluster.centroid.z, gatedRing, gatedCount, gatedLimit, cluster.counts[0], cluster.counts[1], cluster.counts[2], cluster.roamCounts[0], cluster.roamCounts[1], cluster.roamCounts[2]);
 			}
-			return true;  // gate this wake
+			return true; // gate this wake
 		}
 	}
 
 	// All cluster checks passed. Reserve the slot: increment counters for every cluster
 	// ring this bot falls into. Done BEFORE wakeBot returns so back-to-back wakes in the
 	// same dispatcher event see the updated counters.
-	for (auto& cluster : currentAnchors_) {
+	for (auto &cluster : currentAnchors_) {
 		const int32_t dx = std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(cluster.centroid.x));
 		const int32_t dy = std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(cluster.centroid.y));
 		const int32_t cheb = std::max(dx, dy);
-		if (cheb > outerRadius) continue;
+		if (cheb > outerRadius) {
+			continue;
+		}
 		cluster.counts[2]++;
 		// A roam grant reserves in BOTH arrays, mirroring how refreshAnchorsIfStale counts a
 		// ledgered bot. Reserving only in counts would leave the reserve looking free until the
 		// next anchor refresh and let a burst overshoot the ceiling.
-		if (roamWake) cluster.roamCounts[2]++;
-		if (cluster.counts[2] > cluster.peakCounts[2]) cluster.peakCounts[2] = cluster.counts[2];
+		if (roamWake) {
+			cluster.roamCounts[2]++;
+		}
+		if (cluster.counts[2] > cluster.peakCounts[2]) {
+			cluster.peakCounts[2] = cluster.counts[2];
+		}
 		if (cheb <= midRadius) {
 			cluster.counts[1]++;
-			if (roamWake) cluster.roamCounts[1]++;
-			if (cluster.counts[1] > cluster.peakCounts[1]) cluster.peakCounts[1] = cluster.counts[1];
+			if (roamWake) {
+				cluster.roamCounts[1]++;
+			}
+			if (cluster.counts[1] > cluster.peakCounts[1]) {
+				cluster.peakCounts[1] = cluster.counts[1];
+			}
 		}
 		if (cheb <= innerRadius) {
 			cluster.counts[0]++;
-			if (roamWake) cluster.roamCounts[0]++;
-			if (cluster.counts[0] > cluster.peakCounts[0]) cluster.peakCounts[0] = cluster.counts[0];
+			if (roamWake) {
+				cluster.roamCounts[0]++;
+			}
+			if (cluster.counts[0] > cluster.peakCounts[0]) {
+				cluster.peakCounts[0] = cluster.counts[0];
+			}
 		}
 	}
-	return false;  // do not gate
+	return false; // do not gate
 }
 
-uint32_t BotEngine::wakeBotsInRadius(const Position& pos, int radius) {
+uint32_t BotEngine::wakeBotsInRadius(const Position &pos, int radius) {
 	// Pre-wake hook from Game::internalTeleport. Snapshot guids first to avoid iterator
 	// invalidation if wakeBot's party-leader cascade mutates bots_/hibernationPool_.
 	// beginWakeBurst clears the per-burst tile reservations so chooseWakePosition can
@@ -385,7 +431,9 @@ uint32_t BotEngine::wakeBotsInRadius(const Position& pos, int radius) {
 	std::vector<uint32_t> guids;
 	guids.reserve(16);
 	for (const auto &bot : bots_) {
-		if (!bot.hibernated) continue;
+		if (!bot.hibernated) {
+			continue;
+		}
 		// Z-agnostic Chebyshev (matches bot_hibernation.lua anyRealPlayerNear semantics).
 		const int32_t dx = std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(pos.x));
 		const int32_t dy = std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(pos.y));
@@ -400,7 +448,9 @@ uint32_t BotEngine::wakeBotsInRadius(const Position& pos, int radius) {
 	std::sort(guids.begin(), guids.end(), [this](uint32_t a, uint32_t b) {
 		const auto itA = guidToIndex_.find(a);
 		const auto itB = guidToIndex_.find(b);
-		if (itA == guidToIndex_.end() || itB == guidToIndex_.end()) return false;
+		if (itA == guidToIndex_.end() || itB == guidToIndex_.end()) {
+			return false;
+		}
 		return bots_[itA->second].lastWakeAttemptMs < bots_[itB->second].lastWakeAttemptMs;
 	});
 	// JITTER DIAGNOSTIC: reset burst accumulators, set callsite, log totals at exit.
@@ -408,7 +458,7 @@ uint32_t BotEngine::wakeBotsInRadius(const Position& pos, int radius) {
 	s_wakeBurstAccumMs = 0;
 	s_wakeBurstMaxSingleMs = 0;
 	s_wakeBurstCount = 0;
-	s_wakeBurstCallSite = "teleport";  // wakeBotsInRadius is only called from internalTeleport
+	s_wakeBurstCallSite = "teleport"; // wakeBotsInRadius is only called from internalTeleport
 	// Publish the arrival point so wakeBot can give the bots the player can actually SEE a short
 	// quiet window instead of the full anti-cascade stagger. Scoped to this loop and cleared at exit,
 	// mirroring s_wakeBurstCallSite: single-wake paths (the 300ms Lua monitor, /cavebot wake, cast
@@ -421,27 +471,32 @@ uint32_t BotEngine::wakeBotsInRadius(const Position& pos, int radius) {
 		// so "pop-in" is expected — skip off-screen relocation + login sparkle, and keep
 		// the full GUID quiet stagger (anti-cascade for up-to-100-tile-radius mass wakes).
 		s_proximityWake = false;
-		if (wakeBot(guid)) ++count;
+		if (wakeBot(guid)) {
+			++count;
+		}
 	}
 	int64_t jitter_burstWall = botMonoMs() - jitter_burstStart;
 	if (s_wakeBurstAccumMs > 20 || jitter_burstWall > 20) {
-		g_logger().warn("[WAKE_BURST] count={} total={}ms wall={}ms maxSingle={}ms callSite={}",
-			s_wakeBurstCount, s_wakeBurstAccumMs, jitter_burstWall,
-			s_wakeBurstMaxSingleMs, s_wakeBurstCallSite);
+		g_logger().warn("[WAKE_BURST] count={} total={}ms wall={}ms maxSingle={}ms callSite={}", s_wakeBurstCount, s_wakeBurstAccumMs, jitter_burstWall, s_wakeBurstMaxSingleMs, s_wakeBurstCallSite);
 	}
-	s_wakeBurstCallSite = "proximity";  // reset for future single-wake paths
-	s_burstCenterValid = false;         // stale centre must never leak into single-wake paths
+	s_wakeBurstCallSite = "proximity"; // reset for future single-wake paths
+	s_burstCenterValid = false; // stale centre must never leak into single-wake paths
 	botPerf_.wakesTeleport += count; // PERF HARNESS: burst wakes, separated from proximity wakes
 	return count;
 }
 
-void BotEngine::logHuntAssign(const BotState& bot, uint32_t scriptId) const {
+void BotEngine::logHuntAssign(const BotState &bot, uint32_t scriptId) const {
 	// Find the script. ~200 entries, linear scan is fine — fires at ~0.1/sec server-wide.
 	const HuntScript* script = nullptr;
-	for (const auto& s : huntScripts_) {
-		if (s.id == scriptId) { script = &s; break; }
+	for (const auto &s : huntScripts_) {
+		if (s.id == scriptId) {
+			script = &s;
+			break;
+		}
 	}
-	if (!script) return;
+	if (!script) {
+		return;
+	}
 	// Use first patrol waypoint as the "spawn coords" — user can /teleport there to watch.
 	Position spawnPos = script->patrolWaypoints.empty() ? Position() : script->patrolWaypoints[0].pos;
 	std::string townName;
@@ -450,13 +505,10 @@ void BotEngine::logHuntAssign(const BotState& bot, uint32_t scriptId) const {
 	} else {
 		townName = std::to_string(script->townId);
 	}
-	g_logger().info("[HuntAssign] {} (lv{} voc{}) -> '{}' (id={} town={}) spawn=({},{},{})",
-		bot.name, bot.cachedLevel, static_cast<int>(bot.vocationId),
-		script->name, scriptId, townName,
-		spawnPos.x, spawnPos.y, spawnPos.z);
+	g_logger().info("[HuntAssign] {} (lv{} voc{}) -> '{}' (id={} town={}) spawn=({},{},{})", bot.name, bot.cachedLevel, static_cast<int>(bot.vocationId), script->name, scriptId, townName, spawnPos.x, spawnPos.y, spawnPos.z);
 }
 
-bool BotEngine::recoverOrphanForReload(uint32_t guid, const std::shared_ptr<Player>& player) {
+bool BotEngine::recoverOrphanForReload(uint32_t guid, const std::shared_ptr<Player> &player) {
 	// Reload-recovery for hibernated bots whose Player object survived the dlclose
 	// (because Lua's BotPlayers table holds a strong shared_ptr) but whose BotState
 	// + hibernationPool entry were destroyed with the old engine.
@@ -490,8 +542,7 @@ bool BotEngine::recoverOrphanForReload(uint32_t guid, const std::shared_ptr<Play
 	// the world but invisible to clients.
 	const Position stagingPos(31970, 32283, 7);
 	if (!g_game().internalPlaceCreature(player, stagingPos, false, true)) {
-		g_logger().warn("[BotEngine] recoverOrphanForReload: failed to place '{}' at staging tile",
-			player->getName());
+		g_logger().warn("[BotEngine] recoverOrphanForReload: failed to place '{}' at staging tile", player->getName());
 		// Roll back addPlayer to keep g_game().players_ consistent
 		g_game().removePlayer(player);
 		player->setOnline(false);
@@ -504,11 +555,9 @@ bool BotEngine::recoverOrphanForReload(uint32_t guid, const std::shared_ptr<Play
 	// teleport the bot to depot/boat/temple/PZ via the random distribution.
 	registerBot(player);
 
-	g_logger().info("[BotEngine] recoverOrphanForReload: '{}' (guid={}) re-attached at staging, awaiting reactivation",
-		player->getName(), guid);
+	g_logger().info("[BotEngine] recoverOrphanForReload: '{}' (guid={}) re-attached at staging, awaiting reactivation", player->getName(), guid);
 	return true;
 }
-
 
 // ============================================================================
 // Adventurer's Stone trip (POIType::ADVENTURER_STONE) — shared constants
@@ -531,7 +580,6 @@ bool BotEngine::recoverOrphanForReload(uint32_t guid, const std::shared_ptr<Play
 // a "use with target" — and useItemEx() does not dispatch to onUse for self-target items.
 // ============================================================================
 
-
 // ============================================================================
 // v2 Virtual Simulator (BOT_HIBERNATION_V2.md)
 // ----------------------------------------------------------------------------
@@ -540,7 +588,6 @@ bool BotEngine::recoverOrphanForReload(uint32_t guid, const std::shared_ptr<Play
 // death, loot, items, party formation, NPCs, tile interactions. Live AI
 // resumes seamlessly from advanced state when bot is woken.
 // ============================================================================
-
 
 // Phase 6: index-based virtual progression. Advance the waypoint index by
 // `elapsed_ms / VIRTUAL_MS_PER_WAYPOINT` and snap the bot's position to the
@@ -562,12 +609,16 @@ size_t BotEngine::advanceWaypointIdx(uint32_t guid, size_t currentIdx, size_t to
 	// Leftover persists across virtualTick visits AND across hunt-phase transitions; the
 	// inter-phase bleed (up to 4999ms head-start) is cleared in virtualAdvanceHunting at the
 	// HUNT:VT transition site so first-wp accuracy on a new phase is restored.
-	if (totalSize == 0 || elapsed_ms <= 0) return currentIdx;
+	if (totalSize == 0 || elapsed_ms <= 0) {
+		return currentIdx;
+	}
 	int64_t &leftover = waypointLeftoverMs_[guid];
 	int64_t total = leftover + elapsed_ms;
 	size_t steps = static_cast<size_t>(total / VIRTUAL_MS_PER_WAYPOINT);
 	leftover = total % VIRTUAL_MS_PER_WAYPOINT;
-	if (steps == 0) return currentIdx;
+	if (steps == 0) {
+		return currentIdx;
+	}
 	return std::min(currentIdx + steps, totalSize);
 }
 
@@ -614,7 +665,9 @@ void BotEngine::virtualTick(int64_t budget_ms) {
 	// goes stale but they're hibernated so nobody sees them. On wake,
 	// chooseWakePosition validates the (possibly stale) virtualPos and falls back to
 	// safe tiles. Wake latency itself is unaffected by this function.
-	if (budget_ms <= 0 || bots_.empty()) return;
+	if (budget_ms <= 0 || bots_.empty()) {
+		return;
+	}
 
 	// Per-bot last-advance tracking so each bot sees the correct elapsed time
 	// regardless of which tick advances it. First-time fallback is 5000ms to match
@@ -647,7 +700,9 @@ void BotEngine::virtualTick(int64_t budget_ms) {
 		s_virtualTickIndex++;
 		checked++;
 
-		if (!bot.hibernated) continue;
+		if (!bot.hibernated) {
+			continue;
+		}
 
 		int64_t &lastMs = lastVirtualAdvanceMs_[bot.guid];
 		int64_t per_bot_elapsed = (lastMs == 0) ? 5000 : (now - lastMs);
@@ -664,15 +719,7 @@ void BotEngine::virtualTick(int64_t budget_ms) {
 		// Empty/zero route fields signal "not applicable" for the bot's current state.
 		if (lastMs != 0 && per_bot_elapsed > VT_LAG_WARN_MS && (now - s_lastVtLagWarn) > 60000) {
 			s_lastVtLagWarn = now;
-			g_logger().warn("[VT_LAG] bot guid={} name='{}' pos=({},{},{}) town='{}' state={} hunt={}:{}:{} travel='{}' advStone={}:{}:{} cityWp={} elapsed={}ms (>{}ms threshold) — sustained load deferral",
-				bot.guid, bot.name,
-				bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
-				bot.townName, static_cast<int>(bot.state),
-				bot.huntScriptId, static_cast<int>(bot.huntPhase), bot.huntWaypointIdx,
-				bot.travelPhase,
-				bot.advStoneActive ? 1 : 0, bot.advStonePhase, bot.advStoneRouteIdx,
-				bot.cityRouteIdx,
-				per_bot_elapsed, VT_LAG_WARN_MS);
+			g_logger().warn("[VT_LAG] bot guid={} name='{}' pos=({},{},{}) town='{}' state={} hunt={}:{}:{} travel='{}' advStone={}:{}:{} cityWp={} elapsed={}ms (>{}ms threshold) — sustained load deferral", bot.guid, bot.name, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, bot.townName, static_cast<int>(bot.state), bot.huntScriptId, static_cast<int>(bot.huntPhase), bot.huntWaypointIdx, bot.travelPhase, bot.advStoneActive ? 1 : 0, bot.advStonePhase, bot.advStoneRouteIdx, bot.cityRouteIdx, per_bot_elapsed, VT_LAG_WARN_MS);
 		}
 
 		lastMs = now;
@@ -717,7 +764,9 @@ void BotEngine::virtualTick(int64_t budget_ms) {
 		// Budget check every 4 advances: cheap inner loop with bounded overshoot.
 		// One bot's advance is typically <100µs, so worst-case overshoot is <0.4ms.
 		if ((advanced & 3) == 0) {
-			if (botMonoMs() - vt_start_mono >= budget_ms) break;
+			if (botMonoMs() - vt_start_mono >= budget_ms) {
+				break;
+			}
 		}
 	}
 
@@ -727,8 +776,7 @@ void BotEngine::virtualTick(int64_t budget_ms) {
 	// progressing and reports per-period throughput for soak analysis.
 	if (now - s_lastVtHeartbeat > 300000) {
 		s_lastVtHeartbeat = now;
-		g_logger().info("[VT_HEARTBEAT] advanced {} bots over 5min, index={}/{}, budget={}ms this call",
-			s_vtAdvancedSinceHeartbeat, s_virtualTickIndex, bots_.size(), budget_ms);
+		g_logger().info("[VT_HEARTBEAT] advanced {} bots over 5min, index={}/{}, budget={}ms this call", s_vtAdvancedSinceHeartbeat, s_virtualTickIndex, bots_.size(), budget_ms);
 		s_vtAdvancedSinceHeartbeat = 0;
 	}
 }
@@ -742,13 +790,17 @@ void BotEngine::virtualAdvanceIdle(BotState &bot, int64_t elapsed_ms) {
 	// the live AI's walk-to-target hits the 30s deadline and demotes to mode 0.
 	// virtualAdvanceAdvStone (called by virtualTick after this) handles the full trip
 	// lifecycle (route → dwell → forcefield → return) on its own.
-	if (bot.advStoneActive) return;
+	if (bot.advStoneActive) {
+		return;
+	}
 
 	// Per-tick city-route walking. Captured so POI/depot/nav handlers below can
 	// distinguish "route just completed" (do arrival action) from "no route loaded
 	// yet" (try to load one).
 	auto routeStatus = virtualTickCityRoute(bot, elapsed_ms);
-	if (routeStatus == VirtualRouteStatus::StillWalking) return;
+	if (routeStatus == VirtualRouteStatus::StillWalking) {
+		return;
+	}
 
 	// POI walk: Phase D — walk city route to POI waypoint-by-waypoint when possible,
 	// fall back to today's one-tick snap when no route exists. pendingNavDest holds
@@ -759,7 +811,7 @@ void BotEngine::virtualAdvanceIdle(BotState &bot, int64_t elapsed_ms) {
 			// First entry: try loading the city route to the POI. If found, the next
 			// virtualTick will walk it via virtualTickCityRoute.
 			if (!bot.pendingNavDest.empty() && loadCityRouteCore(bot, "", bot.pendingNavDest)) {
-				return;  // route loaded; subsequent ticks walk it
+				return; // route loaded; subsequent ticks walk it
 			}
 			// No route loadable — fall through to arrival path (today's snap behavior).
 		}
@@ -776,7 +828,7 @@ void BotEngine::virtualAdvanceIdle(BotState &bot, int64_t elapsed_ms) {
 		// instead of starting the dungeon trip. findAdventurerStoneTownAt is a pure
 		// table lookup (no Player needed).
 		if (bot.currentPOI && bot.currentPOI->type == POIType::ADVENTURER_STONE
-				&& !adventurerStoneRoute_.empty()) {
+		    && !adventurerStoneRoute_.empty()) {
 			uint32_t townId = findAdventurerStoneTownAt(bot.currentPos);
 			if (townId != 0) {
 				bot.advStoneActive = true;
@@ -819,8 +871,7 @@ void BotEngine::virtualAdvanceIdle(BotState &bot, int64_t elapsed_ms) {
 				if (bot.advStoneDwellMode != 0 && bot.advStoneDwellTarget.x > 0) {
 					// Mode 1 (chest) or mode 2 (dummy training) — adjacent walkable tile.
 					bot.currentPos = bot.advStoneDwellTarget;
-				} else if (bot.advStoneIdleAt > 0
-						&& bot.advStoneIdleAt < adventurerStoneRoute_.size()) {
+				} else if (bot.advStoneIdleAt > 0 && bot.advStoneIdleAt < adventurerStoneRoute_.size()) {
 					// Mode 0 (random idle waypoint) — the picked NODE waypoint position.
 					bot.currentPos = adventurerStoneRoute_[bot.advStoneIdleAt].pos;
 				} else {
@@ -828,17 +879,15 @@ void BotEngine::virtualAdvanceIdle(BotState &bot, int64_t elapsed_ms) {
 					// hitting this means the route is malformed. Don't silently revert
 					// to WP 1 — that re-introduces the exact bug this fix addresses.
 					g_logger().error("[BotEngine] virtual AdvStone trip-start: bot guid={} mode={} "
-						"idleAt={} out of bounds (route size={}) — trip cancelled",
-						bot.guid, static_cast<int>(bot.advStoneDwellMode),
-						bot.advStoneIdleAt, adventurerStoneRoute_.size());
+					                 "idleAt={} out of bounds (route size={}) — trip cancelled",
+					                 bot.guid, static_cast<int>(bot.advStoneDwellMode), bot.advStoneIdleAt, adventurerStoneRoute_.size());
 					bot.advStoneActive = false;
 					return;
 				}
 
 				g_logger().info("[BotEngine] virtual AdvStone trip start (pre-advanced): "
-					"bot guid={} town={} mode={} idleAt={} pos=({},{},{})",
-					bot.guid, townId, static_cast<int>(bot.advStoneDwellMode),
-					bot.advStoneIdleAt, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
+				                "bot guid={} town={} mode={} idleAt={} pos=({},{},{})",
+				                bot.guid, townId, static_cast<int>(bot.advStoneDwellMode), bot.advStoneIdleAt, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
 				return; // state stays IDLE; virtualAdvanceAdvStone phase-1 dwells until expiry
 			}
 			// townId == 0 means the bot's current pos isn't in any known temple range.
@@ -849,10 +898,10 @@ void BotEngine::virtualAdvanceIdle(BotState &bot, int64_t elapsed_ms) {
 		// Pre-fix this used uniform_random(15, 90) for all POIs, which meant hibernated bots
 		// at depots/temples/boats spent only 15-90s per visit instead of the live 120-600s.
 		bool isShortDwell = bot.currentPOI != nullptr
-		    && (bot.currentPOI->type == POIType::NPC || bot.currentPOI->type == POIType::SHOP);
+			&& (bot.currentPOI->type == POIType::NPC || bot.currentPOI->type == POIType::SHOP);
 		int32_t dwellTime = isShortDwell
-		    ? uniform_random(g_configManager().getNumber(BOT_DWELL_NPC_MIN_SEC), g_configManager().getNumber(BOT_DWELL_NPC_MAX_SEC))
-		    : uniform_random(g_configManager().getNumber(BOT_DWELL_POI_MIN_SEC), g_configManager().getNumber(BOT_DWELL_POI_MAX_SEC));
+			? uniform_random(g_configManager().getNumber(BOT_DWELL_NPC_MIN_SEC), g_configManager().getNumber(BOT_DWELL_NPC_MAX_SEC))
+			: uniform_random(g_configManager().getNumber(BOT_DWELL_POI_MIN_SEC), g_configManager().getNumber(BOT_DWELL_POI_MAX_SEC));
 		bot.dwellUntil = OTSYS_TIME() + dwellTime * 1000LL;
 		bot.state = BotAIState::DWELLING;
 		return;
@@ -867,7 +916,7 @@ void BotEngine::virtualAdvanceIdle(BotState &bot, int64_t elapsed_ms) {
 	if (bot.hasDepotTarget && bot.idleDepotTarget.x > 0) {
 		if (routeStatus == VirtualRouteStatus::NotActive) {
 			if (loadCityRouteCore(bot, "", "depot")) {
-				return;  // route loaded; subsequent ticks walk it
+				return; // route loaded; subsequent ticks walk it
 			}
 			// No route — fall through to snap (matches today's behavior of stalling at
 			// current position; live AI on wake will use direct A* to reach the locker).
@@ -902,7 +951,9 @@ void BotEngine::virtualAdvanceTraveling(BotState &bot, int64_t elapsed_ms) {
 	// distinguish "route just completed" (transition phase) from "no route loaded yet"
 	// (try to load one).
 	auto routeStatus = virtualTickCityRoute(bot, elapsed_ms);
-	if (routeStatus == VirtualRouteStatus::StillWalking) return;
+	if (routeStatus == VirtualRouteStatus::StillWalking) {
+		return;
+	}
 
 	// snapToward: bot "arrives" at a single-target position in one tick (5s).
 	// Used as the no-route fallback for phases that don't yet support waypoint walking.
@@ -935,7 +986,8 @@ void BotEngine::virtualAdvanceTraveling(BotState &bot, int64_t elapsed_ms) {
 			// next virtualTick will retry with a different route source.
 			int32_t dist = std::max(
 				std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(bot.travelSrcBoatPos.x)),
-				std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(bot.travelSrcBoatPos.y)));
+				std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(bot.travelSrcBoatPos.y))
+			);
 			if (dist <= 3 && bot.currentPos.z == bot.travelSrcBoatPos.z) {
 				bot.travelPhase = "at_boat";
 				bot.travelWaitUntil = OTSYS_TIME() + uniform_random(3, 10) * 1000LL;
@@ -944,9 +996,8 @@ void BotEngine::virtualAdvanceTraveling(BotState &bot, int64_t elapsed_ms) {
 		}
 		// No route loaded yet (NotActive). Try src-POI then temple fallback.
 		std::string srcPOI = s_travelSrcPOI.count(bot.guid) ? s_travelSrcPOI[bot.guid] : "boat";
-		if (loadCityRouteCore(bot, "", srcPOI) ||
-			loadCityRouteCore(bot, "", "temple")) {
-			return;  // route loaded; next virtualTick walks it
+		if (loadCityRouteCore(bot, "", srcPOI) || loadCityRouteCore(bot, "", "temple")) {
+			return; // route loaded; next virtualTick walks it
 		}
 		// No route — fall back to today's snap-to-boat behavior.
 		snapToward(bot.travelSrcBoatPos);
@@ -992,20 +1043,17 @@ void BotEngine::virtualAdvanceTraveling(BotState &bot, int64_t elapsed_ms) {
 			// SAME stored roll rather than making its own, so a bot woken mid-journey does not
 			// change where it was heading (feedback_live_twin_must_match).
 			const std::string arriveTarget = s_travelArriveTarget.count(bot.guid)
-				? s_travelArriveTarget[bot.guid] : std::string("depot");
+				? s_travelArriveTarget[bot.guid]
+				: std::string("depot");
 			if (arriveTarget != "depot") {
-				if (loadCityRouteCore(bot, arrivalPOI, arriveTarget) ||
-					loadCityRouteCore(bot, "", arriveTarget)) {
+				if (loadCityRouteCore(bot, arrivalPOI, arriveTarget) || loadCityRouteCore(bot, "", arriveTarget)) {
 					noteTravelArrivalClass(arriveTarget);
 					bot.travelDestVerified = true;
 					return;
 				}
 				s_arriveFallbackCount++;
 			}
-			if (loadCityRouteCore(bot, arrivalPOI, "depot") ||
-				loadCityRouteCore(bot, arrivalPOI, "temple") ||
-				loadCityRouteCore(bot, "", "depot") ||
-				loadCityRouteCore(bot, "", "temple")) {
+			if (loadCityRouteCore(bot, arrivalPOI, "depot") || loadCityRouteCore(bot, arrivalPOI, "temple") || loadCityRouteCore(bot, "", "depot") || loadCityRouteCore(bot, "", "temple")) {
 				if (arriveTarget == "depot") {
 					noteTravelArrivalClass(arriveTarget);
 				}
@@ -1014,7 +1062,7 @@ void BotEngine::virtualAdvanceTraveling(BotState &bot, int64_t elapsed_ms) {
 				// when the woken bot is far from travelBoatPos. The virtual sim
 				// skipped the at_boat→walk_from_boat position verification entirely.
 				bot.travelDestVerified = true;
-				return;  // route loaded; next virtualTick walks it
+				return; // route loaded; next virtualTick walks it
 			}
 			// No city route exists for this destination — fall back to today's behavior
 			// (snap to temple POI, mark arrived). Keeps inter-city travel working even
@@ -1023,7 +1071,10 @@ void BotEngine::virtualAdvanceTraveling(BotState &bot, int64_t elapsed_ms) {
 			auto poiIt = cityPOIs_.find(bot.travelDestTownId);
 			if (poiIt != cityPOIs_.end()) {
 				for (const auto &poi : poiIt->second) {
-					if (poi.type == POIType::TEMPLE) { destPos = poi.pos; break; }
+					if (poi.type == POIType::TEMPLE) {
+						destPos = poi.pos;
+						break;
+					}
 				}
 			}
 			snapToward(destPos);
@@ -1048,7 +1099,9 @@ void BotEngine::virtualAdvanceTraveling(BotState &bot, int64_t elapsed_ms) {
 
 void BotEngine::maybeQueueVirtualPositionSave(BotState &bot) {
 	int64_t now = OTSYS_TIME();
-	if (now - bot.lastVirtualPosSave < VIRTUAL_POS_SAVE_THROTTLE_MS) return;
+	if (now - bot.lastVirtualPosSave < VIRTUAL_POS_SAVE_THROTTLE_MS) {
+		return;
+	}
 
 	// Skip if virtually-advanced position hasn't drifted enough to be worth a DB write.
 	int32_t dx = std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(bot.lastPos.x));
@@ -1063,7 +1116,8 @@ void BotEngine::maybeQueueVirtualPositionSave(BotState &bot) {
 	bot.lastPos = bot.currentPos;
 	g_botDatabaseTasks().execute(fmt::format(
 		"UPDATE `players` SET `posx`={}, `posy`={}, `posz`={} WHERE `id`={}",
-		bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, bot.guid));
+		bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, bot.guid
+	));
 }
 
 // Phase 2: virtualAdvanceHunting — full HUNTING phase machine in pure memory.
@@ -1076,22 +1130,25 @@ void BotEngine::virtualAdvanceHunting(BotState &bot, int64_t elapsed_ms) {
 	const int64_t huntVt_now = OTSYS_TIME();
 	const HuntPhase huntVt_prevPhase = bot.huntPhase;
 	int64_t &huntVt_enteredMs = huntPhaseEnteredMs_[bot.guid];
-	if (huntVt_enteredMs == 0) huntVt_enteredMs = huntVt_now;
+	if (huntVt_enteredMs == 0) {
+		huntVt_enteredMs = huntVt_now;
+	}
 	const int64_t huntVt_inPhaseMs = huntVt_now - huntVt_enteredMs;
 	if (huntVt_inPhaseMs > 1800 * 1000LL) {
 		int64_t &huntVt_lastWarn = lastHuntStuckWarnMs_[bot.guid];
 		if (huntVt_now - huntVt_lastWarn > 300000) {
 			huntVt_lastWarn = huntVt_now;
-			g_logger().warn("[HUNT:STUCK] bot guid={} name='{}' huntPhase={} huntScriptId={} wpIdx={} prepStep={} in_phase_ms={}",
-				bot.guid, bot.name, static_cast<int>(bot.huntPhase),
-				bot.huntScriptId, bot.huntWaypointIdx, bot.prepareStep, huntVt_inPhaseMs);
+			g_logger().warn("[HUNT:STUCK] bot guid={} name='{}' huntPhase={} huntScriptId={} wpIdx={} prepStep={} in_phase_ms={}", bot.guid, bot.name, static_cast<int>(bot.huntPhase), bot.huntScriptId, bot.huntWaypointIdx, bot.prepareStep, huntVt_inPhaseMs);
 		}
 	}
 
 	// Look up the active hunt script. If gone (reload, etc.), abort to IDLE.
-	const HuntScript *script = nullptr;
+	const HuntScript* script = nullptr;
 	for (const auto &s : huntScripts_) {
-		if (s.id == bot.huntScriptId) { script = &s; break; }
+		if (s.id == bot.huntScriptId) {
+			script = &s;
+			break;
+		}
 	}
 	if (!script) {
 		bot.huntScriptId = 0;
@@ -1118,8 +1175,7 @@ void BotEngine::virtualAdvanceHunting(BotState &bot, int64_t elapsed_ms) {
 			: (botScriptIsQuest(script) ? QUEST_SAFETY_TIMEOUT : HUNT_SAFETY_TIMEOUT);
 		if (bot.huntStartTime > 0
 		    && OTSYS_TIME() - bot.huntStartTime > vtSafetyTimeout * 1000LL) {
-			g_logger().info("[HUNT:VT] guid={} name='{}' virtual safety timeout ({}s) in phase={} wpIdx={} — releasing hunt",
-				bot.guid, bot.name, vtSafetyTimeout, static_cast<int>(bot.huntPhase), bot.huntWaypointIdx);
+			g_logger().info("[HUNT:VT] guid={} name='{}' virtual safety timeout ({}s) in phase={} wpIdx={} — releasing hunt", bot.guid, bot.name, vtSafetyTimeout, static_cast<int>(bot.huntPhase), bot.huntWaypointIdx);
 			if (bot.isPartyHuntLeader && bot.partyHuntId > 0) {
 				dissolveVirtualPartyHunt(bot.partyHuntId, "virtual_safety_timeout");
 			}
@@ -1128,7 +1184,9 @@ void BotEngine::virtualAdvanceHunting(BotState &bot, int64_t elapsed_ms) {
 			bot.cityRouteWps.clear();
 			bot.cityRouteIdx = 0;
 			activeHunts_.erase(bot.huntScriptId);
-			if (!script->spawnGroup.empty()) activeSpawnGroups_.erase(script->spawnGroup);
+			if (!script->spawnGroup.empty()) {
+				activeSpawnGroups_.erase(script->spawnGroup);
+			}
 			// Snap the synthetic position home. Leaving it deep in a spawn would hand
 			// chooseWakePosition a virtualPos it has to repair, and the bot is notionally done.
 			if (auto town = g_game().map.towns.getTown(bot.townId)) {
@@ -1143,7 +1201,7 @@ void BotEngine::virtualAdvanceHunting(BotState &bot, int64_t elapsed_ms) {
 			bot.huntIgnoredMonsters.clear();
 			bot.huntPatrolCycles = 0;
 			bot.huntWaypointIdx = 0;
-			bot.huntPhase = HuntPhase::PREPARING;  // reset for next hunt
+			bot.huntPhase = HuntPhase::PREPARING; // reset for next hunt
 			bot.huntResupplyPhase = 0;
 			bot.huntResupplyStart = 0;
 			bot.prepareStep = 0;
@@ -1161,7 +1219,9 @@ void BotEngine::virtualAdvanceHunting(BotState &bot, int64_t elapsed_ms) {
 			// during resupply. Mirrors live doHuntPrepare (bot_engine.cpp:11103-11465).
 			// Hard timeouts (prepareWaitUntil + RESUPPLY_TIMEOUT) preserved as safety net.
 			auto prepRouteStatus = virtualTickCityRoute(bot, elapsed_ms);
-			if (prepRouteStatus == VirtualRouteStatus::StillWalking) return;
+			if (prepRouteStatus == VirtualRouteStatus::StillWalking) {
+				return;
+			}
 
 			// Step transitions on JustCompleted (walk done) or wait expiry (dwell done).
 			if (prepRouteStatus == VirtualRouteStatus::JustCompleted) {
@@ -1189,8 +1249,7 @@ void BotEngine::virtualAdvanceHunting(BotState &bot, int64_t elapsed_ms) {
 			// Virtual sim walks 1 wp/5s — much slower than real-player movement (~5 tiles/s).
 			// A 30-waypoint route takes 150s virtually vs <30s live. Double the live timeout
 			// for the virtual path so typical resupply chains don't get cut short.
-			if (bot.prepareStartTime > 0 &&
-			    OTSYS_TIME() - bot.prepareStartTime > RESUPPLY_TIMEOUT * 1000LL * 2) {
+			if (bot.prepareStartTime > 0 && OTSYS_TIME() - bot.prepareStartTime > RESUPPLY_TIMEOUT * 1000LL * 2) {
 				prepDone = true; // hard timeout safety net (doubled for virtual sim)
 			}
 			if (prepDone) {
@@ -1213,14 +1272,13 @@ void BotEngine::virtualAdvanceHunting(BotState &bot, int64_t elapsed_ms) {
 					if (loadCityRouteCore(bot, "", "depot")) {
 						bot.prepareHasTarget = true;
 					} else {
-						bot.prepareStep = 2;  // no depot route → skip to shop step
+						bot.prepareStep = 2; // no depot route → skip to shop step
 					}
 				} else if (bot.prepareStep == 2) {
-					if (loadCityRouteCore(bot, "depot", "potions") ||
-						loadCityRouteCore(bot, "", "potions")) {
+					if (loadCityRouteCore(bot, "depot", "potions") || loadCityRouteCore(bot, "", "potions")) {
 						bot.prepareHasTarget = true;
 					} else {
-						bot.prepareStep = 5;  // no shop route → done
+						bot.prepareStep = 5; // no shop route → done
 					}
 				}
 			}
@@ -1382,7 +1440,9 @@ void BotEngine::virtualAdvanceHunting(BotState &bot, int64_t elapsed_ms) {
 			// LEAVING set prepareStep=0 + prepareWaitUntil before entering this phase
 			// (line ~3393), giving us the initial dwell at LEAVING terminus before walks.
 			auto resupplyRouteStatus = virtualTickCityRoute(bot, elapsed_ms);
-			if (resupplyRouteStatus == VirtualRouteStatus::StillWalking) return;
+			if (resupplyRouteStatus == VirtualRouteStatus::StillWalking) {
+				return;
+			}
 
 			if (resupplyRouteStatus == VirtualRouteStatus::JustCompleted) {
 				if (bot.prepareStep == 0) {
@@ -1410,28 +1470,31 @@ void BotEngine::virtualAdvanceHunting(BotState &bot, int64_t elapsed_ms) {
 			// Doubled timeout for virtual sim — same rationale as PREPARING (1 wp/5s
 			// is slower than real-player movement, so the live 5-min cap aborts
 			// typical 30-waypoint resupply chains prematurely).
-			if (bot.huntResupplyStart > 0 &&
-			    OTSYS_TIME() - bot.huntResupplyStart > RESUPPLY_TIMEOUT * 1000LL * 2) done = true;
+			if (bot.huntResupplyStart > 0 && OTSYS_TIME() - bot.huntResupplyStart > RESUPPLY_TIMEOUT * 1000LL * 2) {
+				done = true;
+			}
 			if (done) {
 				// Clear any leftover city route + release reservation
 				bot.followingCityRoute = false;
 				bot.cityRouteWps.clear();
 				bot.cityRouteIdx = 0;
 				activeHunts_.erase(bot.huntScriptId);
-				if (!script->spawnGroup.empty()) activeSpawnGroups_.erase(script->spawnGroup);
+				if (!script->spawnGroup.empty()) {
+					activeSpawnGroups_.erase(script->spawnGroup);
+				}
 				bot.huntScriptId = 0;
 				bot.huntKillCount = 0;
 				bot.huntTargetId = 0;
 				bot.huntIgnoredMonsters.clear();
 				bot.huntPatrolCycles = 0;
 				bot.huntWaypointIdx = 0;
-				bot.huntPhase = HuntPhase::PREPARING;  // reset for next hunt
+				bot.huntPhase = HuntPhase::PREPARING; // reset for next hunt
 				bot.huntResupplyPhase = 0;
 				bot.huntResupplyStart = 0;
 				bot.prepareStep = 0;
 				bot.prepareWaitUntil = 0;
 				bot.state = BotAIState::IDLE;
-				bot.nextRerollTime = OTSYS_TIME();  // fire reroll immediately on next virtualTick
+				bot.nextRerollTime = OTSYS_TIME(); // fire reroll immediately on next virtualTick
 				break;
 			}
 
@@ -1445,8 +1508,7 @@ void BotEngine::virtualAdvanceHunting(BotState &bot, int64_t elapsed_ms) {
 						bot.prepareStep = 2;
 					}
 				} else if (bot.prepareStep == 2) {
-					if (loadCityRouteCore(bot, "depot", "potions") ||
-						loadCityRouteCore(bot, "", "potions")) {
+					if (loadCityRouteCore(bot, "depot", "potions") || loadCityRouteCore(bot, "", "potions")) {
 						bot.prepareHasTarget = true;
 					} else {
 						bot.prepareStep = 5;
@@ -1470,11 +1532,7 @@ void BotEngine::virtualAdvanceHunting(BotState &bot, int64_t elapsed_ms) {
 		// from the previous phase (up to 4999ms) carries over and gives the new phase's first
 		// wp a head-start of up to ~half a waypoint. Sonnet-flagged inaccuracy; one-line fix.
 		waypointLeftoverMs_.erase(bot.guid);
-		g_logger().info("[HUNT:VT] bot guid={} name='{}' phase {}->{}  huntScriptId={} wpIdx={} state={} prev_in_phase_ms={}",
-			bot.guid, bot.name,
-			static_cast<int>(huntVt_prevPhase), static_cast<int>(bot.huntPhase),
-			bot.huntScriptId, bot.huntWaypointIdx, static_cast<int>(bot.state),
-			huntVt_inPhaseMs);
+		g_logger().info("[HUNT:VT] bot guid={} name='{}' phase {}->{}  huntScriptId={} wpIdx={} state={} prev_in_phase_ms={}", bot.guid, bot.name, static_cast<int>(huntVt_prevPhase), static_cast<int>(bot.huntPhase), bot.huntScriptId, bot.huntWaypointIdx, static_cast<int>(bot.state), huntVt_inPhaseMs);
 	}
 }
 
@@ -1511,7 +1569,7 @@ void BotEngine::virtualAdvancePartyHunt(BotState &bot, int64_t elapsed_ms) {
 	}
 
 	const auto &leader = bots_[leaderIt->second];
-	int32_t offsetX = static_cast<int32_t>(bot.guid % 5) - 2;        // -2..+2
+	int32_t offsetX = static_cast<int32_t>(bot.guid % 5) - 2; // -2..+2
 	int32_t offsetY = static_cast<int32_t>((bot.guid >> 4) % 5) - 2; // -2..+2
 	bot.currentPos.x = static_cast<uint16_t>(static_cast<int32_t>(leader.currentPos.x) + offsetX);
 	bot.currentPos.y = static_cast<uint16_t>(static_cast<int32_t>(leader.currentPos.y) + offsetY);
@@ -1527,9 +1585,7 @@ void BotEngine::virtualAdvancePartyHunt(BotState &bot, int64_t elapsed_ms) {
 void BotEngine::virtualAdvanceAdvStone(BotState &bot, int64_t elapsed_ms) {
 	if (bot.advStonePhase == 0) {
 		// Phase 6: index-based, 1 waypoint per 5s along the dungeon route.
-		size_t newIdx = advanceWaypointIdx(bot.guid,
-			static_cast<size_t>(bot.advStoneRouteIdx),
-			adventurerStoneRoute_.size(), elapsed_ms);
+		size_t newIdx = advanceWaypointIdx(bot.guid, static_cast<size_t>(bot.advStoneRouteIdx), adventurerStoneRoute_.size(), elapsed_ms);
 		bot.advStoneRouteIdx = static_cast<uint16_t>(newIdx);
 		if (newIdx < adventurerStoneRoute_.size()) {
 			bot.currentPos = adventurerStoneRoute_[newIdx].pos;
@@ -1596,7 +1652,10 @@ void BotEngine::virtualAdvanceAdvStone(BotState &bot, int64_t elapsed_ms) {
 		auto poiIt = cityPOIs_.find(bot.advStoneStartTownId);
 		if (poiIt != cityPOIs_.end()) {
 			for (const auto &poi : poiIt->second) {
-				if (poi.type == POIType::TEMPLE) { homeTemple = poi.pos; break; }
+				if (poi.type == POIType::TEMPLE) {
+					homeTemple = poi.pos;
+					break;
+				}
 			}
 		}
 		bot.currentPos = homeTemple;
@@ -1623,44 +1682,72 @@ void BotEngine::virtualAdvanceAdvStone(BotState &bot, int64_t elapsed_ms) {
 // it, and sets up hunt state. Skips the live path's teleport/waypoint setup —
 // the virtual ticker walks waypoints from currentPos at 4 tiles/sec.
 bool BotEngine::virtualTryStartHunt(BotState &bot) {
-	if (bot.cachedLevel == 0) return false; // no cached level → can't filter
+	if (bot.cachedLevel == 0) {
+		return false; // no cached level → can't filter
+	}
 
 	int32_t level = static_cast<int32_t>(bot.cachedLevel);
 	std::string wantedCategory = bot.isQuestBot ? "quest" : "hunt";
 
-	std::vector<const HuntScript *> eligible;
+	std::vector<const HuntScript*> eligible;
 	auto match = [&](const HuntScript &s, const std::string &cat) {
-		if (!s.enabled) return false;
-		if (s.patrolWaypoints.empty()) return false;
-		if (s.scriptCategory != cat) return false;
-		if (s.levelMin > 0 && level < static_cast<int32_t>(s.levelMin)) return false;
-		if (s.levelMax > 0 && level > static_cast<int32_t>(s.levelMax)) return false;
+		if (!s.enabled) {
+			return false;
+		}
+		if (s.patrolWaypoints.empty()) {
+			return false;
+		}
+		if (s.scriptCategory != cat) {
+			return false;
+		}
+		if (s.levelMin > 0 && level < static_cast<int32_t>(s.levelMin)) {
+			return false;
+		}
+		if (s.levelMax > 0 && level > static_cast<int32_t>(s.levelMax)) {
+			return false;
+		}
 		// Quests are shared under a cooldown, not reserved — mirrors live tryStartHunt.
 		if (s.isQuest || s.scriptCategory == "quest") {
-			if (botQuestOnCooldown(s.id)) return false;
+			if (botQuestOnCooldown(s.id)) {
+				return false;
+			}
 		} else {
-			if (activeHunts_.count(s.id)) return false;
-			if (!s.spawnGroup.empty() && activeSpawnGroups_.count(s.spawnGroup)) return false;
+			if (activeHunts_.count(s.id)) {
+				return false;
+			}
+			if (!s.spawnGroup.empty() && activeSpawnGroups_.count(s.spawnGroup)) {
+				return false;
+			}
 		}
-		if (isScriptPlayerClaimed(s.id, s.spawnGroup)) return false; // player spawn-claim
-		if (isScriptHuntRepelled(s)) return false; // hunt-flagged player nearby
+		if (isScriptPlayerClaimed(s.id, s.spawnGroup)) {
+			return false; // player spawn-claim
+		}
+		if (isScriptHuntRepelled(s)) {
+			return false; // hunt-flagged player nearby
+		}
 		// Empty targetNames is allowed for non-quest hunts — bot attacks all monsters during PATROLLING.
 		return true;
 	};
 	for (const auto &script : huntScripts_) {
-		if (match(script, wantedCategory)) eligible.push_back(&script);
+		if (match(script, wantedCategory)) {
+			eligible.push_back(&script);
+		}
 	}
 	// Quest bots fall back to regular hunts if no quests are available
 	if (eligible.empty() && bot.isQuestBot) {
 		for (const auto &script : huntScripts_) {
-			if (match(script, "hunt")) eligible.push_back(&script);
+			if (match(script, "hunt")) {
+				eligible.push_back(&script);
+			}
 		}
 	}
-	if (eligible.empty()) return false;
+	if (eligible.empty()) {
+		return false;
+	}
 
 	// Player-proximity weighting (2026-06-15): bias toward hunts whose patrol waypoints are
 	// near a real-player / cast-watched-bot anchor. Empty-anchor / disabled → uniform (unchanged).
-	const HuntScript *selected;
+	const HuntScript* selected;
 	if (!livenessCfg_.proxEnabled || currentAnchorPts_.empty()) {
 		selected = eligible[uniform_random(0, static_cast<int>(eligible.size()) - 1)];
 	} else {
@@ -1669,19 +1756,31 @@ bool BotEngine::virtualTryStartHunt(BotState &bot) {
 		for (size_t i = 0; i < eligible.size(); ++i) {
 			dist[i] = sampledMinChebForScript(*eligible[i]);
 			w[i] = livenessCfg_.proxBaselineWeight + proximityBonus(dist[i]);
-			if (dist[i] >= 0 && dist[i] <= livenessCfg_.proxNearTiles) s_proxHuntNearEligible++;
+			if (dist[i] >= 0 && dist[i] <= livenessCfg_.proxNearTiles) {
+				s_proxHuntNearEligible++;
+			}
 		}
 		const size_t pick = weightedPick(w);
 		selected = eligible[pick];
 		recordProxSelection(dist[pick], "hunt", bot.guid, selected->name);
 		// Reservation-throttle diagnostic: count near-player scripts already reserved.
 		for (const auto &s : huntScripts_) {
-			if (!s.enabled || s.patrolWaypoints.empty() || s.scriptCategory != wantedCategory) continue;
-			if (s.levelMin > 0 && level < static_cast<int32_t>(s.levelMin)) continue;
-			if (s.levelMax > 0 && level > static_cast<int32_t>(s.levelMax)) continue;
-			if (!(activeHunts_.count(s.id) || (!s.spawnGroup.empty() && activeSpawnGroups_.count(s.spawnGroup)) || isScriptPlayerClaimed(s.id, s.spawnGroup))) continue;
+			if (!s.enabled || s.patrolWaypoints.empty() || s.scriptCategory != wantedCategory) {
+				continue;
+			}
+			if (s.levelMin > 0 && level < static_cast<int32_t>(s.levelMin)) {
+				continue;
+			}
+			if (s.levelMax > 0 && level > static_cast<int32_t>(s.levelMax)) {
+				continue;
+			}
+			if (!(activeHunts_.count(s.id) || (!s.spawnGroup.empty() && activeSpawnGroups_.count(s.spawnGroup)) || isScriptPlayerClaimed(s.id, s.spawnGroup))) {
+				continue;
+			}
 			const int32_t d = sampledMinChebForScript(s);
-			if (d >= 0 && d <= livenessCfg_.proxNearTiles) s_proxHuntNearReserved++;
+			if (d >= 0 && d <= livenessCfg_.proxNearTiles) {
+				s_proxHuntNearReserved++;
+			}
 		}
 	}
 
@@ -1691,7 +1790,9 @@ bool BotEngine::virtualTryStartHunt(BotState &bot) {
 		botStampQuestStart(selected->id);
 	} else {
 		activeHunts_[selected->id] = bot.guid;
-		if (!selected->spawnGroup.empty()) activeSpawnGroups_[selected->spawnGroup] = bot.guid;
+		if (!selected->spawnGroup.empty()) {
+			activeSpawnGroups_[selected->spawnGroup] = bot.guid;
+		}
 	}
 
 	// Set up hunt state — mirrors live tryStartHunt but skips engine ops
@@ -1719,8 +1820,7 @@ bool BotEngine::virtualTryStartHunt(BotState &bot) {
 	bot.prepareStep = 0;
 	bot.prepareWaitUntil = OTSYS_TIME() + uniform_random(30, 90) * 1000LL;
 	bot.prepareHasTarget = false;
-	g_logger().info("[BotEngine] virtual: bot guid={} starting hunt '{}' (town {}, level {})",
-		bot.guid, selected->name, selected->townId, level);
+	g_logger().info("[BotEngine] virtual: bot guid={} starting hunt '{}' (town {}, level {})", bot.guid, selected->name, selected->townId, level);
 	return true;
 }
 
@@ -1735,20 +1835,24 @@ bool BotEngine::virtualTryStartPartyHunt(BotState &bot, int32_t forceScriptId) {
 	// the SAME shared helpers as the live path — recruitment shape and election order live in one
 	// place so the two formation twins cannot drift. This is the dominant path: ~95% of parties
 	// form here, so a change that only touched the live side would be largely inert in production.
-	if (bot.partyHuntId > 0 || s_botToPartyHunt.count(bot.guid)) return false;
-	if (bot.cachedLevel == 0) return false;
+	if (bot.partyHuntId > 0 || s_botToPartyHunt.count(bot.guid)) {
+		return false;
+	}
+	if (bot.cachedLevel == 0) {
+		return false;
+	}
 	const int32_t initLevel = static_cast<int32_t>(bot.cachedLevel);
-	if (initLevel < PARTY_HUNT_MIN_LEVEL) return false;
+	if (initLevel < PARTY_HUNT_MIN_LEVEL) {
+		return false;
+	}
 
-	g_logger().info("[BotEngine] PARTYHUNT-VTRY: '{}' lv{} voc={} (forced={})",
-		bot.name, initLevel, getBaseVocation(bot.vocationId), forceScriptId);
+	g_logger().info("[BotEngine] PARTYHUNT-VTRY: '{}' lv{} voc={} (forced={})", bot.name, initLevel, getBaseVocation(bot.vocationId), forceScriptId);
 
 	size_t rosterBestEd = 0, rosterBestMs = 0, rosterBestRp = 0;
 	const PartyRoster roster = recruitPartyRoster(bot, initLevel, &rosterBestEd, &rosterBestMs, &rosterBestRp);
 	const uint32_t leaderGuid = electPartyLeader(roster, bot.guid);
 	if (roster.supportCount(leaderGuid) == 0) {
-		g_logger().info("[BotEngine] PARTYHUNT-VFAIL: '{}' no supports (best ed={}, ms={}, rp={})",
-			bot.name, rosterBestEd, rosterBestMs, rosterBestRp);
+		g_logger().info("[BotEngine] PARTYHUNT-VFAIL: '{}' no supports (best ed={}, ms={}, rp={})", bot.name, rosterBestEd, rosterBestMs, rosterBestRp);
 		return false;
 	}
 
@@ -1771,7 +1875,7 @@ bool BotEngine::virtualTryStartPartyHunt(BotState &bot, int32_t forceScriptId) {
 			leaderPtr = &bot; // demote: no usable level for the elected leader
 		}
 	}
-	BotState& leader = *leaderPtr;
+	BotState &leader = *leaderPtr;
 	const uint32_t initiatorGuid = bot.guid;
 	const int32_t leaderLevel = static_cast<int32_t>(leader.cachedLevel);
 
@@ -1779,7 +1883,7 @@ bool BotEngine::virtualTryStartPartyHunt(BotState &bot, int32_t forceScriptId) {
 	// party script, exactly as setupVirtualSupport does for supports.
 	if (leader.guid != initiatorGuid && leader.huntScriptId > 0) {
 		activeHunts_.erase(leader.huntScriptId);
-		for (const auto& hs : huntScripts_) {
+		for (const auto &hs : huntScripts_) {
 			if (hs.id == leader.huntScriptId && !hs.spawnGroup.empty()) {
 				activeSpawnGroups_.erase(hs.spawnGroup);
 				break;
@@ -1790,28 +1894,48 @@ bool BotEngine::virtualTryStartPartyHunt(BotState &bot, int32_t forceScriptId) {
 
 	// Find eligible scripts — same filters and per-leader tolerance as the live path.
 	std::vector<const HuntScript*> eligible;
-	for (const auto& script : huntScripts_) {
+	for (const auto &script : huntScripts_) {
 		if (forceScriptId > 0) {
-			if (static_cast<int32_t>(script.id) != forceScriptId) continue;
+			if (static_cast<int32_t>(script.id) != forceScriptId) {
+				continue;
+			}
 		} else {
-			if (!script.enabled) continue;
-			if (script.patrolWaypoints.empty()) continue;
+			if (!script.enabled) {
+				continue;
+			}
+			if (script.patrolWaypoints.empty()) {
+				continue;
+			}
 			// Hunts only — the same filter tryStartPartyHunt has (bot_party.cpp). This loop is
 			// otherwise a verbatim copy of the live one, and it was the ONLY copy that never got
 			// the filter: a party EK could still be handed a quest walkthrough, run it on the
 			// uncapped PARTY_HUNT_TIME clock below, and "finish" it after a single truncated pass.
 			// Since the virtual sim is the dominant path for hibernated bots, the live-side fix
 			// was largely inert in production without this.
-			if (script.scriptCategory != "hunt") continue;
+			if (script.scriptCategory != "hunt") {
+				continue;
+			}
 			// ROUND2 E: same per-leader-vocation tolerance as the live path (shared helper).
 			const PartyLevelTolerance tol = partyLevelToleranceFor(getBaseVocation(leader.vocationId));
 			int32_t effectiveLevel = leaderLevel * tol.num / tol.den;
-			if (script.levelMin > 0 && effectiveLevel < static_cast<int32_t>(script.levelMin)) continue;
-			if (script.levelMax > 0 && leaderLevel > static_cast<int32_t>(script.levelMax)) continue;
-			if (activeHunts_.count(script.id)) continue;
-			if (!script.spawnGroup.empty() && activeSpawnGroups_.count(script.spawnGroup)) continue;
-			if (isScriptPlayerClaimed(script.id, script.spawnGroup)) continue; // player spawn-claim
-			if (isScriptHuntRepelled(script)) continue; // hunt-flagged player nearby
+			if (script.levelMin > 0 && effectiveLevel < static_cast<int32_t>(script.levelMin)) {
+				continue;
+			}
+			if (script.levelMax > 0 && leaderLevel > static_cast<int32_t>(script.levelMax)) {
+				continue;
+			}
+			if (activeHunts_.count(script.id)) {
+				continue;
+			}
+			if (!script.spawnGroup.empty() && activeSpawnGroups_.count(script.spawnGroup)) {
+				continue;
+			}
+			if (isScriptPlayerClaimed(script.id, script.spawnGroup)) {
+				continue; // player spawn-claim
+			}
+			if (isScriptHuntRepelled(script)) {
+				continue; // hunt-flagged player nearby
+			}
 		}
 		eligible.push_back(&script);
 	}
@@ -1821,7 +1945,7 @@ bool BotEngine::virtualTryStartPartyHunt(BotState &bot, int32_t forceScriptId) {
 		return false;
 	}
 
-	auto rng = std::mt19937(std::random_device{}());
+	auto rng = std::mt19937(std::random_device {}());
 	std::shuffle(eligible.begin(), eligible.end(), rng);
 
 	size_t bestEdCount = rosterBestEd, bestMsCount = rosterBestMs, bestRpCount = rosterBestRp;
@@ -1879,15 +2003,17 @@ bool BotEngine::virtualTryStartPartyHunt(BotState &bot, int32_t forceScriptId) {
 		// Setup virtual supports — pinned to leader by virtualAdvancePartyHunt.
 		auto setupVirtualSupport = [&](uint32_t guid, uint8_t role) {
 			auto it = guidToIndex_.find(guid);
-			if (it == guidToIndex_.end()) return;
-			auto& supportBot = bots_[it->second];
+			if (it == guidToIndex_.end()) {
+				return;
+			}
+			auto &supportBot = bots_[it->second];
 
 			s_partyWasInactive[guid] = !supportBot.active;
 
 			// Release any virtualSim hunt the support was running
 			if (supportBot.huntScriptId > 0) {
 				activeHunts_.erase(supportBot.huntScriptId);
-				for (const auto& hs : huntScripts_) {
+				for (const auto &hs : huntScripts_) {
 					if (hs.id == supportBot.huntScriptId && !hs.spawnGroup.empty()) {
 						activeSpawnGroups_.erase(hs.spawnGroup);
 						break;
@@ -1925,46 +2051,53 @@ bool BotEngine::virtualTryStartPartyHunt(BotState &bot, int32_t forceScriptId) {
 			members.push_back(guid);
 		};
 
-		if (edGuid) setupVirtualSupport(edGuid, PARTY_ROLE_HEALER);
-		if (msGuid) setupVirtualSupport(msGuid, PARTY_ROLE_DPS_MAGE);
-		if (rpGuid) setupVirtualSupport(rpGuid, PARTY_ROLE_DPS_RANGED);
+		if (edGuid) {
+			setupVirtualSupport(edGuid, PARTY_ROLE_HEALER);
+		}
+		if (msGuid) {
+			setupVirtualSupport(msGuid, PARTY_ROLE_DPS_MAGE);
+		}
+		if (rpGuid) {
+			setupVirtualSupport(rpGuid, PARTY_ROLE_DPS_RANGED);
+		}
 
 		s_partyHuntMembers[partyHuntId] = members;
 
 		std::string memberNames;
 		for (uint32_t guid : members) {
 			auto mIt = guidToIndex_.find(guid);
-			if (mIt == guidToIndex_.end()) continue;
-			const auto& mBot = bots_[mIt->second];
-			if (!memberNames.empty()) memberNames += ", ";
+			if (mIt == guidToIndex_.end()) {
+				continue;
+			}
+			const auto &mBot = bots_[mIt->second];
+			if (!memberNames.empty()) {
+				memberNames += ", ";
+			}
 			memberNames += mBot.name;
 			memberNames += "(";
-			memberNames += mBot.partyRole == PARTY_ROLE_TANK ? "EK" :
-				mBot.partyRole == PARTY_ROLE_HEALER ? "ED" :
-				mBot.partyRole == PARTY_ROLE_DPS_MAGE ? "MS" : "RP";
+			memberNames += mBot.partyRole == PARTY_ROLE_TANK ? "EK" : mBot.partyRole == PARTY_ROLE_HEALER ? "ED"
+				: mBot.partyRole == PARTY_ROLE_DPS_MAGE                                                   ? "MS"
+																										  : "RP";
 			memberNames += ")";
 		}
 
-		g_logger().info("[BotEngine] PARTY_HUNT #{} virtual-formed: '{}' [{}] — {} virtual members: {} (leader='{}' voc={} elected={}, initiator guid={})",
-			partyHuntId, script->name, script->id, members.size(), memberNames,
-			leader.name, getBaseVocation(leader.vocationId),
-			leader.guid == initiatorGuid ? "INITIATOR" : (getBaseVocation(leader.vocationId) == 4 ? "EK" : "RP"),
-			initiatorGuid);
+		g_logger().info("[BotEngine] PARTY_HUNT #{} virtual-formed: '{}' [{}] — {} virtual members: {} (leader='{}' voc={} elected={}, initiator guid={})", partyHuntId, script->name, script->id, members.size(), memberNames, leader.name, getBaseVocation(leader.vocationId), leader.guid == initiatorGuid ? "INITIATOR" : (getBaseVocation(leader.vocationId) == 4 ? "EK" : "RP"), initiatorGuid);
 
 		return true;
 	}
 
-	g_logger().info("[BotEngine] PARTYHUNT-VFAIL: '{}' lv{} no supports across {} scripts (best ed={}, ms={}, rp={})",
-		leader.name, leaderLevel, eligible.size(), bestEdCount, bestMsCount, bestRpCount);
+	g_logger().info("[BotEngine] PARTYHUNT-VFAIL: '{}' lv{} no supports across {} scripts (best ed={}, ms={}, rp={})", leader.name, leaderLevel, eligible.size(), bestEdCount, bestMsCount, bestRpCount);
 	return false;
 }
 
 // Dissolve a virtual party — clears all static maps + BotState party fields without
 // touching Canary engine ops (no exitPartyMode, no Party::disband). Used when the
 // virtual leader transitions to LEAVING/RESUPPLYING.
-void BotEngine::dissolveVirtualPartyHunt(uint32_t partyHuntId, const std::string& reason) {
+void BotEngine::dissolveVirtualPartyHunt(uint32_t partyHuntId, const std::string &reason) {
 	auto membersIt = s_partyHuntMembers.find(partyHuntId);
-	if (membersIt == s_partyHuntMembers.end()) return;
+	if (membersIt == s_partyHuntMembers.end()) {
+		return;
+	}
 
 	auto members = membersIt->second; // copy — we'll modify the map
 	g_logger().info("[BotEngine] PARTY_HUNT #{} virtual-dissolved: {}", partyHuntId, reason);
@@ -1978,8 +2111,10 @@ void BotEngine::dissolveVirtualPartyHunt(uint32_t partyHuntId, const std::string
 		// consume cap headroom. No-op when already absent; the erase below stays harmlessly.
 		s_botToPartyHunt.erase(guid);
 		auto it = guidToIndex_.find(guid);
-		if (it == guidToIndex_.end()) continue;
-		auto& mBot = bots_[it->second];
+		if (it == guidToIndex_.end()) {
+			continue;
+		}
+		auto &mBot = bots_[it->second];
 
 		mBot.partyHuntId = 0;
 		mBot.partyRole = 0;
@@ -2016,12 +2151,16 @@ void BotEngine::dissolveVirtualPartyHunt(uint32_t partyHuntId, const std::string
 // Party retroactively so the team is visible/functional in the game world.
 void BotEngine::materializeCanaryParty(uint32_t partyHuntId) {
 	auto leaderIt = s_partyHuntLeaderGuid.find(partyHuntId);
-	if (leaderIt == s_partyHuntLeaderGuid.end()) return;
+	if (leaderIt == s_partyHuntLeaderGuid.end()) {
+		return;
+	}
 	uint32_t leaderGuid = leaderIt->second;
 
 	auto lIt = guidToIndex_.find(leaderGuid);
-	if (lIt == guidToIndex_.end()) return;
-	auto& leaderBot = bots_[lIt->second];
+	if (lIt == guidToIndex_.end()) {
+		return;
+	}
+	auto &leaderBot = bots_[lIt->second];
 	auto leaderPlayer = leaderBot.getPlayer();
 	if (!leaderPlayer) {
 		g_logger().warn("[BotEngine] materializeCanaryParty #{}: leader has no Player", partyHuntId);
@@ -2032,9 +2171,13 @@ void BotEngine::materializeCanaryParty(uint32_t partyHuntId) {
 	// BOT_PARTY_LEAK_FIX: a woken leader carrying a STALE party used to make this return silently,
 	// so the hunt ran with a phantom party and the supports never joined.
 	if (auto existing = leaderPlayer->getParty()) {
-		if (existing->getLeader() == leaderPlayer) return;
+		if (existing->getLeader() == leaderPlayer) {
+			return;
+		}
 		reclaimStaleCanaryParty(leaderGuid, "materialize_stale");
-		if (leaderPlayer->getParty()) return; // could not reclaim — do not build a second party
+		if (leaderPlayer->getParty()) {
+			return; // could not reclaim — do not build a second party
+		}
 	}
 
 	auto party = Party::create(leaderPlayer);
@@ -2044,25 +2187,35 @@ void BotEngine::materializeCanaryParty(uint32_t partyHuntId) {
 	}
 
 	auto membersIt = s_partyHuntMembers.find(partyHuntId);
-	if (membersIt == s_partyHuntMembers.end()) return;
+	if (membersIt == s_partyHuntMembers.end()) {
+		return;
+	}
 
 	// FC-safe placement: route support teleports through chooseWakePosition so none land on
 	// the leader's ladder/hole/teleport tile or stack on the leader's exact tile (the Cormaya
 	// bug). materializeCanaryParty runs inside the wakeBot cascade, whose per-member wakes
 	// already populated burstReservedTiles_ via chooseWakePosition — reuse it; self-heal only
 	// for a cold caller where every member was already awake (no per-member wake fired).
-	if (burstReservedTiles_.empty()) beginWakeBurst();
+	if (burstReservedTiles_.empty()) {
+		beginWakeBurst();
+	}
 	// Reserve the leader's own tile so a support never displaces onto it / its descent tile.
 	burstReservedTiles_.insert(packPosU64(leaderBot.currentPos));
 
 	uint32_t joined = 0;
 	for (uint32_t guid : membersIt->second) {
-		if (guid == leaderGuid) continue;
+		if (guid == leaderGuid) {
+			continue;
+		}
 		auto mIt = guidToIndex_.find(guid);
-		if (mIt == guidToIndex_.end()) continue;
-		auto& supportBot = bots_[mIt->second];
+		if (mIt == guidToIndex_.end()) {
+			continue;
+		}
+		auto &supportBot = bots_[mIt->second];
 		auto supportPlayer = supportBot.getPlayer();
-		if (!supportPlayer) continue;
+		if (!supportPlayer) {
+			continue;
+		}
 
 		// FC-safe placement near the leader (immediate, not an off-screen walk-in → false)
 		Position placeAt = chooseWakePosition(supportBot, leaderBot.currentPos, /*proximityWake=*/false);
@@ -2077,15 +2230,16 @@ void BotEngine::materializeCanaryParty(uint32_t partyHuntId) {
 	}
 
 	party->setSharedExperience(leaderPlayer, true);
-	g_logger().info("[BotEngine] PARTY_HUNT #{} materialized: leader='{}' joined={} supports",
-		partyHuntId, leaderPlayer->getName(), joined);
+	g_logger().info("[BotEngine] PARTY_HUNT #{} materialized: leader='{}' joined={} supports", partyHuntId, leaderPlayer->getName(), joined);
 }
 
 void BotEngine::forceDeactivateBot(uint32_t guid) {
 	auto it = guidToIndex_.find(guid);
-	if (it == guidToIndex_.end()) return;
+	if (it == guidToIndex_.end()) {
+		return;
+	}
 
-	auto& bot = bots_[it->second];
+	auto &bot = bots_[it->second];
 
 	// Adv Stone trip / training cleanup before we tear down the player. setTraining(false)
 	// stops the Lua exercise-training addEvent loop from outliving the player reference.
@@ -2103,7 +2257,7 @@ void BotEngine::forceDeactivateBot(uint32_t guid) {
 	endHouseVisit(guid, "force_deactivate");
 	endShrineVisit(guid, "force_deactivate");
 
-	auto& db = Database::getInstance();
+	auto &db = Database::getInstance();
 
 	// If bot has a hunt reservation, save its state to DB so it can resume on reactivation.
 	// Do NOT erase the reservation from activeHunts_ — keep the spawn locked for this bot.
@@ -2174,7 +2328,8 @@ void BotEngine::forceDeactivateBot(uint32_t guid) {
 		auto pos = player->getPosition();
 		g_botDatabaseTasks().execute(fmt::format(
 			"UPDATE `players` SET `posx`={}, `posy`={}, `posz`={} WHERE `id`={}",
-			pos.x, pos.y, pos.z, guid));
+			pos.x, pos.y, pos.z, guid
+		));
 
 		player->setCastBroadcasting(false);
 		// JITTER FIX: async DELETE (was sync executeQuery — see hibernateBot fix).
@@ -2198,7 +2353,8 @@ void BotEngine::forceDeactivateBot(uint32_t guid) {
 			auto pos = poolPlayer->getPosition();
 			g_botDatabaseTasks().execute(fmt::format(
 				"UPDATE `players` SET `posx`={}, `posy`={}, `posz`={} WHERE `id`={}",
-				pos.x, pos.y, pos.z, guid));
+				pos.x, pos.y, pos.z, guid
+			));
 		}
 	}
 	bot.hibernated = false;
@@ -2240,9 +2396,11 @@ void BotEngine::forceDeactivateBot(uint32_t guid) {
 
 void BotEngine::forceDeactivateBotForReload(uint32_t guid) {
 	auto it = guidToIndex_.find(guid);
-	if (it == guidToIndex_.end()) return;
+	if (it == guidToIndex_.end()) {
+		return;
+	}
 
-	auto& bot = bots_[it->second];
+	auto &bot = bots_[it->second];
 
 	// Adv Stone trip cleanup before hot-reload tears down the engine. Critical: the Lua
 	// `exerciseTrainingEvent` addEvent loop lives in main-binary Lua state and survives
@@ -2264,7 +2422,7 @@ void BotEngine::forceDeactivateBotForReload(uint32_t guid) {
 	// Release hunt reservation if hunting
 	if (bot.huntScriptId > 0) {
 		activeHunts_.erase(bot.huntScriptId);
-		for (auto& hs : huntScripts_) {
+		for (auto &hs : huntScripts_) {
 			if (hs.id == bot.huntScriptId && !hs.spawnGroup.empty()) {
 				activeSpawnGroups_.erase(hs.spawnGroup);
 				break;
@@ -2309,9 +2467,11 @@ void BotEngine::forceDeactivateBotForReload(uint32_t guid) {
 
 void BotEngine::pauseBotForDeath(uint32_t guid) {
 	auto it = guidToIndex_.find(guid);
-	if (it == guidToIndex_.end()) return;
+	if (it == guidToIndex_.end()) {
+		return;
+	}
 
-	auto& bot = bots_[it->second];
+	auto &bot = bots_[it->second];
 
 	// Save current state so we can resume after the pause
 	bot.preDeathState = bot.state;
@@ -2379,24 +2539,24 @@ void BotEngine::pauseBotForDeath(uint32_t guid) {
 			dissolvePartyHunt(bot.partyHuntId, "leader_death");
 		} else {
 			// Support bot died → keep partyHuntId so we can re-join after respawn
-			castLog(bot, fmt::format("DEATH: Party hunt support bot died (partyHuntId={}), will re-join after respawn",
-				bot.partyHuntId));
+			castLog(bot, fmt::format("DEATH: Party hunt support bot died (partyHuntId={}), will re-join after respawn", bot.partyHuntId));
 		}
 	}
 
-	castLog(bot, fmt::format("DEATH: Server handling death, will re-login in 1s then chill at temple, resume state {}",
-		botStateName(bot.preDeathState)));
+	castLog(bot, fmt::format("DEATH: Server handling death, will re-login in 1s then chill at temple, resume state {}", botStateName(bot.preDeathState)));
 }
 
 void BotEngine::setBotAIPaused(uint32_t guid, bool paused) {
 	auto it = guidToIndex_.find(guid);
-	if (it == guidToIndex_.end()) return;
+	if (it == guidToIndex_.end()) {
+		return;
+	}
 	bots_[it->second].aiPaused = paused;
 }
 
 void BotEngine::setAllBotsAIPaused(bool paused) {
 	uint32_t affected = 0;
-	for (auto& bot : bots_) {
+	for (auto &bot : bots_) {
 		if (bot.active) {
 			bot.aiPaused = paused;
 			affected++;
@@ -2407,17 +2567,23 @@ void BotEngine::setAllBotsAIPaused(bool paused) {
 
 bool BotEngine::reactivateBotForReload(uint32_t guid) {
 	auto it = guidToIndex_.find(guid);
-	if (it == guidToIndex_.end()) return false;
+	if (it == guidToIndex_.end()) {
+		return false;
+	}
 
-	auto& bot = bots_[it->second];
-	if (bot.active) return false;
+	auto &bot = bots_[it->second];
+	if (bot.active) {
+		return false;
+	}
 
 	auto player = bot.getPlayer();
-	if (!player) return false;
+	if (!player) {
+		return false;
+	}
 
 	bot.active = true;
 	bot.state = BotAIState::IDLE;
-	bot.tickCounter = botInitialTickPhase(bot.guid);  // guid-phased (Phase 1) — not 0
+	bot.tickCounter = botInitialTickPhase(bot.guid); // guid-phased (Phase 1) — not 0
 	s_depotLockerRerollTime.erase(bot.guid);
 	s_depotDwellWalkTarget.erase(bot.guid);
 	s_depotDwellWalkFails.erase(bot.guid);
@@ -2425,7 +2591,11 @@ bool BotEngine::reactivateBotForReload(uint32_t guid) {
 	s_lastFcPositions.erase(bot.guid);
 	s_walkTargetTimer.erase(bot.guid);
 	s_travelFcRecoveryCount.erase(bot.guid);
-	s_travelStartTime.erase(bot.guid); s_travelDestPOI.erase(bot.guid); s_travelSrcPOI.erase(bot.guid); s_lastRouteEndPos.erase(bot.guid); s_travelArriveTarget.erase(bot.guid);
+	s_travelStartTime.erase(bot.guid);
+	s_travelDestPOI.erase(bot.guid);
+	s_travelSrcPOI.erase(bot.guid);
+	s_lastRouteEndPos.erase(bot.guid);
+	s_travelArriveTarget.erase(bot.guid);
 	s_huntTravelStart.erase(bot.guid);
 
 	// Set town from player's DB assignment BEFORE teleporting
@@ -2441,12 +2611,15 @@ bool BotEngine::reactivateBotForReload(uint32_t guid) {
 		int spawnRoll = uniform_random(1, 100);
 		bool spawned = false;
 
-		auto& allPOIs = getCityPOIs();
+		auto &allPOIs = getCityPOIs();
 		auto poiIt = allPOIs.find(bot.townId);
 		Position depotPos;
 		if (poiIt != allPOIs.end()) {
-			for (const auto& poi : poiIt->second) {
-				if (poi.type == POIType::DEPOT) { depotPos = poi.pos; break; }
+			for (const auto &poi : poiIt->second) {
+				if (poi.type == POIType::DEPOT) {
+					depotPos = poi.pos;
+					break;
+				}
 			}
 		}
 
@@ -2454,7 +2627,9 @@ bool BotEngine::reactivateBotForReload(uint32_t guid) {
 			// Try radius=1 first for accurate POI placement, fall back to wider radius
 			// if no walkable adj tile is free (e.g. cluster of bots already at depot).
 			Position tile = findRandomTileNear(depotPos, 1, 1);
-			if (tile.x == 0) tile = findRandomTileNear(depotPos, 5, 1);
+			if (tile.x == 0) {
+				tile = findRandomTileNear(depotPos, 5, 1);
+			}
 			if (tile.x > 0) {
 				BOT_TELEPORT(player, tile, true);
 				bot.currentPos = tile;
@@ -2465,7 +2640,9 @@ bool BotEngine::reactivateBotForReload(uint32_t guid) {
 			if (boatPos.x > 0) {
 				// Same tighten-then-fallback pattern for boat tile.
 				Position tile = findRandomTileNear(boatPos, 1);
-				if (tile.x == 0) tile = findRandomTileNear(boatPos, 4);
+				if (tile.x == 0) {
+					tile = findRandomTileNear(boatPos, 4);
+				}
 				if (tile.x > 0) {
 					BOT_TELEPORT(player, tile, true);
 					bot.currentPos = tile;
@@ -2564,16 +2741,19 @@ bool BotEngine::reactivateBotForReload(uint32_t guid) {
 
 	bot.postActivationReroll = true;
 
-	g_logger().info("[BotEngine] Reactivated bot '{}' for reload (guid={}, pos=({},{},{}))",
-		player->getName(), guid, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
+	g_logger().info("[BotEngine] Reactivated bot '{}' for reload (guid={}, pos=({},{},{}))", player->getName(), guid, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
 	return true;
 }
 
-void BotEngine::teleportToTemple(BotState& bot) {
+void BotEngine::teleportToTemple(BotState &bot) {
 	auto player = bot.getPlayer();
-	if (!player) return;
+	if (!player) {
+		return;
+	}
 	auto town = player->getTown();
-	if (!town) return;
+	if (!town) {
+		return;
+	}
 
 	// Use temple position directly from towns.xml — same as /town command
 	auto templePos = town->getTemplePosition();
@@ -2586,28 +2766,32 @@ void BotEngine::teleportToTemple(BotState& bot) {
 		bot.townId = detectedTown;
 		auto nameIt = travelTownNames_.find(detectedTown);
 		auto detectedTownObj = g_game().map.towns.getTown(detectedTown);
-		bot.townName = nameIt != travelTownNames_.end() ? nameIt->second :
-			(detectedTownObj ? detectedTownObj->getName() : "");
+		bot.townName = nameIt != travelTownNames_.end() ? nameIt->second : (detectedTownObj ? detectedTownObj->getName() : "");
 	}
 }
 
-uint32_t BotEngine::findNearestTown(const Position& pos) const {
+uint32_t BotEngine::findNearestTown(const Position &pos) const {
 	// Skip detection while bot is on the Adventurer's Stone island/dungeon — none of the
 	// towns geographically nearby (Rookgaard at 112 tiles) are actually reachable from
 	// the island via normal travel. Returning 0 means callers (syncTownIdToPos, the
 	// auto-detect block at ~line 5168) leave bot.townId unchanged → bot retains its
 	// origin town until the Adv Stone return MoveEvent teleports it back to the actual
 	// origin temple, at which point this function returns the correct town normally.
-	if (isOnAdvStoneIsland(pos)) return 0;
+	if (isOnAdvStoneIsland(pos)) {
+		return 0;
+	}
 
 	uint32_t bestId = 0;
 	int32_t bestDist = INT32_MAX;
-	for (const auto& [id, town] : g_game().map.towns.getTowns()) {
-		if (id == 0) continue;
+	for (const auto &[id, town] : g_game().map.towns.getTowns()) {
+		if (id == 0) {
+			continue;
+		}
 		auto tp = town->getTemplePosition();
 		int32_t d = std::max(
 			std::abs(static_cast<int32_t>(pos.x) - static_cast<int32_t>(tp.x)),
-			std::abs(static_cast<int32_t>(pos.y) - static_cast<int32_t>(tp.y)));
+			std::abs(static_cast<int32_t>(pos.y) - static_cast<int32_t>(tp.y))
+		);
 		if (d < bestDist) {
 			bestDist = d;
 			bestId = id;
@@ -2616,7 +2800,7 @@ uint32_t BotEngine::findNearestTown(const Position& pos) const {
 	return bestId;
 }
 
-void BotEngine::syncTownIdToPos(BotState& bot) {
+void BotEngine::syncTownIdToPos(BotState &bot) {
 	// Fixes the townId/currentPos desync that produces "stuck at boat route" bots:
 	// activateBot sets townId from player->getTown() (DB home) and `active x,y,z`
 	// short-circuit updates currentPos without townId — both leave the field stale
@@ -2624,42 +2808,50 @@ void BotEngine::syncTownIdToPos(BotState& bot) {
 	// auto-detect at line 5144 never re-fires (chicken-and-egg). This helper is the
 	// proactive sync called at every site where currentPos changes.
 	uint32_t detected = findNearestTown(bot.currentPos);
-	if (detected == 0 || detected == bot.townId) return;  // no-op on detection failure or already-correct
+	if (detected == 0 || detected == bot.townId) {
+		return; // no-op on detection failure or already-correct
+	}
 	uint32_t oldTownId = bot.townId;
 	bot.townId = detected;
 	auto nameIt = travelTownNames_.find(detected);
 	auto detectedTownObj = g_game().map.towns.getTown(detected);
-	bot.townName = nameIt != travelTownNames_.end() ? nameIt->second :
-		(detectedTownObj ? detectedTownObj->getName() : "");
-	castLog(bot, fmt::format("TOWN_SYNC: pos=({},{},{}) {}->{}",
-		bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, oldTownId, detected));
+	bot.townName = nameIt != travelTownNames_.end() ? nameIt->second : (detectedTownObj ? detectedTownObj->getName() : "");
+	castLog(bot, fmt::format("TOWN_SYNC: pos=({},{},{}) {}->{}", bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, oldTownId, detected));
 }
 
 // ============================================================================
 // Recovery route — navigate back instead of teleporting
 // ============================================================================
 
-bool BotEngine::findNearestRecoveryRoute(BotState& bot) {
+bool BotEngine::findNearestRecoveryRoute(BotState &bot) {
 	const HuntScript* bestScript = nullptr;
 	int32_t bestDist = INT32_MAX;
 	size_t bestPatrolIdx = 0;
 
-	auto searchScript = [&](const HuntScript& script, bool isTier1) {
-		if (script.travelFromWaypoints.empty()) return;
+	auto searchScript = [&](const HuntScript &script, bool isTier1) {
+		if (script.travelFromWaypoints.empty()) {
+			return;
+		}
 		const bool scriptIsQuest = script.isQuest || script.scriptCategory == "quest";
 		// Quests are shared under a cooldown, not reserved (see tryStartHunt), so the
 		// reservation map says nothing about whether another bot is running one.
 		if (!scriptIsQuest) {
 			// Skip if another bot already has this script reserved
 			auto ahIt = activeHunts_.find(script.id);
-			if (ahIt != activeHunts_.end() && ahIt->second != bot.guid) return;
+			if (ahIt != activeHunts_.end() && ahIt->second != bot.guid) {
+				return;
+			}
 		}
 		// Never recovery-route into (and re-reserve) a player-claimed spawn (B1)
-		if (isScriptPlayerClaimed(script.id, script.spawnGroup)) return;
+		if (isScriptPlayerClaimed(script.id, script.spawnGroup)) {
+			return;
+		}
 		// 1-bot-per-spawnGroup: a sibling script may hold the physical-spawn lock (B3 — was missing here)
 		if (!script.spawnGroup.empty()) {
 			auto sgIt = activeSpawnGroups_.find(script.spawnGroup);
-			if (sgIt != activeSpawnGroups_.end() && sgIt->second != bot.guid) return;
+			if (sgIt != activeSpawnGroups_.end() && sgIt->second != bot.guid) {
+				return;
+			}
 		}
 		// Never regress the bot's own route. On Tier 1 the bot is standing somewhere along a
 		// route it is already running, so a nearest-tile match BEHIND its cursor rewinds it.
@@ -2673,11 +2865,14 @@ bool BotEngine::findNearestRecoveryRoute(BotState& bot) {
 
 		// Search patrol waypoints at bot's z-level
 		for (size_t i = idxFloor; i < script.patrolWaypoints.size(); i++) {
-			auto& wp = script.patrolWaypoints[i].pos;
-			if (wp.z != bot.currentPos.z) continue;
+			auto &wp = script.patrolWaypoints[i].pos;
+			if (wp.z != bot.currentPos.z) {
+				continue;
+			}
 			int32_t d = std::max(
 				std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(wp.x)),
-				std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(wp.y)));
+				std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(wp.y))
+			);
 			if (d < bestDist) {
 				bestDist = d;
 				bestScript = &script;
@@ -2687,11 +2882,14 @@ bool BotEngine::findNearestRecoveryRoute(BotState& bot) {
 		// Also check travel_from and travel_to waypoints at bot's z
 		for (const auto* wps : { &script.travelFromWaypoints, &script.travelToWaypoints }) {
 			for (size_t i = 0; i < wps->size(); i++) {
-				auto& wp = (*wps)[i].pos;
-				if (wp.z != bot.currentPos.z) continue;
+				auto &wp = (*wps)[i].pos;
+				if (wp.z != bot.currentPos.z) {
+					continue;
+				}
 				int32_t d = std::max(
 					std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(wp.x)),
-					std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(wp.y)));
+					std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(wp.y))
+				);
 				if (d < bestDist) {
 					bestDist = d;
 					bestScript = &script;
@@ -2703,7 +2901,7 @@ bool BotEngine::findNearestRecoveryRoute(BotState& bot) {
 
 	// Tier 1: Check active hunt script first
 	if (bot.huntScriptId > 0) {
-		for (const auto& script : huntScripts_) {
+		for (const auto &script : huntScripts_) {
 			if (script.id == bot.huntScriptId) {
 				searchScript(script, /*isTier1=*/true);
 				break;
@@ -2718,8 +2916,10 @@ bool BotEngine::findNearestRecoveryRoute(BotState& bot) {
 	if (!bestScript || bestDist > PATH_MAX_DIST) {
 		bestDist = INT32_MAX;
 		bestScript = nullptr;
-		for (const auto& script : huntScripts_) {
-			if (script.isQuest || script.scriptCategory == "quest") continue;
+		for (const auto &script : huntScripts_) {
+			if (script.isQuest || script.scriptCategory == "quest") {
+				continue;
+			}
 			searchScript(script, /*isTier1=*/false);
 		}
 	}
@@ -2741,17 +2941,17 @@ bool BotEngine::findNearestRecoveryRoute(BotState& bot) {
 	bot.recoveryWaypoints.clear();
 	if (bestPatrolIdx != SIZE_MAX) {
 		for (size_t i = bestPatrolIdx; i < bestScript->patrolWaypoints.size(); i++) {
-			const auto& wpt = bestScript->patrolWaypoints[i];
+			const auto &wpt = bestScript->patrolWaypoints[i];
 			if (i > bestPatrolIdx
-				&& (botIsRouteDiscontinuity(wpt)
-					|| wpt.type == WaypointType::LEVITATE_UP
-					|| wpt.type == WaypointType::LEVITATE_DOWN)) {
+			    && (botIsRouteDiscontinuity(wpt)
+			        || wpt.type == WaypointType::LEVITATE_UP
+			        || wpt.type == WaypointType::LEVITATE_DOWN)) {
 				break;
 			}
 			bot.recoveryWaypoints.push_back(wpt);
 		}
 	}
-	for (const auto& wp : bestScript->travelFromWaypoints) {
+	for (const auto &wp : bestScript->travelFromWaypoints) {
 		bot.recoveryWaypoints.push_back(wp);
 	}
 
@@ -2784,19 +2984,15 @@ bool BotEngine::findNearestRecoveryRoute(BotState& bot) {
 		bot.townName = nameIt != travelTownNames_.end() ? nameIt->second : town->getName();
 	}
 
-	castLog(bot, fmt::format("RECOVERY: Using script {} ('{}') from patrol wp {}, dist={}, {} recovery wps",
-		bestScript->id, bestScript->name,
-		bestPatrolIdx != SIZE_MAX ? static_cast<int>(bestPatrolIdx) : -1,
-		bestDist, bot.recoveryWaypoints.size()));
+	castLog(bot, fmt::format("RECOVERY: Using script {} ('{}') from patrol wp {}, dist={}, {} recovery wps", bestScript->id, bestScript->name, bestPatrolIdx != SIZE_MAX ? static_cast<int>(bestPatrolIdx) : -1, bestDist, bot.recoveryWaypoints.size()));
 	return true;
 }
-
 
 // ============================================================================
 // Tick frequency gating
 // ============================================================================
 
-bool BotEngine::isTickDue(const BotState& bot) const {
+bool BotEngine::isTickDue(const BotState &bot) const {
 	switch (bot.state) {
 		case BotAIState::COMBAT:
 		case BotAIState::PK_ATTACK:
@@ -2804,11 +3000,14 @@ bool BotEngine::isTickDue(const BotState& bot) const {
 			return (bot.tickCounter % TICK_FREQ_COMBAT) == 0;
 
 		case BotAIState::HUNTING:
-			if (bot.huntTargetId > 0) return (bot.tickCounter % TICK_FREQ_COMBAT) == 0;
+			if (bot.huntTargetId > 0) {
+				return (bot.tickCounter % TICK_FREQ_COMBAT) == 0;
+			}
 			// Preparing/resupply at depot/shop — slower tick rate (no urgency)
 			// At 200ms tick: %3 = 600ms (was %5 = 500ms at 100ms tick — close enough)
-			if (bot.huntPhase == HuntPhase::PREPARING || bot.huntPhase == HuntPhase::RESUPPLYING)
+			if (bot.huntPhase == HuntPhase::PREPARING || bot.huntPhase == HuntPhase::RESUPPLYING) {
 				return (bot.tickCounter % 3) == 0;
+			}
 			return (bot.tickCounter % TICK_FREQ_WALKING) == 0;
 
 		case BotAIState::TRAVELING:
@@ -2816,8 +3015,9 @@ bool BotEngine::isTickDue(const BotState& bot) const {
 
 		case BotAIState::PARTY: {
 			auto player = bot.getPlayer();
-			if (player && player->getAttackedCreature())
+			if (player && player->getAttackedCreature()) {
 				return (bot.tickCounter % TICK_FREQ_COMBAT) == 0;
+			}
 			return (bot.tickCounter % TICK_FREQ_WALKING) == 0;
 		}
 
@@ -2842,7 +3042,7 @@ bool BotEngine::isTickDue(const BotState& bot) const {
 	}
 }
 
-bool BotEngine::isBotPzLocked(const BotState& bot) const {
+bool BotEngine::isBotPzLocked(const BotState &bot) const {
 	return bot.lastPvpAttackTime > 0 && (OTSYS_TIME() - bot.lastPvpAttackTime < PZ_LOCK_DURATION * 1000);
 }
 
@@ -2866,12 +3066,16 @@ bool BotEngine::isBotPzLocked(const BotState& bot) const {
 // both finite reservations (221 hunt scripts held 2-3h; a party cap of botPartyMaxPct of the
 // population) so their attempts fail routinely, and borrowing the long CHOSEN-dwell range would
 // convert that routine failure into minutes of idling per bot.
-void BotEngine::rerollFallbackDwell(BotState& bot, const char* reason) {
-	auto& cm = g_configManager();
+void BotEngine::rerollFallbackDwell(BotState &bot, const char* reason) {
+	auto &cm = g_configManager();
 	int32_t lo = static_cast<int32_t>(cm.getNumber(BOT_ACTIVITY_FALLBACK_DWELL_MIN_SEC));
 	int32_t hi = static_cast<int32_t>(cm.getNumber(BOT_ACTIVITY_FALLBACK_DWELL_MAX_SEC));
-	if (lo < 1) lo = 1;
-	if (hi < lo) hi = lo;
+	if (lo < 1) {
+		lo = 1;
+	}
+	if (hi < lo) {
+		hi = lo;
+	}
 	const int32_t secs = uniform_random(lo, hi);
 	bot.dwellUntil = OTSYS_TIME() + static_cast<int64_t>(secs) * 1000;
 	bot.state = BotAIState::DWELLING;
@@ -2887,18 +3091,21 @@ void BotEngine::rerollFallbackDwell(BotState& bot, const char* reason) {
 // make the roll honest about its own total, and make the breakage impossible to miss.
 void BotEngine::validateActivityTable(int32_t d, int32_t p, int32_t h, int32_t pa, int32_t t) {
 	const int32_t sum = d + p + h + pa + t;
-	if (sum == s_actTableSum && (sum == 100) == s_actTableValid) return;  // unchanged since last check
+	if (sum == s_actTableSum && (sum == 100) == s_actTableValid) {
+		return; // unchanged since last check
+	}
 	s_actTableSum = sum;
 	s_actTableValid = (sum == 100);
 	if (!s_actTableValid) {
 		g_logger().error("[BotEngine] BOT_ACTIVITY_PCT TABLE A INVALID: botActivityDwell={} + botActivityPoi={} "
-			"+ botActivityHunt={} + botActivityParty={} + botActivityTravel={} = {} (must be 100, off by {:+d}). "
-			"Values are used AS WRITTEN -- shares are out of {}, not 100. Fix config.lua and run "
-			"'/cavebot _global reloadconfig'.",
-			d, p, h, pa, t, sum, sum - 100, sum);
+		                 "+ botActivityHunt={} + botActivityParty={} + botActivityTravel={} = {} (must be 100, off by {:+d}). "
+		                 "Values are used AS WRITTEN -- shares are out of {}, not 100. Fix config.lua and run "
+		                 "'/cavebot _global reloadconfig'.",
+		                 d, p, h, pa, t, sum, sum - 100, sum);
 	} else {
 		g_logger().info("[BotEngine] BOT_ACTIVITY_PCT TABLE A ok: {}/{}/{}/{}/{} = 100 "
-			"(dwell/poi/hunt/party/travel)", d, p, h, pa, t);
+		                "(dwell/poi/hunt/party/travel)",
+		                d, p, h, pa, t);
 	}
 }
 
@@ -2907,23 +3114,22 @@ void BotEngine::validateActivityTable(int32_t d, int32_t p, int32_t h, int32_t p
 // town actually has, and coverage is uneven by design (19 depots, 14 stones, 9 boats, 1 shop),
 // so a per-town sum of 100 is not achievable and is not the invariant being asserted here.
 void BotEngine::validatePoiTable() {
-	auto& c = livenessCfg_;
+	auto &c = livenessCfg_;
 	const int32_t sum = c.poiWeightDepot + c.poiWeightDepotOutside + c.poiWeightTemple
 		+ c.poiWeightBoat + c.poiWeightShop + c.poiWeightNpc + c.poiWeightWater
 		+ c.poiWeightHouse + c.poiWeightAdvStone
 		+ c.poiWeightRewardShrine + c.poiWeightImbuingShrine;
-	if (sum == s_poiTableSum && (sum == 100) == s_poiTableValid) return;
+	if (sum == s_poiTableSum && (sum == 100) == s_poiTableValid) {
+		return;
+	}
 	s_poiTableSum = sum;
 	s_poiTableValid = (sum == 100);
 	if (!s_poiTableValid) {
 		g_logger().error("[BotEngine] BOT_ACTIVITY_PCT TABLE B INVALID: depot={} depotOutside={} "
-			"temple={} boat={} shop={} npc={} water={} house={} advStone={} rewardShrine={} "
-			"imbuingShrine={} = {} (must be 100, off by {:+d}). Fix config.lua and run "
-			"'/cavebot _global reloadconfig'.",
-			c.poiWeightDepot, c.poiWeightDepotOutside, c.poiWeightTemple, c.poiWeightBoat,
-			c.poiWeightShop, c.poiWeightNpc, c.poiWeightWater, c.poiWeightHouse,
-			c.poiWeightAdvStone, c.poiWeightRewardShrine, c.poiWeightImbuingShrine,
-			sum, sum - 100);
+		                 "temple={} boat={} shop={} npc={} water={} house={} advStone={} rewardShrine={} "
+		                 "imbuingShrine={} = {} (must be 100, off by {:+d}). Fix config.lua and run "
+		                 "'/cavebot _global reloadconfig'.",
+		                 c.poiWeightDepot, c.poiWeightDepotOutside, c.poiWeightTemple, c.poiWeightBoat, c.poiWeightShop, c.poiWeightNpc, c.poiWeightWater, c.poiWeightHouse, c.poiWeightAdvStone, c.poiWeightRewardShrine, c.poiWeightImbuingShrine, sum, sum - 100);
 	} else {
 		g_logger().info("[BotEngine] BOT_ACTIVITY_PCT TABLE B ok: sum = 100");
 	}
@@ -2941,7 +3147,7 @@ void BotEngine::validatePoiTable() {
 // whenever either table is edited, and stale derived arithmetic in comments is precisely the
 // failure mode this feature replaced.
 std::string BotEngine::activityReport() const {
-	auto& cm = g_configManager();
+	auto &cm = g_configManager();
 	const int32_t a[5] = {
 		static_cast<int32_t>(cm.getNumber(BOT_ACTIVITY_DWELL)),
 		static_cast<int32_t>(cm.getNumber(BOT_ACTIVITY_POI)),
@@ -2952,34 +3158,40 @@ std::string BotEngine::activityReport() const {
 	static const char* an[5] = { "dwell", "poi", "hunt", "party", "travel" };
 	const int32_t aSum = a[0] + a[1] + a[2] + a[3] + a[4];
 
-	const auto& c = livenessCfg_;
+	const auto &c = livenessCfg_;
 	const int32_t b[11] = { c.poiWeightDepot, c.poiWeightDepotOutside, c.poiWeightTemple,
-		c.poiWeightBoat, c.poiWeightShop, c.poiWeightNpc, c.poiWeightWater,
-		c.poiWeightHouse, c.poiWeightAdvStone, c.poiWeightRewardShrine,
-		c.poiWeightImbuingShrine };
+		                    c.poiWeightBoat, c.poiWeightShop, c.poiWeightNpc, c.poiWeightWater,
+		                    c.poiWeightHouse, c.poiWeightAdvStone, c.poiWeightRewardShrine,
+		                    c.poiWeightImbuingShrine };
 	static const char* bn[11] = { "depot", "depotOutside", "temple", "boat", "shop", "npc",
-		"water", "house", "advStone", "rewardShrine", "imbuingShrine" };
+		                          "water", "house", "advStone", "rewardShrine", "imbuingShrine" };
 	int32_t bSum = 0;
-	for (int32_t v : b) bSum += v;
+	for (int32_t v : b) {
+		bSum += v;
+	}
 
 	// Awake vs hibernated is not cosmetic: tryStartCityWalk needs a live Player, and the
 	// npc/water/house/shrine POI candidates are awake-only, so the two populations genuinely run
 	// different effective tables.
 	size_t awake = 0, hib = 0;
-	for (const auto& bot : bots_) {
-		if (!bot.active) continue;
-		if (bot.hibernated) hib++; else awake++;
+	for (const auto &bot : bots_) {
+		if (!bot.active) {
+			continue;
+		}
+		if (bot.hibernated) {
+			hib++;
+		} else {
+			awake++;
+		}
 	}
 
 	std::string out = "[ACTIVITY] BOT_ACTIVITY_PCT\n";
 	out += fmt::format("  population: {} awake, {} hibernated\n", awake, hib);
-	out += fmt::format("  TABLE A (activity) sum={}{}\n", aSum,
-		aSum == 100 ? "" : "   *** INVALID -- must be 100; values are used AS WRITTEN ***");
+	out += fmt::format("  TABLE A (activity) sum={}{}\n", aSum, aSum == 100 ? "" : "   *** INVALID -- must be 100; values are used AS WRITTEN ***");
 	for (int i = 0; i < 5; i++) {
 		out += fmt::format("    {:<14} {:>3}\n", an[i], a[i]);
 	}
-	out += fmt::format("  TABLE B (POI destination) sum={}{}\n", bSum,
-		bSum == 100 ? "" : "   *** INVALID -- must be 100; values are used AS WRITTEN ***");
+	out += fmt::format("  TABLE B (POI destination) sum={}{}\n", bSum, bSum == 100 ? "" : "   *** INVALID -- must be 100; values are used AS WRITTEN ***");
 	// std::size(b), not a literal: the literal 9 survived the two shrine rows being added to the
 	// array and silently printed a nine-row table under an eleven-row sum, which reads as a table
 	// that does not add up. Deriving the bound from the array means the next row added cannot
@@ -2991,80 +3203,95 @@ std::string BotEngine::activityReport() const {
 		out += fmt::format("    {:<14} {:>3}   (= {:.1f}% of all activity)\n", bn[i], b[i], composed);
 	}
 	out += "  NOTE: TABLE B is rolled over whatever the bot's CURRENT TOWN has. All 19 towns have\n"
-	       "  a depot and temple, 14 an adventurer's stone, 9 a boat, 1 a shop -- so a row's real\n"
-	       "  per-town share differs from its number, and hibernated bots cannot reach npc/water/\n"
-	       "  house/rewardShrine/imbuingShrine at all.\n";
+		   "  a depot and temple, 14 an adventurer's stone, 9 a boat, 1 a shop -- so a row's real\n"
+		   "  per-town share differs from its number, and hibernated bots cannot reach npc/water/\n"
+		   "  house/rewardShrine/imbuingShrine at all.\n";
 
 	const int32_t h[5] = { c.houseIdlePct, c.houseHirelingPct, c.houseDummyPct, c.houseLockerPct,
-		c.houseShrinePct };
+		                   c.houseShrinePct };
 	static const char* hn[5] = { "idle", "hireling", "dummy", "locker", "shrine" };
 	int32_t hSum = 0;
-	for (int32_t v : h) hSum += v;
-	out += fmt::format("  TABLE C (inside a house) sum={}{}\n", hSum,
-		hSum == 100 ? "" : "   *** INVALID -- must be 100; values are used AS WRITTEN ***");
+	for (int32_t v : h) {
+		hSum += v;
+	}
+	out += fmt::format("  TABLE C (inside a house) sum={}{}\n", hSum, hSum == 100 ? "" : "   *** INVALID -- must be 100; values are used AS WRITTEN ***");
 	for (size_t i = 0; i < std::size(h); i++) {
 		out += fmt::format("    {:<14} {:>3}\n", hn[i], h[i]);
 	}
 	out += "  NOTE: TABLE C is rolled over what each HOUSE has. Most houses have no training\n"
-	       "  dummy and no hireling, so idle's realised share runs well above its number.\n";
+		   "  dummy and no hireling, so idle's realised share runs well above its number.\n";
 
 	uint64_t tot = 0;
-	for (uint64_t v : s_actCum) tot += v;
+	for (uint64_t v : s_actCum) {
+		tot += v;
+	}
 	if (tot == 0) {
 		out += "  REALISED since load: no rerolls yet\n";
 		return out;
 	}
 	out += fmt::format("  REALISED since load ({} rerolls):\n", tot);
 	static const char* on[11] = { "dwell", "poi", "poiFail", "hunt", "huntFail", "party",
-		"partyFail", "travel", "cityWalk", "travelFail", "roundTail" };
+		                          "partyFail", "travel", "cityWalk", "travelFail", "roundTail" };
 	for (int i = 0; i < 11; i++) {
-		if (s_actCum[i] == 0) continue;
-		out += fmt::format("    {:<14} {:>7}  {:>5.1f}%\n", on[i], s_actCum[i],
-			100.0 * static_cast<double>(s_actCum[i]) / static_cast<double>(tot));
+		if (s_actCum[i] == 0) {
+			continue;
+		}
+		out += fmt::format("    {:<14} {:>7}  {:>5.1f}%\n", on[i], s_actCum[i], 100.0 * static_cast<double>(s_actCum[i]) / static_cast<double>(tot));
 	}
 	out += "  NOTE: the *Fail rows are attempts that found no free hunt script, were refused by\n"
-	       "  the party cap, or had nowhere to travel. Each became a SHORT DWELL and a fresh roll,\n"
-	       "  never another activity -- which is why nominal and realised differ with no hidden\n"
-	       "  bias toward any one bin.\n";
+		   "  the party cap, or had nowhere to travel. Each became a SHORT DWELL and a fresh roll,\n"
+		   "  never another activity -- which is why nominal and realised differ with no hidden\n"
+		   "  bias toward any one bin.\n";
 	return out;
 }
 
 // TABLE C validation. Same contract as A and B.
 void BotEngine::validateHouseTable() {
-	auto& c = livenessCfg_;
+	auto &c = livenessCfg_;
 	const int32_t sum = c.houseIdlePct + c.houseHirelingPct + c.houseDummyPct + c.houseLockerPct
 		+ c.houseShrinePct;
-	if (sum == s_houseTableSum && (sum == 100) == s_houseTableValid) return;
+	if (sum == s_houseTableSum && (sum == 100) == s_houseTableValid) {
+		return;
+	}
 	s_houseTableSum = sum;
 	s_houseTableValid = (sum == 100);
 	if (!s_houseTableValid) {
 		g_logger().error("[BotEngine] BOT_ACTIVITY_PCT TABLE C INVALID: botHouseIdle={} "
-			"botHouseHireling={} botHouseDummy={} botHouseLocker={} botHouseShrine={} = {} (must be "
-			"100, off by {:+d}). Fix config.lua and run '/cavebot _global reloadconfig'.",
-			c.houseIdlePct, c.houseHirelingPct, c.houseDummyPct, c.houseLockerPct, c.houseShrinePct,
-			sum, sum - 100);
+		                 "botHouseHireling={} botHouseDummy={} botHouseLocker={} botHouseShrine={} = {} (must be "
+		                 "100, off by {:+d}). Fix config.lua and run '/cavebot _global reloadconfig'.",
+		                 c.houseIdlePct, c.houseHirelingPct, c.houseDummyPct, c.houseLockerPct, c.houseShrinePct, sum, sum - 100);
 	} else {
 		g_logger().info("[BotEngine] BOT_ACTIVITY_PCT TABLE C ok: sum = 100");
 	}
 }
 
 std::string BotEngine::activityTableStatusSuffix() const {
-	if (s_actTableValid && s_poiTableValid && s_houseTableValid) return "";
+	if (s_actTableValid && s_poiTableValid && s_houseTableValid) {
+		return "";
+	}
 	std::string out;
-	if (!s_actTableValid) out += fmt::format(" -- TABLE A INVALID (sum={}, must be 100)", s_actTableSum);
-	if (!s_poiTableValid) out += fmt::format(" -- TABLE B INVALID (sum={}, must be 100)", s_poiTableSum);
-	if (!s_houseTableValid) out += fmt::format(" -- TABLE C INVALID (sum={}, must be 100)", s_houseTableSum);
+	if (!s_actTableValid) {
+		out += fmt::format(" -- TABLE A INVALID (sum={}, must be 100)", s_actTableSum);
+	}
+	if (!s_poiTableValid) {
+		out += fmt::format(" -- TABLE B INVALID (sum={}, must be 100)", s_poiTableSum);
+	}
+	if (!s_houseTableValid) {
+		out += fmt::format(" -- TABLE C INVALID (sum={}, must be 100)", s_houseTableSum);
+	}
 	return out;
 }
 
-void BotEngine::doActivityReroll(BotState& bot) {
+void BotEngine::doActivityReroll(BotState &bot) {
 	// BOT_PARTY_INVITE_RENDEZVOUS trap #3 — a bot that is assembling for a party must never
 	// reroll. This function is not passive: for an IDLE/DWELLING bot holding a huntScriptId it
 	// ERASES the activeHunts_/activeSpawnGroups_ reservation and clears the field (the
 	// "stale state" branch below), and it is also the only IDLE path into startTravel. Either
 	// would sabotage an assembly in progress — a member winding down would have its reservation
 	// stripped mid-teardown, or be sent off to another town instead of to its leader.
-	if (s_rvMember.count(bot.guid) > 0) return;
+	if (s_rvMember.count(bot.guid) > 0) {
+		return;
+	}
 	// BOT_AMBIENT_ROAM. A roamer is driven by tickRoamWalk/tickRoamSession and must never be
 	// handed an unrelated activity mid-session. Until now it was kept out only ACCIDENTALLY, by
 	// the busy guard below happening to see hasWalkTarget/dwellUntil set -- and that accident does
@@ -3072,7 +3299,9 @@ void BotEngine::doActivityReroll(BotState& bot) {
 	// Deliberately `!suspended`: a permanently-suspended session (roamSessionInvariantsHold fails
 	// for e.g. a quest bot) would otherwise freeze this bot's rerolls with nothing to break the
 	// tie except eventual hibernation.
-	if (isRoamingActive(bot.guid)) return;
+	if (isRoamingActive(bot.guid)) {
+		return;
+	}
 	// ...and neither must a BOT_LED leader that is HOLDING at the anchor while its members
 	// converge. It sits IDLE with a reserved huntScriptId, which is exactly what the stale-
 	// state branch below erases from activeHunts_ before sending it somewhere else.
@@ -3082,18 +3311,21 @@ void BotEngine::doActivityReroll(BotState& bot) {
 	}
 
 	// Guard: respect reroll cooldown
-	if (OTSYS_TIME() < bot.nextRerollTime) return;
+	if (OTSYS_TIME() < bot.nextRerollTime) {
+		return;
+	}
 
 	// Guard: don't reroll if busy
-	if (bot.hasWalkTarget || bot.followingCityRoute || !bot.pendingNavDest.empty()) return;
+	if (bot.hasWalkTarget || bot.followingCityRoute || !bot.pendingNavDest.empty()) {
+		return;
+	}
 	if (bot.huntScriptId > 0 || bot.travelDestTownId > 0) {
 		// Safety: if bot is IDLE/DWELLING with stale hunt/travel state, clear it
 		if (bot.state == BotAIState::IDLE || bot.state == BotAIState::DWELLING) {
-			castLogError(bot, fmt::format("REROLL: Clearing stale state (hunt={}, travel={})",
-				bot.huntScriptId, bot.travelDestTownId));
+			castLogError(bot, fmt::format("REROLL: Clearing stale state (hunt={}, travel={})", bot.huntScriptId, bot.travelDestTownId));
 			if (bot.huntScriptId > 0) {
 				activeHunts_.erase(bot.huntScriptId);
-				for (auto& s : huntScripts_) {
+				for (auto &s : huntScripts_) {
 					if (s.id == bot.huntScriptId && !s.spawnGroup.empty()) {
 						activeSpawnGroups_.erase(s.spawnGroup);
 						break;
@@ -3112,12 +3344,16 @@ void BotEngine::doActivityReroll(BotState& bot) {
 			return; // legitimately busy
 		}
 	}
-	if (bot.stopCooldownUntil > OTSYS_TIME()) return;
+	if (bot.stopCooldownUntil > OTSYS_TIME()) {
+		return;
+	}
 	// Debug-pinned bots never self-assign work. Debug mode exists to observe ONE bot doing
 	// exactly what the operator asked; an activity reroll mid-observation silently replaces
 	// the thing under test (a manual `goto` would be overwritten by a hunt/POI pick).
 	// Unlike `stop`, this does not expire.
-	if (s_debugPinned.count(bot.guid)) return;
+	if (s_debugPinned.count(bot.guid)) {
+		return;
+	}
 
 	// Reset stuck-loop counters on reroll
 	s_fcConsecutiveFailures.erase(bot.guid);
@@ -3143,11 +3379,11 @@ void BotEngine::doActivityReroll(BotState& bot) {
 	// 15, and the bots travelled 46.5%. A bin that is ineligible or whose attempt fails now
 	// takes the SHORT fallback dwell (see rerollFallbackDwell) and re-rolls fresh, so a
 	// failure can never inflate a neighbour.
-	auto& cm = g_configManager();
-	int32_t wDwell  = static_cast<int32_t>(cm.getNumber(BOT_ACTIVITY_DWELL));
-	int32_t wPoi    = static_cast<int32_t>(cm.getNumber(BOT_ACTIVITY_POI));
-	int32_t wHunt   = static_cast<int32_t>(cm.getNumber(BOT_ACTIVITY_HUNT));
-	int32_t wParty  = static_cast<int32_t>(cm.getNumber(BOT_ACTIVITY_PARTY));
+	auto &cm = g_configManager();
+	int32_t wDwell = static_cast<int32_t>(cm.getNumber(BOT_ACTIVITY_DWELL));
+	int32_t wPoi = static_cast<int32_t>(cm.getNumber(BOT_ACTIVITY_POI));
+	int32_t wHunt = static_cast<int32_t>(cm.getNumber(BOT_ACTIVITY_HUNT));
+	int32_t wParty = static_cast<int32_t>(cm.getNumber(BOT_ACTIVITY_PARTY));
 	int32_t wTravel = static_cast<int32_t>(cm.getNumber(BOT_ACTIVITY_TRAVEL));
 	validateActivityTable(wDwell, wPoi, wHunt, wParty, wTravel);
 
@@ -3159,7 +3395,7 @@ void BotEngine::doActivityReroll(BotState& bot) {
 	if (bot.postActivationReroll) {
 		const int32_t shed = std::max(0, wDwell - REROLL_IDLE_WEIGHT_POST_ACTIVATION);
 		wDwell -= shed;
-		wPoi   += shed;
+		wPoi += shed;
 		bot.postActivationReroll = false;
 	}
 
@@ -3168,8 +3404,10 @@ void BotEngine::doActivityReroll(BotState& bot) {
 	// other half into a variable that was never read.
 	const bool huntOnCD = bot.huntCooldownUntil > OTSYS_TIME();
 	if (huntOnCD) {
-		wHunt = 0; wParty = 0;   // PARTY is gated on the SAME cooldown (see its bin below)
-		s_rerollIneligHunt++; s_rerollIneligParty++;
+		wHunt = 0;
+		wParty = 0; // PARTY is gated on the SAME cooldown (see its bin below)
+		s_rerollIneligHunt++;
+		s_rerollIneligParty++;
 	}
 
 	// Player-proximity travel nudge: hibernated bots far from any anchor drift toward the
@@ -3177,7 +3415,7 @@ void BotEngine::doActivityReroll(BotState& bot) {
 	// identical to the old ceiling-widening trick, but now every bin's share is computable
 	// because the total is explicit rather than an implied 100+bonus denominator.
 	if (livenessCfg_.proxEnabled && bot.hibernated && !currentAnchorPts_.empty()
-		&& minChebToAnchor(bot.currentPos) > livenessCfg_.proxNearTiles) {
+	    && minChebToAnchor(bot.currentPos) > livenessCfg_.proxNearTiles) {
 		wTravel += std::max(0, livenessCfg_.proxTravelCatBonus);
 	}
 
@@ -3187,12 +3425,21 @@ void BotEngine::doActivityReroll(BotState& bot) {
 	// note selectNextPOI deliberately uses the ENGINE's 900s isBotPzLocked() window instead --
 	// the two predicates are different on purpose and must not be unified.
 	bool pzLocked = false;
-	{ auto pl = bot.getPlayer(); pzLocked = pl && pl->isPzLocked(); }
+	{
+		auto pl = bot.getPlayer();
+		pzLocked = pl && pl->isPzLocked();
+	}
 	if (pzLocked) {
-		if (wHunt > 0) s_rerollIneligHunt++;
-		if (wParty > 0) s_rerollIneligParty++;
+		if (wHunt > 0) {
+			s_rerollIneligHunt++;
+		}
+		if (wParty > 0) {
+			s_rerollIneligParty++;
+		}
 		s_rerollIneligPz++;
-		wHunt = 0; wParty = 0; wTravel = 0;
+		wHunt = 0;
+		wParty = 0;
+		wTravel = 0;
 		castLog(bot, "PZROAM: pz-locked -- reroll restricted to DWELL/POI (no hunt/travel into PZ)");
 	}
 
@@ -3203,15 +3450,15 @@ void BotEngine::doActivityReroll(BotState& bot) {
 	// --- IDLE/DWELL ---
 	cumulative += wDwell;
 	if (roll <= cumulative) {
-		s_rerollDwell++; recordActOutcome(ActOutcome::Dwell);
+		s_rerollDwell++;
+		recordActOutcome(ActOutcome::Dwell);
 		// A CHOSEN dwell uses the long configured range. Deliberately NOT the same range as the
 		// fallback dwell after a failed attempt -- aliasing them would turn a saturated party cap
 		// into minutes of standing still instead of seconds.
 		int dwellTime = uniform_random(g_configManager().getNumber(BOT_DWELL_REROLL_MIN_SEC), g_configManager().getNumber(BOT_DWELL_REROLL_MAX_SEC));
 		bot.dwellUntil = OTSYS_TIME() + dwellTime * 1000;
 		bot.state = BotAIState::DWELLING;
-		castLog(bot, fmt::format("REROLL: Dwelling for {}s (roll={}, bin=1-{} of {})",
-			dwellTime, roll, wDwell, total));
+		castLog(bot, fmt::format("REROLL: Dwelling for {}s (roll={}, bin=1-{} of {})", dwellTime, roll, wDwell, total));
 		return;
 	}
 
@@ -3220,7 +3467,8 @@ void BotEngine::doActivityReroll(BotState& bot) {
 	if (roll <= cumulative) {
 		auto poi = selectNextPOI(bot);
 		if (poi) {
-			s_rerollPoi++; recordActOutcome(ActOutcome::Poi);
+			s_rerollPoi++;
+			recordActOutcome(ActOutcome::Poi);
 			const char* routeName = poiTypeToRouteName(poi->type);
 			bot.walkTarget = poi->pos;
 			bot.hasWalkTarget = true;
@@ -3232,9 +3480,9 @@ void BotEngine::doActivityReroll(BotState& bot) {
 			// A HOUSE target is inside a building, behind a door the generic walker cannot open,
 			// so it needs the planner for the same reason the other two do.
 			if (poi->type == POIType::NPC || poi->type == POIType::WATER
-				|| poi->type == POIType::HOUSE
-				|| poi->type == POIType::REWARD_SHRINE
-				|| poi->type == POIType::IMBUING_SHRINE) {
+			    || poi->type == POIType::HOUSE
+			    || poi->type == POIType::REWARD_SHRINE
+			    || poi->type == POIType::IMBUING_SHRINE) {
 				s_plannerWalk[bot.guid] = bot.walkTarget;
 			}
 			// The walk OUT of a house, claimed exactly once. endHouseVisit set this flag; consume
@@ -3254,12 +3502,12 @@ void BotEngine::doActivityReroll(BotState& bot) {
 			if (routeName[0] != '\0') {
 				bot.pendingNavDest = routeName;
 			}
-			castLog(bot, fmt::format("REROLL: Walking to {} ({},{},{}) (roll={})",
-				poi->name, poi->pos.x, poi->pos.y, poi->pos.z, roll));
+			castLog(bot, fmt::format("REROLL: Walking to {} ({},{},{}) (roll={})", poi->name, poi->pos.x, poi->pos.y, poi->pos.z, roll));
 			return;
 		}
 		// No POI available -- fallback dwell, then a fresh roll.
-		s_rerollPoiFail++; recordActOutcome(ActOutcome::PoiFail);
+		s_rerollPoiFail++;
+		recordActOutcome(ActOutcome::PoiFail);
 		rerollFallbackDwell(bot, "poi_none");
 		return;
 	}
@@ -3273,34 +3521,44 @@ void BotEngine::doActivityReroll(BotState& bot) {
 		if (bot.huntCooldownUntil > OTSYS_TIME()) {
 			// Unreachable in practice: wHunt is zeroed above while the cooldown is live, so this
 			// bin cannot be rolled. Kept as a belt-and-braces guard.
-			castLog(bot, fmt::format("REROLL: Hunt on cooldown ({}s left)",
-				(bot.huntCooldownUntil - OTSYS_TIME()) / 1000));
+			castLog(bot, fmt::format("REROLL: Hunt on cooldown ({}s left)", (bot.huntCooldownUntil - OTSYS_TIME()) / 1000));
 		} else if (tryStartHunt(bot)) {
-			s_rerollHunt++; recordActOutcome(ActOutcome::Hunt);
+			s_rerollHunt++;
+			recordActOutcome(ActOutcome::Hunt);
 			castLog(bot, fmt::format("REROLL: Starting hunt (roll={})", roll));
 			return;
 		} else if (bot.hibernated && virtualTryStartHunt(bot)) {
 			// Live tryStartHunt requires a Player; for hibernated bots, fall through to the
 			// virtual variant so they keep starting fresh hunts after completing prior ones.
-			s_rerollHunt++; recordActOutcome(ActOutcome::Hunt);
+			s_rerollHunt++;
+			recordActOutcome(ActOutcome::Hunt);
 			return;
 		} else {
 			// Count eligible vs reserved for diagnostic cast log
-			s_rerollHuntFail++; recordActOutcome(ActOutcome::HuntFail);
+			s_rerollHuntFail++;
+			recordActOutcome(ActOutcome::HuntFail);
 			int eligible = 0, reserved = 0;
 			std::string wantedCat = bot.isQuestBot ? "quest" : "hunt";
-			for (const auto& s : huntScripts_) {
-				if (!s.enabled || s.patrolWaypoints.empty()) continue;
-				if (s.scriptCategory != wantedCat) continue;
-				if (s.levelMin > 0 && level < static_cast<int32_t>(s.levelMin)) continue;
-				if (s.levelMax > 0 && level > static_cast<int32_t>(s.levelMax)) continue;
+			for (const auto &s : huntScripts_) {
+				if (!s.enabled || s.patrolWaypoints.empty()) {
+					continue;
+				}
+				if (s.scriptCategory != wantedCat) {
+					continue;
+				}
+				if (s.levelMin > 0 && level < static_cast<int32_t>(s.levelMin)) {
+					continue;
+				}
+				if (s.levelMax > 0 && level > static_cast<int32_t>(s.levelMax)) {
+					continue;
+				}
 				// Empty targetNames is allowed — bot attacks all monsters during PATROLLING
 				eligible++;
-				if (activeHunts_.count(s.id) || (!s.spawnGroup.empty() && activeSpawnGroups_.count(s.spawnGroup)) || isScriptPlayerClaimed(s.id, s.spawnGroup))
+				if (activeHunts_.count(s.id) || (!s.spawnGroup.empty() && activeSpawnGroups_.count(s.spawnGroup)) || isScriptPlayerClaimed(s.id, s.spawnGroup)) {
 					reserved++; // include player-claimed scripts so "free=N" telemetry isn't overstated (NB6)
+				}
 			}
-			castLog(bot, fmt::format("REROLL: No hunt available (eligible={}, reserved={}, free={})",
-				eligible, reserved, eligible - reserved));
+			castLog(bot, fmt::format("REROLL: No hunt available (eligible={}, reserved={}, free={})", eligible, reserved, eligible - reserved));
 		}
 		// The hunt-script pool is a FINITE RESERVATION (221 scripts, one bot each, held 2-3h), so
 		// this failure is routine rather than exceptional. Take the fallback dwell and return.
@@ -3319,22 +3577,20 @@ void BotEngine::doActivityReroll(BotState& bot) {
 		if (roll <= cumulative) {
 			bool onCooldown = bot.huntCooldownUntil > OTSYS_TIME();
 			if (!onCooldown && tryStartPartyHunt(bot)) {
-				s_rerollParty++; recordActOutcome(ActOutcome::Party);
-				castLog(bot, fmt::format("REROLL: Starting PARTY HUNT (roll={}, range={}-{})",
-					roll, cumulative - wParty + 1, cumulative));
+				s_rerollParty++;
+				recordActOutcome(ActOutcome::Party);
+				castLog(bot, fmt::format("REROLL: Starting PARTY HUNT (roll={}, range={}-{})", roll, cumulative - wParty + 1, cumulative));
 				return;
 			}
 			// Party hunt failed — fall through to travel. Log unconditionally so we can measure the
 			// gap between bots hitting the window and parties forming. Vocation is logged so the
 			// post-change miss-rate can be attributed per vocation.
 			auto p = bot.getPlayer();
-			g_logger().info("[BotEngine] PARTYHUNT-WINDOW: '{}' (voc={}) rolled into party window (roll={} range={}-{}) but did not form (onCooldown={}, hibernated={})",
-				p ? p->getName() : bot.name, getBaseVocation(bot.vocationId), roll,
-				cumulative - wParty + 1, cumulative,
-				onCooldown, !p);
+			g_logger().info("[BotEngine] PARTYHUNT-WINDOW: '{}' (voc={}) rolled into party window (roll={} range={}-{}) but did not form (onCooldown={}, hibernated={})", p ? p->getName() : bot.name, getBaseVocation(bot.vocationId), roll, cumulative - wParty + 1, cumulative, onCooldown, !p);
 			// Same reasoning as HUNT: the party cap is a finite pool of bot-slots, so refusal is
 			// the common case, not an error. Dwell rather than donating the share to TRAVEL.
-			s_rerollPartyFail++; recordActOutcome(ActOutcome::PartyFail);
+			s_rerollPartyFail++;
+			recordActOutcome(ActOutcome::PartyFail);
 			rerollFallbackDwell(bot, "party_refused");
 			return;
 		}
@@ -3350,16 +3606,17 @@ void BotEngine::doActivityReroll(BotState& bot) {
 		// hibernated bots and the realised city-walk rate across the whole population is far
 		// below the configured percentage. Documented on the key itself.
 		if (uniform_random(1, 100) <= static_cast<int32_t>(cm.getNumber(BOT_TRAVEL_CITY_WALK_PCT))
-			&& tryStartCityWalk(bot)) {
-			s_rerollCityWalk++; recordActOutcome(ActOutcome::CityWalk);
+		    && tryStartCityWalk(bot)) {
+			s_rerollCityWalk++;
+			recordActOutcome(ActOutcome::CityWalk);
 			castLog(bot, fmt::format("REROLL: City walk (roll={}, range={}-100)", roll, cumulative + 1));
 			return;
 		}
 
-		auto& dests = getTravelDestinations();
+		auto &dests = getTravelDestinations();
 		auto destIt = dests.find(bot.townId);
 		if (destIt != dests.end() && !destIt->second.empty()) {
-			auto& destinations = destIt->second;
+			auto &destinations = destIt->second;
 			uint32_t destTownId;
 			int32_t destDist = -1;
 			// Player-proximity travel-destination weighting (2026-06-15): for hibernated bots,
@@ -3381,27 +3638,34 @@ void BotEngine::doActivityReroll(BotState& bot) {
 				// an unavailable activity. Only genuinely having nowhere to go is a failure.
 				std::vector<uint32_t> away;
 				away.reserve(destinations.size());
-				for (uint32_t d : destinations) { if (d != bot.townId) away.push_back(d); }
+				for (uint32_t d : destinations) {
+					if (d != bot.townId) {
+						away.push_back(d);
+					}
+				}
 				destTownId = away.empty()
 					? bot.townId
 					: away[uniform_random(0, static_cast<int32_t>(away.size()) - 1)];
 			}
 			if (destTownId != bot.townId) {
-				s_rerollTravel++; recordActOutcome(ActOutcome::Travel);
-				if (proxTravel) recordProxSelection(destDist, "travel", bot.guid, fmt::format("town {}", destTownId));
+				s_rerollTravel++;
+				recordActOutcome(ActOutcome::Travel);
+				if (proxTravel) {
+					recordProxSelection(destDist, "travel", bot.guid, fmt::format("town {}", destTownId));
+				}
 				auto nameIt = travelTownNames_.find(destTownId);
 				std::string destName = (nameIt != travelTownNames_.end()) ? nameIt->second
-					: fmt::format("town {}", destTownId);
+																		  : fmt::format("town {}", destTownId);
 				startTravel(bot, destTownId);
-				castLog(bot, fmt::format("REROLL: Traveling to {} (roll={}, range={}-100)",
-					destName, roll, cumulative + 1));
+				castLog(bot, fmt::format("REROLL: Traveling to {} (roll={}, range={}-100)", destName, roll, cumulative + 1));
 				return;
 			} else {
 				s_rerollTravelSame++;
 			}
 		}
 		// Nowhere to travel from this town -- fallback dwell, fresh roll next time.
-		s_rerollTravelFail++; recordActOutcome(ActOutcome::TravelFail);
+		s_rerollTravelFail++;
+		recordActOutcome(ActOutcome::TravelFail);
 		rerollFallbackDwell(bot, "travel_none");
 		return;
 	}
@@ -3409,7 +3673,8 @@ void BotEngine::doActivityReroll(BotState& bot) {
 	// Rounding guard. Integer percentages can leave `roll` one past the last cumulative bound
 	// when a table has been normalised. Never fall out of this function silently: that would
 	// leave the bot with no activity AND no dwell, frozen until the cooldown expires.
-	s_rerollRoundingTail++; recordActOutcome(ActOutcome::RoundingTail);
+	s_rerollRoundingTail++;
+	recordActOutcome(ActOutcome::RoundingTail);
 	rerollFallbackDwell(bot, "rounding_tail");
 }
 
@@ -3421,27 +3686,33 @@ void BotEngine::doActivityReroll(BotState& bot) {
 // unreachable. This keeps it moving in non-PZ space (turn-in-place / short walks to a nearby
 // non-PZ tile) until the lock clears. Returns true if it consumed the tick (caller skips the rest
 // of doIdle/doDwelling so we don't fight the walk).
-bool BotEngine::handlePzRoam(BotState& bot) {
-	if (!g_configManager().getBoolean(BOT_PZROAM_ENABLE)) return false;
+bool BotEngine::handlePzRoam(BotState &bot) {
+	if (!g_configManager().getBoolean(BOT_PZROAM_ENABLE)) {
+		return false;
+	}
 	auto player = bot.getPlayer();
-	if (!player || !player->isPzLocked()) return false;
+	if (!player || !player->isPzLocked()) {
+		return false;
+	}
 
 	// Don't interfere with an active errand/walk/floor-change — but DO own the tick while
 	// pz-locked so depot-locker / activity-reroll idle logic doesn't try to route into a PZ.
-	if (bot.hasWalkTarget || bot.followingCityRoute || bot.fcState != FloorChangeState::NONE) return false;
-	if (!player->listWalkDir.empty()) return true; // let the current mill-around walk finish
+	if (bot.hasWalkTarget || bot.followingCityRoute || bot.fcState != FloorChangeState::NONE) {
+		return false;
+	}
+	if (!player->listWalkDir.empty()) {
+		return true; // let the current mill-around walk finish
+	}
 
 	int64_t now = OTSYS_TIME();
-	auto& next = s_pzRoamNextTime[bot.guid];
+	auto &next = s_pzRoamNextTime[bot.guid];
 	if (next == 0 || now < next) {
 		if (next == 0) {
-			next = now + uniform_random(g_configManager().getNumber(BOT_PZROAM_INTERVAL_MIN_SEC),
-									   g_configManager().getNumber(BOT_PZROAM_INTERVAL_MAX_SEC)) * 1000LL;
+			next = now + uniform_random(g_configManager().getNumber(BOT_PZROAM_INTERVAL_MIN_SEC), g_configManager().getNumber(BOT_PZROAM_INTERVAL_MAX_SEC)) * 1000LL;
 		}
 		return true; // waiting between actions — hold the tick
 	}
-	next = now + uniform_random(g_configManager().getNumber(BOT_PZROAM_INTERVAL_MIN_SEC),
-							   g_configManager().getNumber(BOT_PZROAM_INTERVAL_MAX_SEC)) * 1000LL;
+	next = now + uniform_random(g_configManager().getNumber(BOT_PZROAM_INTERVAL_MIN_SEC), g_configManager().getNumber(BOT_PZROAM_INTERVAL_MAX_SEC)) * 1000LL;
 
 	int32_t stayPct = static_cast<int32_t>(g_configManager().getNumber(BOT_PZROAM_STAY_PCT));
 	if (uniform_random(1, 100) <= stayPct) {
@@ -3459,7 +3730,6 @@ bool BotEngine::handlePzRoam(BotState& bot) {
 	}
 	return true;
 }
-
 
 // ============================================================================
 // Spectator cache (Gesior b_possible_targets pattern, 2026-05-27)
@@ -3479,9 +3749,12 @@ bool BotEngine::handlePzRoam(BotState& bot) {
 // must NOT use this cache: monsters may have moved within the window and the
 // damage calculation needs exact positions at cast time.
 
-void BotEngine::refreshSpectatorCacheIfStale(BotState& bot) {
+void BotEngine::refreshSpectatorCacheIfStale(BotState &bot) {
 	int64_t now = OTSYS_TIME();
-	if (now < bot.cachedSpectatorsExpiry) { botCacheHit(BotCacheId::Spectators); return; }
+	if (now < bot.cachedSpectatorsExpiry) {
+		botCacheHit(BotCacheId::Spectators);
+		return;
+	}
 	const uint64_t specStartUs = botMonoUs(); // Phase 5 instrumentation
 
 	bot.cachedPlayerIds.clear();
@@ -3489,11 +3762,11 @@ void BotEngine::refreshSpectatorCacheIfStale(BotState& bot) {
 
 	// Single scan at the largest range used by selection sites (MONSTER_SCAN_RADIUS).
 	// Sites needing tighter ranges re-check distance against bot.currentPos at use.
-	auto specs = Spectators().find<Creature>(bot.currentPos, false,
-		MONSTER_SCAN_RADIUS_X, MONSTER_SCAN_RADIUS_X,
-		MONSTER_SCAN_RADIUS_Y, MONSTER_SCAN_RADIUS_Y);
-	for (const auto& c : specs) {
-		if (!c || c->isRemoved() || c->getHealth() <= 0) continue;
+	auto specs = Spectators().find<Creature>(bot.currentPos, false, MONSTER_SCAN_RADIUS_X, MONSTER_SCAN_RADIUS_X, MONSTER_SCAN_RADIUS_Y, MONSTER_SCAN_RADIUS_Y);
+	for (const auto &c : specs) {
+		if (!c || c->isRemoved() || c->getHealth() <= 0) {
+			continue;
+		}
 		if (c->getPlayer()) {
 			bot.cachedPlayerIds.push_back(c->getID());
 		} else if (c->getMonster()) {
@@ -3635,8 +3908,7 @@ void BotEngine::tick() {
 			int64_t now_ms = OTSYS_TIME();
 			if (now_ms - s_lastVtDeferWarn > 60000) {
 				s_lastVtDeferWarn = now_ms;
-				g_logger().warn("[VT_DEFER] loadEwma={:.1f}ms (>={}ms threshold) — virtual sim skipped this tick",
-					s_loadEwmaMs, VT_THRESH_SKIP_MS);
+				g_logger().warn("[VT_DEFER] loadEwma={:.1f}ms (>={}ms threshold) — virtual sim skipped this tick", s_loadEwmaMs, VT_THRESH_SKIP_MS);
 			}
 		}
 
@@ -3680,8 +3952,7 @@ void BotEngine::tick() {
 			const bool expired = nowMs >= it->second;
 			const bool ownerOffline = (g_game().getPlayerByGUID(it->first, false) == nullptr);
 			if (expired || ownerOffline) {
-				g_logger().info("[BotEngine] [ROAM] hunt-flag cleared for guid={} reason={}",
-					it->first, expired ? "expired" : "owner-offline");
+				g_logger().info("[BotEngine] [ROAM] hunt-flag cleared for guid={} reason={}", it->first, expired ? "expired" : "owner-offline");
 				it = playerHuntEngaged_.erase(it);
 			} else {
 				++it;
@@ -3691,8 +3962,7 @@ void BotEngine::tick() {
 			bool expired = nowMs >= it->second.expiresAt;
 			bool ownerOffline = (g_game().getPlayerByGUID(it->second.guid, false) == nullptr);
 			if (expired || ownerOffline) {
-				g_logger().info("[BotEngine] CLAIM-RELEASE: script {} owner='{}' reason={}",
-					it->second.scriptId, it->second.ownerName, expired ? "expired" : "owner-offline");
+				g_logger().info("[BotEngine] CLAIM-RELEASE: script {} owner='{}' reason={}", it->second.scriptId, it->second.ownerName, expired ? "expired" : "owner-offline");
 				it = playerClaims_.erase(it);
 			} else {
 				++it;
@@ -3720,23 +3990,42 @@ void BotEngine::tick() {
 		s_lastStateSummary = OTSYS_TIME();
 		int idle = 0, dwell = 0, hunt = 0, travel = 0, combat = 0, party = 0, other = 0;
 		int wrongZ = 0;
-		auto& walkZ = getCityWalkZ();
-		for (auto& b : bots_) {
-			if (!b.active) continue;
+		auto &walkZ = getCityWalkZ();
+		for (auto &b : bots_) {
+			if (!b.active) {
+				continue;
+			}
 			switch (b.state) {
-				case BotAIState::IDLE: idle++; break;
-				case BotAIState::DWELLING: dwell++; break;
-				case BotAIState::HUNTING: hunt++; break;
-				case BotAIState::TRAVELING: travel++; break;
-				case BotAIState::COMBAT: case BotAIState::PK_ATTACK: case BotAIState::FLEEING: combat++; break;
-				case BotAIState::PARTY: party++; break;
-				default: other++; break;
+				case BotAIState::IDLE:
+					idle++;
+					break;
+				case BotAIState::DWELLING:
+					dwell++;
+					break;
+				case BotAIState::HUNTING:
+					hunt++;
+					break;
+				case BotAIState::TRAVELING:
+					travel++;
+					break;
+				case BotAIState::COMBAT:
+				case BotAIState::PK_ATTACK:
+				case BotAIState::FLEEING:
+					combat++;
+					break;
+				case BotAIState::PARTY:
+					party++;
+					break;
+				default:
+					other++;
+					break;
 			}
 			auto wzIt = walkZ.find(b.townId);
-			if (wzIt != walkZ.end() && b.currentPos.z != wzIt->second) wrongZ++;
+			if (wzIt != walkZ.end() && b.currentPos.z != wzIt->second) {
+				wrongZ++;
+			}
 		}
-		g_logger().info("[BotEngine] States: idle={} dwell={} hunt={} travel={} combat={} party={} | wrongZ={} | active={}",
-			idle, dwell, hunt, travel, combat, party, wrongZ, countActiveBots());
+		g_logger().info("[BotEngine] States: idle={} dwell={} hunt={} travel={} combat={} party={} | wrongZ={} | active={}", idle, dwell, hunt, travel, combat, party, wrongZ, countActiveBots());
 
 		// BOT_NAV_REALISM Phase 1: tick-phase distribution (acceptance signal). Steady-state home
 		// for the histogram — guaranteed to have active bots here, unlike loadHuntData.
@@ -3745,8 +4034,7 @@ void BotEngine::tick() {
 		// BOT_NAV_REALISM Phase 10: human-jitter rates (aggregate — per-event logging would
 		// spam at 500 bots). Counters reset each window so this reads as events/5min.
 		if (s_jitterDwellCount > 0 || s_jitterUturnCount > 0 || s_jitterRerollCount > 0) {
-			g_logger().info("[JITTER] dwell={} uturn={} midRouteReroll={} (per 5min)",
-				s_jitterDwellCount, s_jitterUturnCount, s_jitterRerollCount);
+			g_logger().info("[JITTER] dwell={} uturn={} midRouteReroll={} (per 5min)", s_jitterDwellCount, s_jitterUturnCount, s_jitterRerollCount);
 			s_jitterDwellCount = 0;
 			s_jitterUturnCount = 0;
 			s_jitterRerollCount = 0;
@@ -3755,35 +4043,29 @@ void BotEngine::tick() {
 		// often. This is the KPI increment 4 (routing recovery sites through the graph) moves.
 		if (!teleportSites_.empty()) {
 			std::vector<std::pair<std::string, uint32_t>> sites(teleportSites_.begin(), teleportSites_.end());
-			std::sort(sites.begin(), sites.end(),
-				[](const auto& a, const auto& b) { return a.second > b.second; });
+			std::sort(sites.begin(), sites.end(), [](const auto &a, const auto &b) { return a.second > b.second; });
 			std::string line;
 			uint32_t total = 0;
-			for (const auto& [site, n] : sites) {
+			for (const auto &[site, n] : sites) {
 				total += n;
 				if (line.size() < 400) {
 					line += fmt::format(" {}={}", site, n);
 				}
 			}
-			g_logger().info("[NAV_TELEPORT_FALLBACK] total={} sites={} |{} (per 5min)",
-				total, sites.size(), line);
+			g_logger().info("[NAV_TELEPORT_FALLBACK] total={} sites={} |{} (per 5min)", total, sites.size(), line);
 			teleportSites_.clear();
 		}
 		// BOT_NAV_REALISM Phase 8: multi-hop city routes served (each one is a teleport avoided).
 		if (s_arriveDepotCount + s_arriveTempleCount + s_arriveShopCount + s_arriveOtherCount > 0) {
-			g_logger().info("[ARRIVE] depot={} temple={} shop={} other={} fellBackToDepot={}",
-				s_arriveDepotCount, s_arriveTempleCount, s_arriveShopCount, s_arriveOtherCount,
-				s_arriveFallbackCount);
+			g_logger().info("[ARRIVE] depot={} temple={} shop={} other={} fellBackToDepot={}", s_arriveDepotCount, s_arriveTempleCount, s_arriveShopCount, s_arriveOtherCount, s_arriveFallbackCount);
 			s_arriveDepotCount = s_arriveTempleCount = s_arriveShopCount = 0;
 			s_arriveOtherCount = s_arriveFallbackCount = 0;
 		}
 		if (s_routeSpliceRoutes > 0) {
-			g_logger().info("[SPLICE] {} route(s) spliced, {} waypoint(s) removed",
-				s_routeSpliceRoutes, s_routeSpliceWpsSaved);
+			g_logger().info("[SPLICE] {} route(s) spliced, {} waypoint(s) removed", s_routeSpliceRoutes, s_routeSpliceWpsSaved);
 		}
 		if (s_graphMultiHopCount > 0) {
-			g_logger().info("[GRAPH] multiHopRoutes={} avgLegs={} (per 5min)",
-				s_graphMultiHopCount, s_graphHopSum / s_graphMultiHopCount);
+			g_logger().info("[GRAPH] multiHopRoutes={} avgLegs={} (per 5min)", s_graphMultiHopCount, s_graphHopSum / s_graphMultiHopCount);
 			s_graphMultiHopCount = 0;
 			s_graphHopSum = 0;
 		}
@@ -3791,8 +4073,7 @@ void BotEngine::tick() {
 		// counts fallbacks to the legacy greedy scan (graph had no route);
 		// hopFail counts blacklist events (bad edge quarantined + replanned).
 		if (s_zPlanOk > 0 || s_zPlanFail > 0 || s_zHopOk > 0 || s_zHopFail > 0) {
-			g_logger().info("[ZROUTE] planOk={} planFail={} hopOk={} hopFail={} legWalks={} portals={} blacklisted={} (per 5min)",
-				s_zPlanOk, s_zPlanFail, s_zHopOk, s_zHopFail, s_zLegWalks, zGraph_.size(), s_zPortalBlacklist.size());
+			g_logger().info("[ZROUTE] planOk={} planFail={} hopOk={} hopFail={} legWalks={} portals={} blacklisted={} (per 5min)", s_zPlanOk, s_zPlanFail, s_zHopOk, s_zHopFail, s_zLegWalks, zGraph_.size(), s_zPortalBlacklist.size());
 			s_zPlanOk = 0;
 			s_zPlanFail = 0;
 			s_zHopOk = 0;
@@ -3804,10 +4085,8 @@ void BotEngine::tick() {
 		// for the population at large. lastResort should stay 0 — anything else means the
 		// spiral/temple/login tail ran out of options and a bot was placed on a bad tile.
 		if (s_tpSafeRepairs > 0 || s_tpSafeRewinds > 0 || s_tpSafeRefused > 0
-			|| s_tpSafeLastResort > 0 || s_tpSafeWakeRepairs > 0 || s_tpSafeFormationRepairs > 0) {
-			g_logger().info("[TPSAFE] repairs={} rewinds={} refused={} wake={} formation={} lastResort={} (per 5min)",
-				s_tpSafeRepairs, s_tpSafeRewinds, s_tpSafeRefused,
-				s_tpSafeWakeRepairs, s_tpSafeFormationRepairs, s_tpSafeLastResort);
+		    || s_tpSafeLastResort > 0 || s_tpSafeWakeRepairs > 0 || s_tpSafeFormationRepairs > 0) {
+			g_logger().info("[TPSAFE] repairs={} rewinds={} refused={} wake={} formation={} lastResort={} (per 5min)", s_tpSafeRepairs, s_tpSafeRewinds, s_tpSafeRefused, s_tpSafeWakeRepairs, s_tpSafeFormationRepairs, s_tpSafeLastResort);
 			s_tpSafeRepairs = 0;
 			s_tpSafeRewinds = 0;
 			s_tpSafeRefused = 0;
@@ -3820,10 +4099,7 @@ void BotEngine::tick() {
 		// indistinguishable from desync being switched off.
 		if (s_desyncScattered > 0 || s_desyncSuppressed > 0
 		    || s_desyncNearMatched > 0 || s_desyncNearNone > 0) {
-			g_logger().info("[DESYNC] scattered={} avgPhasePct={} suppressed={} nearMatched={} nearNone={} (per 5min)",
-				s_desyncScattered,
-				s_desyncScattered > 0 ? s_desyncPhaseSumPct / s_desyncScattered : 0,
-				s_desyncSuppressed, s_desyncNearMatched, s_desyncNearNone);
+			g_logger().info("[DESYNC] scattered={} avgPhasePct={} suppressed={} nearMatched={} nearNone={} (per 5min)", s_desyncScattered, s_desyncScattered > 0 ? s_desyncPhaseSumPct / s_desyncScattered : 0, s_desyncSuppressed, s_desyncNearMatched, s_desyncNearNone);
 			s_desyncScattered = 0;
 			s_desyncPhaseSumPct = 0;
 			s_desyncSuppressed = 0;
@@ -3833,9 +4109,7 @@ void BotEngine::tick() {
 		// BOT_NAV_REALISM Phase 7: lane-offset engagement (headless verification signal).
 		if (s_laneOffsetUsed > 0 || s_laneCenterFallback > 0) {
 			const uint32_t laneTotal = s_laneOffsetUsed + s_laneCenterFallback;
-			g_logger().info("[LANE] offsetUsed={} centerFallback={} ({}% lane) reserveClash={} (per 5min)",
-				s_laneOffsetUsed, s_laneCenterFallback,
-				laneTotal > 0 ? (s_laneOffsetUsed * 100 / laneTotal) : 0, s_laneReserveClash);
+			g_logger().info("[LANE] offsetUsed={} centerFallback={} ({}% lane) reserveClash={} (per 5min)", s_laneOffsetUsed, s_laneCenterFallback, laneTotal > 0 ? (s_laneOffsetUsed * 100 / laneTotal) : 0, s_laneReserveClash);
 			s_laneOffsetUsed = 0;
 			s_laneCenterFallback = 0;
 			s_laneReserveClash = 0;
@@ -3851,17 +4125,13 @@ void BotEngine::tick() {
 				+ s_rerollHunt + s_rerollHuntFail + s_rerollParty + s_rerollPartyFail
 				+ s_rerollTravel + s_rerollCityWalk + s_rerollTravelFail + s_rerollRoundingTail;
 			g_logger().info("[BotEngine] REROLL:{} total={} accounted={} | dwell={} poi={} poiFail={} "
-				"hunt={} huntFail={} party={} partyFail={} travel={} cityWalk={} travelFail={} "
-				"roundTail={} | ineligible: hunt={} party={} pz={}",
-				activityTableStatusSuffix(),
-				s_rerollTotal, accounted,
-				s_rerollDwell, s_rerollPoi, s_rerollPoiFail,
-				s_rerollHunt, s_rerollHuntFail, s_rerollParty, s_rerollPartyFail,
-				s_rerollTravel, s_rerollCityWalk, s_rerollTravelFail, s_rerollRoundingTail,
-				s_rerollIneligHunt, s_rerollIneligParty, s_rerollIneligPz);
+			                "hunt={} huntFail={} party={} partyFail={} travel={} cityWalk={} travelFail={} "
+			                "roundTail={} | ineligible: hunt={} party={} pz={}",
+			                activityTableStatusSuffix(), s_rerollTotal, accounted, s_rerollDwell, s_rerollPoi, s_rerollPoiFail, s_rerollHunt, s_rerollHuntFail, s_rerollParty, s_rerollPartyFail, s_rerollTravel, s_rerollCityWalk, s_rerollTravelFail, s_rerollRoundingTail, s_rerollIneligHunt, s_rerollIneligParty, s_rerollIneligPz);
 			if (accounted != s_rerollTotal) {
 				g_logger().warn("[BotEngine] REROLL: {} of {} rerolls unaccounted -- a terminal "
-					"path is missing its counter", s_rerollTotal - accounted, s_rerollTotal);
+				                "path is missing its counter",
+				                s_rerollTotal - accounted, s_rerollTotal);
 			}
 			s_rerollTotal = s_rerollDwell = s_rerollPoi = s_rerollPoiFail = 0;
 			s_rerollHunt = s_rerollHuntFail = s_rerollTravel = s_rerollTravelSame = s_rerollCityWalk = 0;
@@ -3873,40 +4143,58 @@ void BotEngine::tick() {
 		int idleDiag = 0;
 		int idleHuntCD = 0, idleHasWalk = 0, idleFollowRoute = 0, idleHuntSet = 0, idleTravelSet = 0, idleStopCD = 0, idleRerollCD = 0;
 		int idleWalking = 0, idleDepot = 0, idleDepotReroll = 0, idlePending = 0, idleFc = 0;
-		for (auto& b : bots_) {
-			if (!b.active || b.state != BotAIState::IDLE) continue;
+		for (auto &b : bots_) {
+			if (!b.active || b.state != BotAIState::IDLE) {
+				continue;
+			}
 			bool huntCD = b.huntCooldownUntil > OTSYS_TIME();
 			bool rerollCD = b.nextRerollTime > OTSYS_TIME();
-			if (huntCD) idleHuntCD++;
-			if (b.hasWalkTarget) idleHasWalk++;
-			if (b.followingCityRoute) idleFollowRoute++;
-			if (b.huntScriptId > 0) idleHuntSet++;
-			if (b.travelDestTownId > 0) idleTravelSet++;
-			if (b.stopCooldownUntil > OTSYS_TIME()) idleStopCD++;
-			if (rerollCD) idleRerollCD++;
+			if (huntCD) {
+				idleHuntCD++;
+			}
+			if (b.hasWalkTarget) {
+				idleHasWalk++;
+			}
+			if (b.followingCityRoute) {
+				idleFollowRoute++;
+			}
+			if (b.huntScriptId > 0) {
+				idleHuntSet++;
+			}
+			if (b.travelDestTownId > 0) {
+				idleTravelSet++;
+			}
+			if (b.stopCooldownUntil > OTSYS_TIME()) {
+				idleStopCD++;
+			}
+			if (rerollCD) {
+				idleRerollCD++;
+			}
 			auto p = b.getPlayer();
-			if (p && !p->listWalkDir.empty()) idleWalking++;
-			if (b.hasDepotTarget) idleDepot++;
-			if (s_depotLockerRerollTime.count(b.guid)) idleDepotReroll++;
-			if (!b.pendingNavDest.empty()) idlePending++;
-			if (b.fcState != FloorChangeState::NONE) idleFc++;
+			if (p && !p->listWalkDir.empty()) {
+				idleWalking++;
+			}
+			if (b.hasDepotTarget) {
+				idleDepot++;
+			}
+			if (s_depotLockerRerollTime.count(b.guid)) {
+				idleDepotReroll++;
+			}
+			if (!b.pendingNavDest.empty()) {
+				idlePending++;
+			}
+			if (b.fcState != FloorChangeState::NONE) {
+				idleFc++;
+			}
 			if (idleDiag < 5) {
 				std::string name = p ? p->getName() : "?";
 				int walkQ = p ? static_cast<int>(p->listWalkDir.size()) : 0;
-				g_logger().info("[BotEngine] IDLE_DIAG: {} town={} z={} walkZ={} huntCD={}s rerollCD={}s hasWalk={} route={} walkQ={} depot={} fc={}",
-					name, b.townId, b.currentPos.z,
-					walkZ.count(b.townId) ? walkZ.at(b.townId) : 0,
-					huntCD ? (b.huntCooldownUntil - OTSYS_TIME()) / 1000 : 0,
-					rerollCD ? (b.nextRerollTime - OTSYS_TIME()) / 1000 : 0,
-					b.hasWalkTarget ? 1 : 0, b.followingCityRoute ? 1 : 0,
-					walkQ, b.hasDepotTarget ? 1 : 0, static_cast<int>(b.fcState));
+				g_logger().info("[BotEngine] IDLE_DIAG: {} town={} z={} walkZ={} huntCD={}s rerollCD={}s hasWalk={} route={} walkQ={} depot={} fc={}", name, b.townId, b.currentPos.z, walkZ.count(b.townId) ? walkZ.at(b.townId) : 0, huntCD ? (b.huntCooldownUntil - OTSYS_TIME()) / 1000 : 0, rerollCD ? (b.nextRerollTime - OTSYS_TIME()) / 1000 : 0, b.hasWalkTarget ? 1 : 0, b.followingCityRoute ? 1 : 0, walkQ, b.hasDepotTarget ? 1 : 0, static_cast<int>(b.fcState));
 			}
 			idleDiag++;
 		}
 		if (idle > 0) {
-			g_logger().info("[BotEngine] IDLE_SUMMARY: huntCD={} hasWalk={} route={} walking={} depot={} depotReroll={} pending={} fc={} rerollCD={} | unblocked={}",
-				idleHuntCD, idleHasWalk, idleFollowRoute, idleWalking, idleDepot, idleDepotReroll, idlePending, idleFc, idleRerollCD,
-				idle - idleHuntCD - idleHasWalk - idleFollowRoute - idleWalking - idleDepot - idleDepotReroll - idlePending - idleFc - idleRerollCD);
+			g_logger().info("[BotEngine] IDLE_SUMMARY: huntCD={} hasWalk={} route={} walking={} depot={} depotReroll={} pending={} fc={} rerollCD={} | unblocked={}", idleHuntCD, idleHasWalk, idleFollowRoute, idleWalking, idleDepot, idleDepotReroll, idlePending, idleFc, idleRerollCD, idle - idleHuntCD - idleHasWalk - idleFollowRoute - idleWalking - idleDepot - idleDepotReroll - idlePending - idleFc - idleRerollCD);
 		}
 
 		// 2026-05-27: temple-accumulation diagnostic. User reported bots clustering
@@ -3916,28 +4204,33 @@ void BotEngine::tick() {
 		// Reports towns with >=3 clustered bots so we can correlate clusters with the
 		// "many bots in same area" lag observed when teleporting in.
 		std::unordered_map<uint32_t, std::pair<int, int>> templeBots; // townId -> (awakeCount, hibCount)
-		for (auto& b : bots_) {
-			if (!b.active) continue;
+		for (auto &b : bots_) {
+			if (!b.active) {
+				continue;
+			}
 			auto town = g_game().map.towns.getTown(b.townId);
-			if (!town) continue;
+			if (!town) {
+				continue;
+			}
 			auto tpos = town->getTemplePosition();
 			int32_t dx = std::abs(static_cast<int32_t>(b.currentPos.x) - static_cast<int32_t>(tpos.x));
 			int32_t dy = std::abs(static_cast<int32_t>(b.currentPos.y) - static_cast<int32_t>(tpos.y));
 			int32_t dz = std::abs(static_cast<int32_t>(b.currentPos.z) - static_cast<int32_t>(tpos.z));
 			if (dx <= 15 && dy <= 15 && dz <= 1) {
-				auto& counts = templeBots[b.townId];
-				if (b.hibernated) counts.second++;
-				else counts.first++;
+				auto &counts = templeBots[b.townId];
+				if (b.hibernated) {
+					counts.second++;
+				} else {
+					counts.first++;
+				}
 			}
 		}
-		for (auto& [townId, counts] : templeBots) {
+		for (auto &[townId, counts] : templeBots) {
 			int total = counts.first + counts.second;
 			if (total >= 3) {
 				auto town = g_game().map.towns.getTown(townId);
-				auto tpos = town ? town->getTemplePosition() : Position(0,0,0);
-				g_logger().info("[TEMPLE_ACCUM] town={} ({}) temple=({},{},{}) within15: awake={} hib={} total={}",
-					townId, town ? town->getName() : "?", tpos.x, tpos.y, tpos.z,
-					counts.first, counts.second, total);
+				auto tpos = town ? town->getTemplePosition() : Position(0, 0, 0);
+				g_logger().info("[TEMPLE_ACCUM] town={} ({}) temple=({},{},{}) within15: awake={} hib={} total={}", townId, town ? town->getName() : "?", tpos.x, tpos.y, tpos.z, counts.first, counts.second, total);
 			}
 		}
 	}
@@ -3946,12 +4239,18 @@ void BotEngine::tick() {
 	static uint32_t s_viewerCheckCounter = 0;
 	if (++s_viewerCheckCounter >= 50) {
 		s_viewerCheckCounter = 0;
-		for (auto& bot : bots_) {
-			if (!bot.active) continue;
-			if (bot.verboseLogManual) continue; // don't override manual setting
+		for (auto &bot : bots_) {
+			if (!bot.active) {
+				continue;
+			}
+			if (bot.verboseLogManual) {
+				continue; // don't override manual setting
+			}
 
 			auto player = bot.getPlayer();
-			if (!player) continue;
+			if (!player) {
+				continue;
+			}
 
 			// REAL viewers only: a perf-harness probe bot must never switch the debug
 			// firehose on for itself -- the journal I/O would dominate the very tick it
@@ -3964,7 +4263,7 @@ void BotEngine::tick() {
 	static int64_t s_lastDoorCleanup = 0;
 	if (OTSYS_TIME() - s_lastDoorCleanup > 60000) {
 		s_lastDoorCleanup = OTSYS_TIME();
-		std::erase_if(s_failedDoors, [](const auto& pair) {
+		std::erase_if(s_failedDoors, [](const auto &pair) {
 			return OTSYS_TIME() - pair.second > DOOR_RETRY_COOLDOWN_MS;
 		});
 	}
@@ -4007,12 +4306,17 @@ void BotEngine::tick() {
 	int jitter_awakeCount = 0;
 	int jitter_hibCount = 0;
 	const uint64_t perf_botLoopStartUs = botMonoUs();
-	for (auto& bot : bots_) {
-		if (!bot.active) continue;
+	for (auto &bot : bots_) {
+		if (!bot.active) {
+			continue;
+		}
 		// Hibernated bots have active=true (so the scheduler treats them as in-population
 		// and doesn't try to re-activate them) but are skipped by tick + heal entirely
 		// because their Player object is destroyed.
-		if (bot.hibernated) { jitter_hibCount++; continue; }
+		if (bot.hibernated) {
+			jitter_hibCount++;
+			continue;
+		}
 		jitter_awakeCount++;
 		bot.tickCounter++;
 
@@ -4082,7 +4386,9 @@ void BotEngine::tick() {
 			}
 		}
 
-		if (bot.aiPaused) continue; // skip AI state machine; heal above still runs
+		if (bot.aiPaused) {
+			continue; // skip AI state machine; heal above still runs
+		}
 
 		// Wake-stagger gate: freshly-woken bots skip AI for N ticks (heal already ran).
 		// Spreads the post-wake AI burst across multiple dispatcher windows so 13
@@ -4096,7 +4402,7 @@ void BotEngine::tick() {
 		// anti-cascade mechanism; this only removes the post-quiet jitter.
 		if (bot.wakeQuietTicks > 0) {
 			if (--bot.wakeQuietTicks > 0) {
-				continue;  // still quiet
+				continue; // still quiet
 			}
 			// guid-phased (Phase 1): the fall-through still forces the immediate first AI tick;
 			// this value only sets the SUBSEQUENT cadence phase so woken bots don't collide.
@@ -4139,9 +4445,7 @@ void BotEngine::tick() {
 		static int64_t s_lastBudgetLog = 0;
 		if (OTSYS_TIME() - s_lastBudgetLog > 30000) {
 			s_lastBudgetLog = OTSYS_TIME();
-			g_logger().info("[BUDGET] tier={} ewma={:.1f}ms served={} deferred={} observedExempt={}",
-				s_loadEwmaMs >= 60.0 ? "high" : "mid", s_loadEwmaMs,
-				budgetServed, budgetDeferred, budgetObservedExempt);
+			g_logger().info("[BUDGET] tier={} ewma={:.1f}ms served={} deferred={} observedExempt={}", s_loadEwmaMs >= 60.0 ? "high" : "mid", s_loadEwmaMs, budgetServed, budgetDeferred, budgetObservedExempt);
 		}
 	}
 
@@ -4165,7 +4469,7 @@ void BotEngine::tick() {
 	// Everything here is arithmetic on values the tick already computed, plus one CPU-clock
 	// read, so the instrument costs far less than the noise it measures.
 	{
-		auto& perf = botPerf_;
+		auto &perf = botPerf_;
 		perf.ticks++;
 		const int64_t bodyCpuUs = static_cast<int64_t>(botThreadCpuUs() - perf_cpuStartUs);
 		perf.bodyWall.addUs(jitter_tickBody * 1000);
@@ -4183,16 +4487,21 @@ void BotEngine::tick() {
 		perf.budgetServed += budgetServed;
 		perf.budgetDeferred += budgetDeferred;
 		perf.budgetObservedExempt += budgetObservedExempt;
-		if (jitter_tickBody > 150) { perf.tickSlowCrossings++; }
-		if (jitter_tickGap > 500) { perf.gapSlowCrossings++; }
+		if (jitter_tickBody > 150) {
+			perf.tickSlowCrossings++;
+		}
+		if (jitter_tickGap > 500) {
+			perf.gapSlowCrossings++;
+		}
 
 		// Worst-tick register: which phase dominated this tick's wall time.
 		size_t domIdx = 0;
 		for (size_t i = 1; i < static_cast<size_t>(BotTickPhase::COUNT); i++) {
-			if (perf_phaseUs[i] > perf_phaseUs[domIdx]) { domIdx = i; }
+			if (perf_phaseUs[i] > perf_phaseUs[domIdx]) {
+				domIdx = i;
+			}
 		}
-		perf.noteWorst(jitter_tickBody, bodyCpuUs / 1000, static_cast<uint8_t>(domIdx),
-			perf_phaseUs[domIdx] / 1000, static_cast<uint32_t>(jitter_awakeCount));
+		perf.noteWorst(jitter_tickBody, bodyCpuUs / 1000, static_cast<uint8_t>(domIdx), perf_phaseUs[domIdx] / 1000, static_cast<uint32_t>(jitter_awakeCount));
 
 		// Gauges at ~1Hz. Cheap, and the harness needs the population shape a window ran under
 		// to know whether two runs are even comparable.
@@ -4203,8 +4512,10 @@ void BotEngine::tick() {
 			perf.gaugeAnchors = static_cast<uint32_t>(currentAnchors_.size());
 			perf.gaugeProbes = static_cast<uint32_t>(s_probeBots.size());
 			uint32_t realPlayers = 0;
-			for (const auto& [pid, pl] : g_game().getPlayers()) {
-				if (pl && !pl->isBotPlayer()) { realPlayers++; }
+			for (const auto &[pid, pl] : g_game().getPlayers()) {
+				if (pl && !pl->isBotPlayer()) {
+					realPlayers++;
+				}
 			}
 			perf.gaugeRealPlayers = realPlayers;
 		}
@@ -4226,28 +4537,25 @@ void BotEngine::tick() {
 		// Prune first, then report: an entry is only cleared when its bot's plan passes the gate,
 		// so hibernated bots would otherwise be counted as "currently deferring" forever.
 		const int64_t staleBefore = OTSYS_TIME() - Z_DEFER_STALE_MS;
-		std::erase_if(s_zPlanDeferStreak, [staleBefore](const auto& kv) {
+		std::erase_if(s_zPlanDeferStreak, [staleBefore](const auto &kv) {
 			return kv.second.lastMs < staleBefore;
 		});
 		// Worst streak is reported over the LIVE set, so it decays instead of pinning forever on
 		// a bot that hibernated hours ago.
 		uint32_t liveWorst = 0, liveWorstGuid = 0;
-		for (const auto& [g, st] : s_zPlanDeferStreak) {
+		for (const auto &[g, st] : s_zPlanDeferStreak) {
 			if (st.count > liveWorst) {
 				liveWorst = st.count;
 				liveWorstGuid = g;
 			}
 		}
 		g_logger().info("[ZPLAN_DEFER] {} deferred (budget {}ms), worst streak {} guid={} (peak {}), "
-			"{} deferring now",
-			s_zPlanDeferrals, Z_PLAN_TICK_BUDGET_MS, liveWorst, liveWorstGuid,
-			s_zPlanDeferWorstStreak, s_zPlanDeferStreak.size());
+		                "{} deferring now",
+		                s_zPlanDeferrals, Z_PLAN_TICK_BUDGET_MS, liveWorst, liveWorstGuid, s_zPlanDeferWorstStreak, s_zPlanDeferStreak.size());
 	}
 
 	if (jitter_tickBody > 150) {
-		g_logger().warn("[TICK_SLOW] body={}ms gap={}ms vt={}ms fne={}ms awake={} hib={} ewma={:.1f}ms",
-			jitter_tickBody, jitter_tickGap, jitter_virtualTickMs, jitter_fneMs,
-			jitter_awakeCount, jitter_hibCount, s_loadEwmaMs);
+		g_logger().warn("[TICK_SLOW] body={}ms gap={}ms vt={}ms fne={}ms awake={} hib={} ewma={:.1f}ms", jitter_tickBody, jitter_tickGap, jitter_virtualTickMs, jitter_fneMs, jitter_awakeCount, jitter_hibCount, s_loadEwmaMs);
 	}
 	// Threshold 200ms → 500ms (2026-05-26 PERF_INVESTIGATION findings):
 	// Empirical observation at bots=0 + Legolas active combat + bots=2 23-hour
@@ -4259,9 +4567,7 @@ void BotEngine::tick() {
 	// actually user-visible (the ≥1s events). 500ms threshold is the new
 	// signal-to-noise floor.
 	if (jitter_tickGap > 500) {
-		g_logger().warn("[GAP_SLOW] gap={}ms body={}ms vt={}ms fne={}ms awake={} hib={} ewma={:.1f}ms",
-			jitter_tickGap, jitter_tickBody, jitter_virtualTickMs, jitter_fneMs,
-			jitter_awakeCount, jitter_hibCount, s_loadEwmaMs);
+		g_logger().warn("[GAP_SLOW] gap={}ms body={}ms vt={}ms fne={}ms awake={} hib={} ewma={:.1f}ms", jitter_tickGap, jitter_tickBody, jitter_virtualTickMs, jitter_fneMs, jitter_awakeCount, jitter_hibCount, s_loadEwmaMs);
 	}
 }
 
@@ -4269,7 +4575,7 @@ void BotEngine::tick() {
 // Per-bot processing
 // ============================================================================
 
-void BotEngine::processBot(BotState& bot) {
+void BotEngine::processBot(BotState &bot) {
 	// JITTER DIAGNOSTIC: per-bot timing. Threshold 10ms. RAII covers early returns below.
 	struct ProcTimer {
 		int64_t start;
@@ -4278,12 +4584,11 @@ void BotEngine::processBot(BotState& bot) {
 		~ProcTimer() {
 			int64_t dt = botMonoMs() - start;
 			if (dt > 10) {
-				g_logger().warn("[PROCBOT_SLOW] guid={} name={} duration={}ms",
-					guid, name, dt);
+				g_logger().warn("[PROCBOT_SLOW] guid={} name={} duration={}ms", guid, name, dt);
 			}
 		}
 	};
-	ProcTimer jitter_p{botMonoMs(), bot.guid, bot.name};
+	ProcTimer jitter_p { botMonoMs(), bot.guid, bot.name };
 
 	// MANUAL CONTROL MODE — only command-driven actions are processed.
 	// No autonomous decisions (no random hunts, PK, vigilante, chat, etc.)
@@ -4298,15 +4603,10 @@ void BotEngine::processBot(BotState& bot) {
 		static std::unordered_map<uint32_t, int64_t> s_lastDeactLog;
 		int64_t now = OTSYS_TIME();
 		auto &lastLog = s_lastDeactLog[bot.guid];
-		if (now - lastLog > 10000) {  // once per 10s per bot, max
+		if (now - lastLog > 10000) { // once per 10s per bot, max
 			lastLog = now;
 			auto gamePlayer = g_game().getPlayerByName(bot.name);
-			g_logger().warn("[DEACT_DIAG] {} (guid={}): player=null path. g_game lookup={} hibernated={} state={} pos=({},{},{}) town={}",
-				bot.name, bot.guid,
-				gamePlayer ? (gamePlayer->isRemoved() ? "found_removed" : "found_alive") : "not_found",
-				bot.hibernated, static_cast<int>(bot.state),
-				bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
-				bot.townId);
+			g_logger().warn("[DEACT_DIAG] {} (guid={}): player=null path. g_game lookup={} hibernated={} state={} pos=({},{},{}) town={}", bot.name, bot.guid, gamePlayer ? (gamePlayer->isRemoved() ? "found_removed" : "found_alive") : "not_found", bot.hibernated, static_cast<int>(bot.state), bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, bot.townId);
 		}
 		bot.active = false;
 		bot.state = BotAIState::INACTIVE;
@@ -4319,10 +4619,7 @@ void BotEngine::processBot(BotState& bot) {
 		auto &lastLog = s_lastDeactLog2[bot.guid];
 		if (now - lastLog > 10000) {
 			lastLog = now;
-			g_logger().warn("[DEACT_DIAG] {} (guid={}): isRemoved path. pos=({},{},{}) town={} state={} hibernated={}",
-				bot.name, bot.guid,
-				bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
-				bot.townId, static_cast<int>(bot.state), bot.hibernated);
+			g_logger().warn("[DEACT_DIAG] {} (guid={}): isRemoved path. pos=({},{},{}) town={} state={} hibernated={}", bot.name, bot.guid, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, bot.townId, static_cast<int>(bot.state), bot.hibernated);
 		}
 		bot.active = false;
 		bot.state = BotAIState::INACTIVE;
@@ -4337,7 +4634,8 @@ void BotEngine::processBot(BotState& bot) {
 	if (bot.lastPos.x != 0) {
 		int32_t posDiff = std::max(
 			std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(bot.lastPos.x)),
-			std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(bot.lastPos.y)));
+			std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(bot.lastPos.y))
+		);
 		int32_t tickDx = std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(bot.lastPos.x));
 		int32_t tickDy = std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(bot.lastPos.y));
 		int32_t tickDz = std::abs(static_cast<int32_t>(bot.currentPos.z) - static_cast<int32_t>(bot.lastPos.z));
@@ -4355,7 +4653,7 @@ void BotEngine::processBot(BotState& bot) {
 				size_t startCheck = bot.cityRouteIdx > 0 ? bot.cityRouteIdx - 1 : 0;
 				size_t endCheck = std::min(bot.cityRouteIdx + 2, bot.cityRouteWps.size());
 				for (size_t i = startCheck; i < endCheck; i++) {
-					auto& wp = bot.cityRouteWps[i];
+					auto &wp = bot.cityRouteWps[i];
 					if (wp.type == WaypointType::USE_WITH) {
 						// `continue`, NOT `break`. Marking the jump expected keeps the route
 						// (7a30eef3e's purpose) but on its own leaves cityRouteIdx pointing at
@@ -4379,8 +4677,7 @@ void BotEngine::processBot(BotState& bot) {
 				}
 			}
 			// Travel phases that involve boat teleports
-			if (bot.state == BotAIState::TRAVELING &&
-				(bot.travelPhase == "teleported" || bot.travelPhase == "walk_from_boat")) {
+			if (bot.state == BotAIState::TRAVELING && (bot.travelPhase == "teleported" || bot.travelPhase == "walk_from_boat")) {
 				expectedRouteTP = true;
 			}
 			// Hunt-phase waypoints (PATROL/LEAVING/TRAVEL_TO) — same pattern as city route.
@@ -4389,8 +4686,11 @@ void BotEngine::processBot(BotState& bot) {
 			// as expected teleports; auto-advances huntWaypointIdx when applicable.
 			if (!expectedRouteTP && bot.state == BotAIState::HUNTING && bot.huntScriptId > 0) {
 				const HuntScript* huntScript = nullptr;
-				for (const auto& s : huntScripts_) {
-					if (s.id == bot.huntScriptId) { huntScript = &s; break; }
+				for (const auto &s : huntScripts_) {
+					if (s.id == bot.huntScriptId) {
+						huntScript = &s;
+						break;
+					}
 				}
 				if (huntScript) {
 					const std::vector<Waypoint>* huntWps = nullptr;
@@ -4398,7 +4698,8 @@ void BotEngine::processBot(BotState& bot) {
 						huntWps = &huntScript->patrolWaypoints;
 					} else if (bot.huntPhase == HuntPhase::LEAVING) {
 						huntWps = (bot.isRecoveryRoute && !bot.recoveryWaypoints.empty())
-							? &bot.recoveryWaypoints : &huntScript->travelFromWaypoints;
+							? &bot.recoveryWaypoints
+							: &huntScript->travelFromWaypoints;
 					} else if (bot.huntPhase == HuntPhase::TRAVEL_TO) {
 						huntWps = &huntScript->travelToWaypoints;
 					}
@@ -4406,7 +4707,7 @@ void BotEngine::processBot(BotState& bot) {
 						size_t startCheck = bot.huntWaypointIdx > 0 ? bot.huntWaypointIdx - 1 : 0;
 						size_t endCheck = std::min(bot.huntWaypointIdx + 2, huntWps->size());
 						for (size_t i = startCheck; i < endCheck; i++) {
-							auto& wp = (*huntWps)[i];
+							auto &wp = (*huntWps)[i];
 							if (wp.type == WaypointType::USE_WITH) {
 								// Same `break` -> `continue` correction as the city-route scan above,
 								// for the same reason: ab6155a38 documents this block as "mark as
@@ -4457,12 +4758,8 @@ void BotEngine::processBot(BotState& bot) {
 			// this fires only on the rare jump-while-routed case, not on every teleport.
 			if (bot.followingCityRoute && !bot.cityRouteWps.empty()) {
 				g_logger().info("[ROUTETP] {} jump={} tiles ({},{},{})->({},{},{}) expected={} "
-					"routeIdx={}/{} dest='{}' -> route will be {}",
-					player->getName(), posDiff,
-					bot.lastPos.x, bot.lastPos.y, bot.lastPos.z,
-					bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
-					expectedRouteTP ? 1 : 0, bot.cityRouteIdx, bot.cityRouteWps.size(),
-					bot.lastRouteDestination, expectedRouteTP ? "KEPT" : "*** WIPED ***");
+				                "routeIdx={}/{} dest='{}' -> route will be {}",
+				                player->getName(), posDiff, bot.lastPos.x, bot.lastPos.y, bot.lastPos.z, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, expectedRouteTP ? 1 : 0, bot.cityRouteIdx, bot.cityRouteWps.size(), bot.lastRouteDestination, expectedRouteTP ? "KEPT" : "*** WIPED ***");
 			}
 
 			if (expectedRouteTP) {
@@ -4471,8 +4768,7 @@ void BotEngine::processBot(BotState& bot) {
 					player->listWalkDir.clear();
 					player->stopEventWalk();
 				}
-				castLog(bot, fmt::format("ROUTE_TP: Expected {} tile jump (z: {}→{}) from route action",
-					posDiff, bot.lastPos.z, bot.currentPos.z));
+				castLog(bot, fmt::format("ROUTE_TP: Expected {} tile jump (z: {}→{}) from route action", posDiff, bot.lastPos.z, bot.currentPos.z));
 			} else {
 				if (!player->listWalkDir.empty()) {
 					player->listWalkDir.clear();
@@ -4488,8 +4784,7 @@ void BotEngine::processBot(BotState& bot) {
 				}
 				bot.hasFleeTarget = false;
 				bot.fleeDirectional = false;
-				castLog(bot, fmt::format("TELEPORT: Detected {} tile jump (z: {}→{}), cleared walk state",
-					posDiff, bot.lastPos.z, bot.currentPos.z));
+				castLog(bot, fmt::format("TELEPORT: Detected {} tile jump (z: {}→{}), cleared walk state", posDiff, bot.lastPos.z, bot.currentPos.z));
 
 				// Auto-advance past teleport waypoints during PATROLLING/LEAVING/TRAVEL_TO.
 				// Catches "bot was at/near current wp, then server-teleported to a destination
@@ -4509,11 +4804,13 @@ void BotEngine::processBot(BotState& bot) {
 				// preserved (per comment at line 4795) so auto-advance could falsely fire
 				// if bot died near a waypoint. Skip the advance during the offline/chill
 				// window — line 6153 zeroes deathPauseUntil once chill expires.
-				if (bot.state == BotAIState::HUNTING && bot.huntScriptId > 0 &&
-					bot.deathPauseUntil <= OTSYS_TIME()) {
+				if (bot.state == BotAIState::HUNTING && bot.huntScriptId > 0 && bot.deathPauseUntil <= OTSYS_TIME()) {
 					const HuntScript* script = nullptr;
-					for (const auto& s : huntScripts_) {
-						if (s.id == bot.huntScriptId) { script = &s; break; }
+					for (const auto &s : huntScripts_) {
+						if (s.id == bot.huntScriptId) {
+							script = &s;
+							break;
+						}
 					}
 					if (script) {
 						const std::vector<Waypoint>* wps = nullptr;
@@ -4523,19 +4820,19 @@ void BotEngine::processBot(BotState& bot) {
 							phaseName = "PATROL";
 						} else if (bot.huntPhase == HuntPhase::LEAVING) {
 							wps = (bot.isRecoveryRoute && !bot.recoveryWaypoints.empty())
-								? &bot.recoveryWaypoints : &script->travelFromWaypoints;
+								? &bot.recoveryWaypoints
+								: &script->travelFromWaypoints;
 							phaseName = "LEAVING";
 						} else if (bot.huntPhase == HuntPhase::TRAVEL_TO) {
 							wps = &script->travelToWaypoints;
 							phaseName = "TRAVEL_TO";
 						}
 						if (wps && bot.huntWaypointIdx < wps->size()) {
-							auto& wp = (*wps)[bot.huntWaypointIdx].pos;
+							auto &wp = (*wps)[bot.huntWaypointIdx].pos;
 							if (isAtPosition(bot.lastPos, wp, 3) && bot.lastPos.z == wp.z) {
 								bot.huntWaypointIdx++;
 								bot.huntWaypointSkipCount = 0;
-								castLog(bot, fmt::format("{}: Teleported from wp {}/{} — auto-advanced",
-									phaseName, bot.huntWaypointIdx, wps->size()));
+								castLog(bot, fmt::format("{}: Teleported from wp {}/{} — auto-advanced", phaseName, bot.huntWaypointIdx, wps->size()));
 							}
 						}
 					}
@@ -4547,7 +4844,7 @@ void BotEngine::processBot(BotState& bot) {
 	// Periodic heartbeat — 60s status summary to Cast Chat
 	{
 		auto now = OTSYS_TIME();
-		auto& lastHB = s_lastHeartbeat[bot.guid];
+		auto &lastHB = s_lastHeartbeat[bot.guid];
 		if (now - lastHB >= HEARTBEAT_INTERVAL_MS) {
 			lastHB = now;
 			logHeartbeat(bot);
@@ -4596,15 +4893,14 @@ void BotEngine::processBot(BotState& bot) {
 				if (leaderIt != s_partyHuntLeaderGuid.end()) {
 					auto leaderIdx = guidToIndex_.find(leaderIt->second);
 					if (leaderIdx != guidToIndex_.end()) {
-						auto& leaderBot = bots_[leaderIdx->second];
+						auto &leaderBot = bots_[leaderIdx->second];
 						auto player = bot.getPlayer();
 						auto leaderPlayer = leaderBot.getPlayer();
 						if (player && leaderPlayer) {
 							// Same FC-safety as the formation path: never drop a re-joining
 							// support onto the leader's exact tile unvetted.
 							std::unordered_set<uint64_t> rejoinReserved;
-							Position rejoinPos = chooseSafePartyFollowPos(bot,
-								leaderPlayer->getPosition(), rejoinReserved);
+							Position rejoinPos = chooseSafePartyFollowPos(bot, leaderPlayer->getPosition(), rejoinReserved);
 							s_ptrail.respawnTele++; // [PTRAIL]: ACCEPTED teleport (death-respawn rejoin)
 							// TRAIL: rejoin is instant by design (temple can be cross-town) — make
 							// sure no pre-death cursor survives into the fresh episode.
@@ -4615,8 +4911,10 @@ void BotEngine::processBot(BotState& bot) {
 							// the leader — that teleport is the exact pop-in the feature removes.
 							if (auto rvIt = s_rvMember.find(bot.guid); rvIt != s_rvMember.end()) {
 								if (auto aIt = s_partyAssembly.find(rvIt->second); aIt != s_partyAssembly.end()) {
-									for (auto& m : aIt->second.members) {
-										if (m.guid != bot.guid) continue;
+									for (auto &m : aIt->second.members) {
+										if (m.guid != bot.guid) {
+											continue;
+										}
 										// Same approach decision as enrolment: from the temple this will
 										// normally stage off-screen near the leader and walk in,
 										// rather than boat all the way back.
@@ -4632,8 +4930,7 @@ void BotEngine::processBot(BotState& bot) {
 							BOT_TELEPORT(player, rejoinPos);
 							bot.currentPos = rejoinPos;
 							bot.state = BotAIState::PARTY;
-							castLog(bot, fmt::format("DEATH: Party hunt still active, re-joining EK at ({},{},{})",
-								bot.currentPos.x, bot.currentPos.y, bot.currentPos.z));
+							castLog(bot, fmt::format("DEATH: Party hunt still active, re-joining EK at ({},{},{})", bot.currentPos.x, bot.currentPos.y, bot.currentPos.z));
 							return;
 						}
 					}
@@ -4656,8 +4953,7 @@ void BotEngine::processBot(BotState& bot) {
 		} else {
 			bot.state = bot.preDeathState; // Resume hunt/travel/idle
 		}
-		castLog(bot, fmt::format("DEATH: Temple chill over, resuming state={}",
-			botStateName(bot.state)));
+		castLog(bot, fmt::format("DEATH: Temple chill over, resuming state={}", botStateName(bot.state)));
 		// Hunt/travel state fields are still intact, bot will continue where it left off
 	}
 
@@ -4668,9 +4964,7 @@ void BotEngine::processBot(BotState& bot) {
 		// Clear stale walk queue on unexpected z-change during waypoint following.
 		// The remaining steps in listWalkDir are for the OLD floor — executing them
 		// can cause further accidental z-changes (cascading ramp transitions).
-		bool isFollowingWps = bot.followingCityRoute ||
-			bot.state == BotAIState::TRAVELING ||
-			(bot.state == BotAIState::HUNTING && bot.huntScriptId > 0);
+		bool isFollowingWps = bot.followingCityRoute || bot.state == BotAIState::TRAVELING || (bot.state == BotAIState::HUNTING && bot.huntScriptId > 0);
 		if (isFollowingWps && bot.fcState == FloorChangeState::NONE) {
 			auto zPlayer = bot.getPlayer();
 			if (zPlayer && !zPlayer->listWalkDir.empty()) {
@@ -4778,7 +5072,7 @@ void BotEngine::processBot(BotState& bot) {
 	// botInitialTickPhase, so the population spreads across the window instead of all firing
 	// on the same tick; the cost per bot per tick is a handful of integer compares, and the
 	// toggleMount call itself only runs for a bot that is both unmounted and wants a mount.
-	static constexpr uint32_t MOUNT_RETRY_INTERVAL_TICKS = 300;  // ~30s at 100ms/tick
+	static constexpr uint32_t MOUNT_RETRY_INTERVAL_TICKS = 300; // ~30s at 100ms/tick
 	if (bot.attackerId == 0 && bot.huntTargetId == 0
 	    && bot.state != BotAIState::COMBAT && bot.state != BotAIState::FLEEING
 	    && bot.state != BotAIState::PK_ATTACK
@@ -4821,21 +5115,27 @@ void BotEngine::processBot(BotState& bot) {
 // IDLE state
 // ============================================================================
 
-void BotEngine::doIdle(BotState& bot) {
+void BotEngine::doIdle(BotState &bot) {
 	auto player = bot.getPlayer();
-	if (!player) return;
+	if (!player) {
+		return;
+	}
 
 	// Gang-PK staging (Feature 1): if this bot is a committed gang member, drive its walk to the
 	// PZ-edge stage tile and the synchronized burst. Consumes the tick while staging.
 	if (s_gangByGuid.count(bot.guid)) {
-		if (handleGangStaging(bot)) return;
+		if (handleGangStaging(bot)) {
+			return;
+		}
 	}
 
 	// BOT_PARTY_INVITE_RENDEZVOUS: a member walking in to join a party. MUST come before the
 	// activation fallback below, which would teleport it to its temple, and before every walk
 	// this function can otherwise start. Consumes the tick, exactly like gang staging.
 	if (!s_rvMember.empty() && s_rvMember.count(bot.guid) > 0) {
-		if (handleAssemblyStaging(bot)) return;
+		if (handleAssemblyStaging(bot)) {
+			return;
+		}
 	}
 
 	// Idle litter drop (drop-only, once per wake). Self-gates: it resets its stop
@@ -4872,9 +5172,8 @@ void BotEngine::doIdle(BotState& bot) {
 				int32_t dy = std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(tpos.y));
 				int32_t dist = std::max(dx, dy);
 				if (dist <= 7 && bot.currentPos.z == tpos.z) {
-					castLog(bot, fmt::format("PK RE-ENGAGE: Target {} reappeared at dist={}",
-						reTarget->getName(), dist));
-					player->setSecureMode(false);  // Allow attacking unmarked players
+					castLog(bot, fmt::format("PK RE-ENGAGE: Target {} reappeared at dist={}", reTarget->getName(), dist));
+					player->setSecureMode(false); // Allow attacking unmarked players
 					bot.state = BotAIState::PK_ATTACK;
 					bot.pkTarget = reIt->second;
 					bot.combatStartTime = OTSYS_TIME();
@@ -4901,13 +5200,14 @@ void BotEngine::doIdle(BotState& bot) {
 		// 60s timeout — give up
 		if (OTSYS_TIME() - returnStart > 60000) {
 			castLog(bot, "RETURN: Timeout, giving up");
-			s_returnPos.erase(bot.guid); s_returnStartTime.erase(bot.guid);
+			s_returnPos.erase(bot.guid);
+			s_returnStartTime.erase(bot.guid);
 		}
 		// Arrived (within 3 tiles, same z)
-		else if (bot.currentPos.z == returnIt->second.z &&
-				 isAtPosition(bot.currentPos, returnIt->second, 3)) {
+		else if (bot.currentPos.z == returnIt->second.z && isAtPosition(bot.currentPos, returnIt->second, 3)) {
 			castLog(bot, "RETURN: Arrived at pre-combat position");
-			s_returnPos.erase(bot.guid); s_returnStartTime.erase(bot.guid);
+			s_returnPos.erase(bot.guid);
+			s_returnStartTime.erase(bot.guid);
 		}
 		// Different z — floor change needed
 		else if (bot.currentPos.z != returnIt->second.z && bot.fcState == FloorChangeState::NONE) {
@@ -4918,39 +5218,54 @@ void BotEngine::doIdle(BotState& bot) {
 		}
 		// Same z — walk to position
 		else if (bot.currentPos.z == returnIt->second.z) {
-			if (!player->listWalkDir.empty()) return; // Walking in progress
+			if (!player->listWalkDir.empty()) {
+				return; // Walking in progress
+			}
 			if (!goToWithDoors(bot, returnIt->second)) {
 				castLog(bot, "RETURN: Can't pathfind, giving up");
-				s_returnPos.erase(bot.guid); s_returnStartTime.erase(bot.guid);
+				s_returnPos.erase(bot.guid);
+				s_returnStartTime.erase(bot.guid);
 			}
 			return;
 		}
 		// FC in progress — wait
-		else { return; }
+		else {
+			return;
+		}
 	}
 
 	// Vigilante: scan for PKers (IDLE state)
 	checkVigilante(bot);
-	if (bot.state != BotAIState::IDLE) return;
+	if (bot.state != BotAIState::IDLE) {
+		return;
+	}
 
 	// Random PK roll
 	checkRandomPK(bot);
-	if (bot.state != BotAIState::IDLE) return;
+	if (bot.state != BotAIState::IDLE) {
+		return;
+	}
 
 	// Gang-PK initiation (Feature 1): a bot standing in a PZ may recruit nearby idle bots to
 	// jump an exposed victim just outside. Sets up a session; members are driven by the staging
 	// handler at the top of doIdle next tick.
 	checkGangJump(bot);
-	if (bot.state != BotAIState::IDLE || s_gangByGuid.count(bot.guid)) return;
+	if (bot.state != BotAIState::IDLE || s_gangByGuid.count(bot.guid)) {
+		return;
+	}
 
 	// PZ-blocked roaming (Feature 2): while genuinely pz-locked, mill around non-PZ space instead
 	// of routing into a depot/temple/boat PZ.
-	if (handlePzRoam(bot)) return;
+	if (handlePzRoam(bot)) {
+		return;
+	}
 
 	// Follow active city route FIRST — takes priority over depot walk and everything else.
 	// followCityRoute() has its own walk-queue management, so we must NOT block with listWalkDir.
 	if (bot.followingCityRoute) {
-		if (followCityRoute(bot)) return; // route still in progress
+		if (followCityRoute(bot)) {
+			return; // route still in progress
+		}
 		// Route complete
 		castLog(bot, "IDLE: City route complete");
 		bot.followingCityRoute = false;
@@ -4964,31 +5279,25 @@ void BotEngine::doIdle(BotState& bot) {
 			bot.currentPOI = nullptr;
 			auto fcIt = s_lastFcPositions.find(bot.guid);
 			if (fcIt != s_lastFcPositions.end()) {
-				auto& [preFcPos, postFcPos] = fcIt->second;
+				auto &[preFcPos, postFcPos] = fcIt->second;
 				castLog(bot, fmt::format("IDLE: Route z-mismatch (bot z={}, target z={}), "
-					"FC recovery to ({},{},{})",
-					bot.currentPos.z, bot.walkTarget.z,
-					preFcPos.x, preFcPos.y, preFcPos.z));
-				trackNavEvent("idle_z_mismatch", bot, 0, "", bot.townId, "",
-					fmt::format("bot z={} target z={} fc_recovery", bot.currentPos.z, bot.walkTarget.z));
+				                         "FC recovery to ({},{},{})",
+				                         bot.currentPos.z, bot.walkTarget.z, preFcPos.x, preFcPos.y, preFcPos.z));
+				trackNavEvent("idle_z_mismatch", bot, 0, "", bot.townId, "", fmt::format("bot z={} target z={} fc_recovery", bot.currentPos.z, bot.walkTarget.z));
 				startFloorChange(bot, preFcPos.z > bot.currentPos.z, preFcPos);
 				bot.triedRouteSources.clear();
 				s_lastFcPositions.erase(fcIt);
 				return;
 			}
 			// No FC history — just clear and let reroll pick up
-			castLog(bot, fmt::format("IDLE: Route z-mismatch (bot z={}, target z={}), no FC history, clearing target",
-				bot.currentPos.z, bot.walkTarget.z));
-			trackNavEvent("idle_z_mismatch", bot, 0, "", bot.townId, "",
-				fmt::format("bot z={} target z={} no_fc_history", bot.currentPos.z, bot.walkTarget.z));
+			castLog(bot, fmt::format("IDLE: Route z-mismatch (bot z={}, target z={}), no FC history, clearing target", bot.currentPos.z, bot.walkTarget.z));
+			trackNavEvent("idle_z_mismatch", bot, 0, "", bot.townId, "", fmt::format("bot z={} target z={} no_fc_history", bot.currentPos.z, bot.walkTarget.z));
 		}
 
 		// Dynamic POIs (depot_outside, boat_nearby): keep hasWalkTarget so bot walks
 		// the final leg from city route endpoint to the actual dynamic tile position
-		if (bot.currentPOI && (bot.currentPOI->type == POIType::DEPOT_OUTSIDE ||
-			(!bot.currentPOI->name.empty() && bot.currentPOI->name[0] == '_'))) {
-			castLog(bot, fmt::format("IDLE: Route complete, walking to dynamic POI {} at ({},{},{})",
-				bot.currentPOI->name, bot.walkTarget.x, bot.walkTarget.y, bot.walkTarget.z));
+		if (bot.currentPOI && (bot.currentPOI->type == POIType::DEPOT_OUTSIDE || (!bot.currentPOI->name.empty() && bot.currentPOI->name[0] == '_'))) {
+			castLog(bot, fmt::format("IDLE: Route complete, walking to dynamic POI {} at ({},{},{})", bot.currentPOI->name, bot.walkTarget.x, bot.walkTarget.y, bot.walkTarget.z));
 			// hasWalkTarget stays true — fallback A* below will walk the last few tiles
 			return;
 		}
@@ -5001,8 +5310,7 @@ void BotEngine::doIdle(BotState& bot) {
 			bot.idleDepotTarget = lockerPos;
 			bot.hasDepotTarget = true;
 			s_depotWalkRetries[bot.guid] = 0;
-			castLog(bot, fmt::format("IDLE: Walking to depot locker at ({},{},{})",
-				lockerPos.x, lockerPos.y, lockerPos.z));
+			castLog(bot, fmt::format("IDLE: Walking to depot locker at ({},{},{})", lockerPos.x, lockerPos.y, lockerPos.z));
 		}
 		return;
 	}
@@ -5014,11 +5322,14 @@ void BotEngine::doIdle(BotState& bot) {
 			if (!player->listWalkDir.empty()) {
 				// Stale-walk guard: if walk queue has not drained in 10s, bot is blocked.
 				// Clear queue and fall through to re-pathfind or cancel.
-				auto& staleStart = s_staleWalkStart[bot.guid];
-				if (staleStart == 0) staleStart = OTSYS_TIME();
-				if (OTSYS_TIME() - staleStart < 10000) return; // Still within grace period
-				castLog(bot, fmt::format("IDLE: Depot dwell walk stalled ({} steps), clearing",
-					player->listWalkDir.size()));
+				auto &staleStart = s_staleWalkStart[bot.guid];
+				if (staleStart == 0) {
+					staleStart = OTSYS_TIME();
+				}
+				if (OTSYS_TIME() - staleStart < 10000) {
+					return; // Still within grace period
+				}
+				castLog(bot, fmt::format("IDLE: Depot dwell walk stalled ({} steps), clearing", player->listWalkDir.size()));
 				player->listWalkDir.clear();
 				player->stopEventWalk();
 				s_staleWalkStart.erase(bot.guid);
@@ -5030,8 +5341,7 @@ void BotEngine::doIdle(BotState& bot) {
 
 			// Cancel dwell walk if target is on a different z — no FC during idle PZ roaming
 			if (bot.currentPos.z != target.z) {
-				castLog(bot, fmt::format("IDLE: Cancelling dwell walk to ({},{},{}) — different z, no FC in PZ idle",
-					target.x, target.y, target.z));
+				castLog(bot, fmt::format("IDLE: Cancelling dwell walk to ({},{},{}) — different z, no FC in PZ idle", target.x, target.y, target.z));
 				s_depotDwellWalkTarget.erase(walkIt);
 				s_depotDwellWalkFails.erase(bot.guid);
 				return;
@@ -5039,7 +5349,8 @@ void BotEngine::doIdle(BotState& bot) {
 
 			int32_t dist = std::max(
 				std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(target.x)),
-				std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(target.y)));
+				std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(target.y))
+			);
 			if (dist <= 1) {
 				// Arrived at depot dwell destination
 				castLog(bot, fmt::format("IDLE: Arrived at dwell target ({},{},{})", target.x, target.y, target.z));
@@ -5049,8 +5360,7 @@ void BotEngine::doIdle(BotState& bot) {
 				if (!goToWithDoors(bot, target, 1)) {
 					s_depotDwellWalkFails[bot.guid]++;
 					if (s_depotDwellWalkFails[bot.guid] >= 3) {
-						castLog(bot, fmt::format("IDLE: Can't reach dwell target ({},{},{}) after 3 fails, cancelling",
-							target.x, target.y, target.z));
+						castLog(bot, fmt::format("IDLE: Can't reach dwell target ({},{},{}) after 3 fails, cancelling", target.x, target.y, target.z));
 						s_depotDwellWalkTarget.erase(walkIt);
 						s_depotDwellWalkFails.erase(bot.guid);
 					}
@@ -5064,7 +5374,9 @@ void BotEngine::doIdle(BotState& bot) {
 	{
 		auto rerollIt = s_depotLockerRerollTime.find(bot.guid);
 		if (rerollIt != s_depotLockerRerollTime.end()) {
-			if (OTSYS_TIME() < rerollIt->second) return; // Still waiting at locker
+			if (OTSYS_TIME() < rerollIt->second) {
+				return; // Still waiting at locker
+			}
 			s_depotLockerRerollTime.erase(rerollIt);
 
 			// Verify bot is actually near a depot — stale timer from previous town
@@ -5072,7 +5384,9 @@ void BotEngine::doIdle(BotState& bot) {
 			for (int dx = -2; dx <= 2 && !nearDepot; dx++) {
 				for (int dy = -2; dy <= 2 && !nearDepot; dy++) {
 					auto t = g_game().map.getTile(Position(bot.currentPos.x + dx, bot.currentPos.y + dy, bot.currentPos.z));
-					if (t && t->hasFlag(TILESTATE_DEPOT)) nearDepot = true;
+					if (t && t->hasFlag(TILESTATE_DEPOT)) {
+						nearDepot = true;
+					}
 				}
 			}
 			if (!nearDepot) {
@@ -5096,8 +5410,7 @@ void BotEngine::doIdle(BotState& bot) {
 				if (pzTile.x > 0 && pzTile.z == bot.currentPos.z) {
 					s_depotDwellWalkTarget[bot.guid] = pzTile;
 					s_depotDwellWalkFails[bot.guid] = 0;
-					castLog(bot, fmt::format("DEPOT: Roaming to PZ tile ({},{},{})",
-						pzTile.x, pzTile.y, pzTile.z));
+					castLog(bot, fmt::format("DEPOT: Roaming to PZ tile ({},{},{})", pzTile.x, pzTile.y, pzTile.z));
 				} else {
 					castLog(bot, "DEPOT: No reachable same-z PZ tile, staying at locker");
 				}
@@ -5106,8 +5419,7 @@ void BotEngine::doIdle(BotState& bot) {
 				if (nonPzTile.x > 0 && nonPzTile.z == bot.currentPos.z) {
 					s_depotDwellWalkTarget[bot.guid] = nonPzTile;
 					s_depotDwellWalkFails[bot.guid] = 0;
-					castLog(bot, fmt::format("DEPOT: Stepping outside to ({},{},{})",
-						nonPzTile.x, nonPzTile.y, nonPzTile.z));
+					castLog(bot, fmt::format("DEPOT: Stepping outside to ({},{},{})", nonPzTile.x, nonPzTile.y, nonPzTile.z));
 				} else {
 					castLog(bot, "DEPOT: No same-z non-PZ tile found, staying at locker");
 				}
@@ -5120,11 +5432,14 @@ void BotEngine::doIdle(BotState& bot) {
 	if (bot.hasDepotTarget) {
 		if (!player->listWalkDir.empty()) {
 			// Stale-walk guard: if walk queue stuck for >10s, clear and retry.
-			auto& staleStart = s_staleWalkStart[bot.guid];
-			if (staleStart == 0) staleStart = OTSYS_TIME();
-			if (OTSYS_TIME() - staleStart < 10000) return;
-			castLog(bot, fmt::format("DEPOT: Locker walk stalled ({} steps), clearing",
-				player->listWalkDir.size()));
+			auto &staleStart = s_staleWalkStart[bot.guid];
+			if (staleStart == 0) {
+				staleStart = OTSYS_TIME();
+			}
+			if (OTSYS_TIME() - staleStart < 10000) {
+				return;
+			}
+			castLog(bot, fmt::format("DEPOT: Locker walk stalled ({} steps), clearing", player->listWalkDir.size()));
 			player->listWalkDir.clear();
 			player->stopEventWalk();
 			s_staleWalkStart.erase(bot.guid);
@@ -5144,9 +5459,7 @@ void BotEngine::doIdle(BotState& bot) {
 			}
 			Position newLocker = findReachableDepotLocker(bot);
 			if (newLocker.x != 0) {
-				castLog(bot, fmt::format("DEPOT: Retrying with locker {}/5 at ({},{},{})",
-					s_depotBlacklist[bot.guid].size() + 1,
-					newLocker.x, newLocker.y, newLocker.z));
+				castLog(bot, fmt::format("DEPOT: Retrying with locker {}/5 at ({},{},{})", s_depotBlacklist[bot.guid].size() + 1, newLocker.x, newLocker.y, newLocker.z));
 				bot.idleDepotTarget = newLocker;
 				s_depotWalkRetries[bot.guid] = 0;
 			} else {
@@ -5160,16 +5473,18 @@ void BotEngine::doIdle(BotState& bot) {
 		// If locker is on a different z-level, trigger floor change first
 		if (bot.currentPos.z != bot.idleDepotTarget.z && bot.fcState == FloorChangeState::NONE) {
 			bool goDown = bot.idleDepotTarget.z > bot.currentPos.z;
-			castLog(bot, fmt::format("DEPOT: Locker at z={}, bot at z={}, triggering floor change {}",
-				bot.idleDepotTarget.z, bot.currentPos.z, goDown ? "DOWN" : "UP"));
+			castLog(bot, fmt::format("DEPOT: Locker at z={}, bot at z={}, triggering floor change {}", bot.idleDepotTarget.z, bot.currentPos.z, goDown ? "DOWN" : "UP"));
 			startFloorChange(bot, goDown, bot.idleDepotTarget);
 			return;
 		}
-		if (bot.fcState != FloorChangeState::NONE) return;
+		if (bot.fcState != FloorChangeState::NONE) {
+			return;
+		}
 
 		int32_t dist = std::max(
 			std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(bot.idleDepotTarget.x)),
-			std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(bot.idleDepotTarget.y)));
+			std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(bot.idleDepotTarget.y))
+		);
 		if (dist <= 1 && bot.currentPos.z == bot.idleDepotTarget.z) {
 			// Adjacent to locker — wait 20-60s then reroll where to dwell
 			bot.hasDepotTarget = false;
@@ -5197,30 +5512,29 @@ void BotEngine::doIdle(BotState& bot) {
 		// forever and doIdle returns forever; nothing else notices until the 2-minute stale-target
 		// guard. Re-deriving picks the door up as a DOOR waypoint and opens it.
 		if (isPlannerWalk(bot) && plannerWalkBlocked(bot, player)) {
-			castLog(bot, fmt::format("PLAN: walk stalled at ({},{},{}) — re-deriving route to ({},{},{})",
-				bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
-				bot.walkTarget.x, bot.walkTarget.y, bot.walkTarget.z));
+			castLog(bot, fmt::format("PLAN: walk stalled at ({},{},{}) — re-deriving route to ({},{},{})", bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, bot.walkTarget.x, bot.walkTarget.y, bot.walkTarget.z));
 			plannerReplan(bot, player);
 			// Fall through — the walk queue is now empty, so this tick re-plans immediately.
 		} else
-		// Safety: if no active walk target and walk queue has been stale for >5s, clear it
-		if (!bot.hasWalkTarget && !bot.followingCityRoute) {
-			auto& staleStart = s_staleWalkStart[bot.guid];
-			if (staleStart == 0) staleStart = OTSYS_TIME();
-			if (OTSYS_TIME() - staleStart > 5000) {
-				castLog(bot, fmt::format("IDLE: Clearing stale walk queue ({} steps, no target)",
-					player->listWalkDir.size()));
-				player->listWalkDir.clear();
-				player->stopEventWalk();
-				s_staleWalkStart.erase(bot.guid);
-				// Fall through to reroll check below
+			// Safety: if no active walk target and walk queue has been stale for >5s, clear it
+			if (!bot.hasWalkTarget && !bot.followingCityRoute) {
+				auto &staleStart = s_staleWalkStart[bot.guid];
+				if (staleStart == 0) {
+					staleStart = OTSYS_TIME();
+				}
+				if (OTSYS_TIME() - staleStart > 5000) {
+					castLog(bot, fmt::format("IDLE: Clearing stale walk queue ({} steps, no target)", player->listWalkDir.size()));
+					player->listWalkDir.clear();
+					player->stopEventWalk();
+					s_staleWalkStart.erase(bot.guid);
+					// Fall through to reroll check below
+				} else {
+					return; // Still within grace period — let walk drain naturally
+				}
 			} else {
-				return; // Still within grace period — let walk drain naturally
+				s_staleWalkStart.erase(bot.guid); // Active target — reset timer
+				return;
 			}
-		} else {
-			s_staleWalkStart.erase(bot.guid); // Active target — reset timer
-			return;
-		}
 	} else {
 		s_staleWalkStart.erase(bot.guid); // Walk queue empty — reset timer
 	}
@@ -5262,8 +5576,12 @@ void BotEngine::doIdle(BotState& bot) {
 	//  * roamDriveWalk carries the monster self-defense, and it must run before anything that can
 	//    end a session, or a bot gets released for standing still while it is in fact fighting.
 	if (isRoaming(bot.guid)) {
-		if (bot.hasWalkTarget && tryRoamArrival(bot)) return;
-		if (roamDriveWalk(bot)) return;
+		if (bot.hasWalkTarget && tryRoamArrival(bot)) {
+			return;
+		}
+		if (roamDriveWalk(bot)) {
+			return;
+		}
 	}
 
 	// A house visit driven by `/cavebot <bot> house` also has no POI behind it, and this block's
@@ -5273,19 +5591,18 @@ void BotEngine::doIdle(BotState& bot) {
 	// "arrived at goto target", and the visit silently evaporated. The house path does its own
 	// exact-tile arrival further down; keep this one off it.
 	if (bot.hasWalkTarget && !bot.currentPOI && isPlannerWalk(bot) && !isHouseVisiting(bot.guid)
-		&& !isShrineVisiting(bot.guid)
-		&& isAtPosition(bot.currentPos, bot.walkTarget, POI_ARRIVAL_DIST)
-		&& bot.currentPos.z == bot.walkTarget.z) {
+	    && !isShrineVisiting(bot.guid)
+	    && isAtPosition(bot.currentPos, bot.walkTarget, POI_ARRIVAL_DIST)
+	    && bot.currentPos.z == bot.walkTarget.z) {
 		// BOT_SUPPLY_REALISM: a fishing trip's RETURN leg lands here (no POI, planner-claimed).
 		// Matched on the phase AND the exact target, never on "this bot has a fishing run":
 		// this block is shared with `/cavebot goto`, which is not an interruption hook, so an
 		// admin retargeting a bot mid-session would otherwise be read as "trip complete" and
 		// log the wrong coordinates.
 		if (auto fr = s_fishing.find(bot.guid);
-			fr != s_fishing.end() && fr->second.phase == FishPhase::RETURNING
-			&& bot.walkTarget == fr->second.home) {
-			castLog(bot, fmt::format("FISH: home at ({},{},{}) — trip complete",
-				bot.walkTarget.x, bot.walkTarget.y, bot.walkTarget.z));
+		    fr != s_fishing.end() && fr->second.phase == FishPhase::RETURNING
+		    && bot.walkTarget == fr->second.home) {
+			castLog(bot, fmt::format("FISH: home at ({},{},{}) — trip complete", bot.walkTarget.x, bot.walkTarget.y, bot.walkTarget.z));
 			g_logger().info("[BotFish] guid={} name='{}' home — trip complete", bot.guid, bot.name);
 			clearFishingRun(bot.guid); // also drops the planner claim and normalizes dwellUntil
 			bot.hasWalkTarget = false;
@@ -5295,8 +5612,7 @@ void BotEngine::doIdle(BotState& bot) {
 			s_walkTargetTimer.erase(bot.guid);
 			return;
 		}
-		castLog(bot, fmt::format("IDLE: Arrived at goto target ({},{},{})",
-			bot.walkTarget.x, bot.walkTarget.y, bot.walkTarget.z));
+		castLog(bot, fmt::format("IDLE: Arrived at goto target ({},{},{})", bot.walkTarget.x, bot.walkTarget.y, bot.walkTarget.z));
 		bot.hasWalkTarget = false;
 		bot.pendingNavDest.clear();
 		bot.pathFailCount = 0;
@@ -5317,11 +5633,10 @@ void BotEngine::doIdle(BotState& bot) {
 	// WATER walk, say) and starve the fishing intercept further down.
 	const bool shrinePoiArrival = bot.currentPOI
 		&& (bot.currentPOI->type == POIType::REWARD_SHRINE
-		    || bot.currentPOI->type == POIType::IMBUING_SHRINE)
+	        || bot.currentPOI->type == POIType::IMBUING_SHRINE)
 		&& isShrineVisiting(bot.guid);
 	if (bot.hasWalkTarget && bot.currentPOI && !shrinePoiArrival) {
-		bool arrived = isAtPosition(bot.currentPos, bot.walkTarget, POI_ARRIVAL_DIST) &&
-			bot.currentPos.z == bot.walkTarget.z;
+		bool arrived = isAtPosition(bot.currentPos, bot.walkTarget, POI_ARRIVAL_DIST) && bot.currentPos.z == bot.walkTarget.z;
 		if (arrived) {
 			// Adventurer's Stone POI: instead of dwelling, kick off the dungeon trip.
 			// startAdventurerStoneTrip() validates PZ + temple range + not pz-locked;
@@ -5356,9 +5671,7 @@ void BotEngine::doIdle(BotState& bot) {
 						// Journal signal so NPC visits are verifiable without an in-game observer
 						// (castLog only reaches cast viewers / verboseLog bots). Bounded by the
 						// 15-60s dwell, so this cannot spam even with the whole pool awake.
-						g_logger().info("[POI_SELECT_NPC] bot guid={} name='{}' town={} greeted '{}' with '{}' at ({},{},{})",
-							bot.guid, bot.name, bot.townId, nvIt->second, greet,
-							bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
+						g_logger().info("[POI_SELECT_NPC] bot guid={} name='{}' town={} greeted '{}' with '{}' at ({},{},{})", bot.guid, bot.name, bot.townId, nvIt->second, greet, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z);
 					}
 					s_pendingNpcVisit.erase(nvIt);
 				}
@@ -5383,9 +5696,7 @@ void BotEngine::doIdle(BotState& bot) {
 				// that case dwellUntil was never stretched, so fall back to an ordinary dwell so
 				// the bot doesn't sit on a zero timer.
 				if (!isFishing(bot.guid)) {
-					bot.dwellUntil = OTSYS_TIME() + uniform_random(
-						g_configManager().getNumber(BOT_DWELL_NPC_MIN_SEC),
-						g_configManager().getNumber(BOT_DWELL_NPC_MAX_SEC)) * 1000;
+					bot.dwellUntil = OTSYS_TIME() + uniform_random(g_configManager().getNumber(BOT_DWELL_NPC_MIN_SEC), g_configManager().getNumber(BOT_DWELL_NPC_MAX_SEC)) * 1000;
 				}
 				return;
 			}
@@ -5394,14 +5705,13 @@ void BotEngine::doIdle(BotState& bot) {
 			int dwellTime = isShortDwell
 				? uniform_random(g_configManager().getNumber(BOT_DWELL_NPC_MIN_SEC), g_configManager().getNumber(BOT_DWELL_NPC_MAX_SEC))
 				: uniform_random(g_configManager().getNumber(BOT_DWELL_POI_MIN_SEC), g_configManager().getNumber(BOT_DWELL_POI_MAX_SEC));
-			castLog(bot, fmt::format("IDLE: Arrived at {}, dwelling for {}s{}",
-				bot.currentPOI->name, dwellTime, isShortDwell ? " (short)" : ""));
+			castLog(bot, fmt::format("IDLE: Arrived at {}, dwelling for {}s{}", bot.currentPOI->name, dwellTime, isShortDwell ? " (short)" : ""));
 			bot.hasWalkTarget = false;
-			bot.pendingNavDest.clear();   // route was for getting here; destination consumed
+			bot.pendingNavDest.clear(); // route was for getting here; destination consumed
 			bot.currentPOI = nullptr;
 			bot.pathFailCount = 0;
 			bot.consecutivePOIFails = 0;
-			clearPlannerWalk(bot.guid);   // arrived — release the planner claim and its hop plan
+			clearPlannerWalk(bot.guid); // arrived — release the planner claim and its hop plan
 			bot.dwellUntil = OTSYS_TIME() + dwellTime * 1000;
 			bot.state = BotAIState::DWELLING;
 			return;
@@ -5410,7 +5720,7 @@ void BotEngine::doIdle(BotState& bot) {
 
 	// Autonomous activity reroll — picks next activity when idle
 	if (!bot.hasWalkTarget) {
-		if ((bot.tickCounter % 100) == 0) {  // check every ~10s (cooldown is 60s anyway)
+		if ((bot.tickCounter % 100) == 0) { // check every ~10s (cooldown is 60s anyway)
 			doActivityReroll(bot);
 		}
 		return;
@@ -5421,13 +5731,13 @@ void BotEngine::doIdle(BotState& bot) {
 		if (startCityRoute(bot, "", bot.pendingNavDest)) {
 			// Check if already near the last waypoint — skip the route
 			if (!bot.cityRouteWps.empty()) {
-				auto& lastWp = bot.cityRouteWps.back().pos;
+				auto &lastWp = bot.cityRouteWps.back().pos;
 				int32_t distToEnd = std::max(
 					std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(lastWp.x)),
-					std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(lastWp.y)));
+					std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(lastWp.y))
+				);
 				if (distToEnd <= 5 && bot.currentPos.z == lastWp.z) {
-					castLog(bot, fmt::format("IDLE: Already near route end ({},{},{}), skipping",
-						lastWp.x, lastWp.y, lastWp.z));
+					castLog(bot, fmt::format("IDLE: Already near route end ({},{},{}), skipping", lastWp.x, lastWp.y, lastWp.z));
 					std::string dest = bot.lastRouteDestination;
 					bot.followingCityRoute = false;
 					bot.cityRouteWps.clear();
@@ -5459,18 +5769,16 @@ void BotEngine::doIdle(BotState& bot) {
 		uint64_t targetHash = static_cast<uint64_t>(bot.walkTarget.x)
 			+ static_cast<uint64_t>(bot.walkTarget.y) * 65536
 			+ static_cast<uint64_t>(bot.walkTarget.z) * 65536 * 65536;
-		auto& walkTimer = s_walkTargetTimer[bot.guid];
+		auto &walkTimer = s_walkTargetTimer[bot.guid];
 		// Planner walks get double. NPC visits are now eligible town-wide (up to 150 tiles and 7
 		// floors), and at roughly 300ms per tile such a walk plus its floor changes does not fit
 		// in 2 minutes — the guard would abandon journeys that are progressing perfectly well.
 		const int64_t walkBudgetMs = isPlannerWalk(bot) ? 240000 : 120000;
 		if (walkTimer.first != targetHash) {
-			walkTimer = {targetHash, OTSYS_TIME()};
+			walkTimer = { targetHash, OTSYS_TIME() };
 		} else if (OTSYS_TIME() - walkTimer.second > walkBudgetMs) {
-			castLogError(bot, fmt::format("IDLE: Stale walkTarget timeout ({}s) at ({},{},{}) — clearing",
-				walkBudgetMs / 1000, bot.walkTarget.x, bot.walkTarget.y, bot.walkTarget.z));
-			trackNavEvent("idle_stale_target", bot, 0, "", bot.townId, "",
-				fmt::format("target ({},{},{})", bot.walkTarget.x, bot.walkTarget.y, bot.walkTarget.z));
+			castLogError(bot, fmt::format("IDLE: Stale walkTarget timeout ({}s) at ({},{},{}) — clearing", walkBudgetMs / 1000, bot.walkTarget.x, bot.walkTarget.y, bot.walkTarget.z));
+			trackNavEvent("idle_stale_target", bot, 0, "", bot.townId, "", fmt::format("target ({},{},{})", bot.walkTarget.x, bot.walkTarget.y, bot.walkTarget.z));
 			bot.hasWalkTarget = false;
 			bot.pendingNavDest.clear();
 			bot.currentPOI = nullptr;
@@ -5510,20 +5818,14 @@ void BotEngine::doIdle(BotState& bot) {
 		// settle deadline and then idling somewhere it did not choose — with the sub-activity it
 		// walked there for dropped.
 		const bool navStarted = isPlannerWalk(bot)
-			? planScopedWalk(bot, bot.walkTarget,
-				(isHouseVisiting(bot.guid) || isShrineVisiting(bot.guid)) ? 0 : 3)
+			? planScopedWalk(bot, bot.walkTarget, (isHouseVisiting(bot.guid) || isShrineVisiting(bot.guid)) ? 0 : 3)
 			: goToClosest(bot, bot.walkTarget);
 		if (bot.verboseLog) {
 			// goToClosest returning true only means a walk/plan was STARTED. A bot that reports
 			// success every tick while its position never changes is the signature of a nav that
 			// hands off (e.g. to the FC machine) without anything actually executing, which is
 			// otherwise completely silent.
-			castLog(bot, fmt::format("IDLE-NAV: {}({},{},{}) -> {} | pos=({},{},{}) fc={} fails={} queued={}",
-				isPlannerWalk(bot) ? "planScopedWalk" : "goToClosest",
-				bot.walkTarget.x, bot.walkTarget.y, bot.walkTarget.z, navStarted ? "started" : "FAILED",
-				bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
-				static_cast<int>(bot.fcState), bot.pathFailCount,
-				player->listWalkDir.size()));
+			castLog(bot, fmt::format("IDLE-NAV: {}({},{},{}) -> {} | pos=({},{},{}) fc={} fails={} queued={}", isPlannerWalk(bot) ? "planScopedWalk" : "goToClosest", bot.walkTarget.x, bot.walkTarget.y, bot.walkTarget.z, navStarted ? "started" : "FAILED", bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, static_cast<int>(bot.fcState), bot.pathFailCount, player->listWalkDir.size()));
 		}
 		// "started" with an EMPTY walk queue is the lie that hides a dead planner leg: the
 		// planner reports success, nothing is queued, the bot never moves, and because
@@ -5548,9 +5850,10 @@ void BotEngine::doIdle(BotState& bot) {
 				return;
 			}
 			if (bot.pathFailCount >= 3) {
-				castLogError(bot, fmt::format("IDLE: Can't reach {} after {} fails, giving up",
-					bot.currentPOI ? bot.currentPOI->name : "target", bot.pathFailCount));
-				if (bot.currentPOI) bot.visitedPOIs.insert(bot.currentPOI->name);
+				castLogError(bot, fmt::format("IDLE: Can't reach {} after {} fails, giving up", bot.currentPOI ? bot.currentPOI->name : "target", bot.pathFailCount));
+				if (bot.currentPOI) {
+					bot.visitedPOIs.insert(bot.currentPOI->name);
+				}
 				bot.hasWalkTarget = false;
 				bot.pendingNavDest.clear();
 				bot.currentPOI = nullptr;
@@ -5586,24 +5889,32 @@ void BotEngine::doIdle(BotState& bot) {
 // DWELLING state
 // ============================================================================
 
-void BotEngine::doDwelling(BotState& bot) {
+void BotEngine::doDwelling(BotState &bot) {
 	auto player = bot.getPlayer();
-	if (!player) return;
+	if (!player) {
+		return;
+	}
 
 	// BOT_PARTY_INVITE_RENDEZVOUS: defensive twin of the doIdle preempt. Enrolment forces IDLE,
 	// but a wake can restore DWELLING (observed: a woken member came back state=2), and every
 	// dwell walk below would pull it away from its leader.
 	if (!s_rvMember.empty() && s_rvMember.count(bot.guid) > 0) {
-		if (handleAssemblyStaging(bot)) return;
+		if (handleAssemblyStaging(bot)) {
+			return;
+		}
 	}
 
 	// Vigilante: scan for PKers (DWELLING state)
 	checkVigilante(bot);
-	if (bot.state != BotAIState::DWELLING) return;
+	if (bot.state != BotAIState::DWELLING) {
+		return;
+	}
 
 	// PZ-blocked roaming (Feature 2): mill around non-PZ space while pz-locked instead of the
 	// depot-anchored dwell walks below (which would route into a PZ).
-	if (handlePzRoam(bot)) return;
+	if (handlePzRoam(bot)) {
+		return;
+	}
 
 	// BOT_LIVENESS_PACK Phase C: turn-in-place / chat / micro-actions.
 	// All sub-behaviors are no-ops if their gates fail (combat, walking, FC,
@@ -5646,13 +5957,14 @@ void BotEngine::doDwelling(BotState& bot) {
 	{
 		auto walkIt = s_depotDwellWalkTarget.find(bot.guid);
 		if (walkIt != s_depotDwellWalkTarget.end()) {
-			if (!player->listWalkDir.empty()) return; // Still walking
+			if (!player->listWalkDir.empty()) {
+				return; // Still walking
+			}
 			Position target = walkIt->second;
 
 			// Cancel dwell walk if target is on a different z — no FC during dwelling PZ roaming
 			if (bot.currentPos.z != target.z) {
-				castLog(bot, fmt::format("DWELLING: Cancelling dwell walk to ({},{},{}) — different z, no FC in PZ dwell",
-					target.x, target.y, target.z));
+				castLog(bot, fmt::format("DWELLING: Cancelling dwell walk to ({},{},{}) — different z, no FC in PZ dwell", target.x, target.y, target.z));
 				s_depotDwellWalkTarget.erase(walkIt);
 				s_depotDwellWalkFails.erase(bot.guid);
 				return;
@@ -5660,7 +5972,8 @@ void BotEngine::doDwelling(BotState& bot) {
 
 			int32_t dist = std::max(
 				std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(target.x)),
-				std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(target.y)));
+				std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(target.y))
+			);
 			if (dist <= 1) {
 				castLog(bot, fmt::format("DWELLING: Arrived at dwell target ({},{},{})", target.x, target.y, target.z));
 				s_depotDwellWalkTarget.erase(walkIt);
@@ -5669,8 +5982,7 @@ void BotEngine::doDwelling(BotState& bot) {
 				if (!goToWithDoors(bot, target, 1)) {
 					s_depotDwellWalkFails[bot.guid]++;
 					if (s_depotDwellWalkFails[bot.guid] >= 3) {
-						castLog(bot, fmt::format("DWELLING: Can't reach dwell target ({},{},{}) after 3 fails, cancelling",
-							target.x, target.y, target.z));
+						castLog(bot, fmt::format("DWELLING: Can't reach dwell target ({},{},{}) after 3 fails, cancelling", target.x, target.y, target.z));
 						s_depotDwellWalkTarget.erase(walkIt);
 						s_depotDwellWalkFails.erase(bot.guid);
 					}
@@ -5684,7 +5996,9 @@ void BotEngine::doDwelling(BotState& bot) {
 	{
 		auto rerollIt = s_depotLockerRerollTime.find(bot.guid);
 		if (rerollIt != s_depotLockerRerollTime.end()) {
-			if (OTSYS_TIME() < rerollIt->second) return; // Still waiting at locker
+			if (OTSYS_TIME() < rerollIt->second) {
+				return; // Still waiting at locker
+			}
 			s_depotLockerRerollTime.erase(rerollIt);
 
 			// Verify bot is actually near a depot — stale timer from previous town
@@ -5692,7 +6006,9 @@ void BotEngine::doDwelling(BotState& bot) {
 			for (int dx = -2; dx <= 2 && !nearDepot; dx++) {
 				for (int dy = -2; dy <= 2 && !nearDepot; dy++) {
 					auto t = g_game().map.getTile(Position(bot.currentPos.x + dx, bot.currentPos.y + dy, bot.currentPos.z));
-					if (t && t->hasFlag(TILESTATE_DEPOT)) nearDepot = true;
+					if (t && t->hasFlag(TILESTATE_DEPOT)) {
+						nearDepot = true;
+					}
 				}
 			}
 			if (!nearDepot) {
@@ -5716,8 +6032,7 @@ void BotEngine::doDwelling(BotState& bot) {
 				if (pzTile.x > 0 && pzTile.z == bot.currentPos.z) {
 					s_depotDwellWalkTarget[bot.guid] = pzTile;
 					s_depotDwellWalkFails[bot.guid] = 0;
-					castLog(bot, fmt::format("DEPOT: Roaming to PZ tile ({},{},{})",
-						pzTile.x, pzTile.y, pzTile.z));
+					castLog(bot, fmt::format("DEPOT: Roaming to PZ tile ({},{},{})", pzTile.x, pzTile.y, pzTile.z));
 				} else {
 					castLog(bot, "DEPOT: No reachable same-z PZ tile, staying at locker");
 				}
@@ -5726,8 +6041,7 @@ void BotEngine::doDwelling(BotState& bot) {
 				if (nonPzTile.x > 0 && nonPzTile.z == bot.currentPos.z) {
 					s_depotDwellWalkTarget[bot.guid] = nonPzTile;
 					s_depotDwellWalkFails[bot.guid] = 0;
-					castLog(bot, fmt::format("DEPOT: Stepping outside to ({},{},{})",
-						nonPzTile.x, nonPzTile.y, nonPzTile.z));
+					castLog(bot, fmt::format("DEPOT: Stepping outside to ({},{},{})", nonPzTile.x, nonPzTile.y, nonPzTile.z));
 				} else {
 					castLog(bot, "DEPOT: No same-z non-PZ tile found, staying at locker");
 				}
@@ -5737,7 +6051,9 @@ void BotEngine::doDwelling(BotState& bot) {
 	}
 
 	if (bot.hasDepotTarget) {
-		if (!player->listWalkDir.empty()) return;
+		if (!player->listWalkDir.empty()) {
+			return;
+		}
 
 		// Track walk retries — after 5 idle ticks, blacklist locker and try a new one
 		s_depotWalkRetries[bot.guid]++;
@@ -5751,9 +6067,7 @@ void BotEngine::doDwelling(BotState& bot) {
 			}
 			Position newLocker = findReachableDepotLocker(bot);
 			if (newLocker.x != 0) {
-				castLog(bot, fmt::format("DEPOT: Retrying with locker {}/5 at ({},{},{})",
-					s_depotBlacklist[bot.guid].size() + 1,
-					newLocker.x, newLocker.y, newLocker.z));
+				castLog(bot, fmt::format("DEPOT: Retrying with locker {}/5 at ({},{},{})", s_depotBlacklist[bot.guid].size() + 1, newLocker.x, newLocker.y, newLocker.z));
 				bot.idleDepotTarget = newLocker;
 				s_depotWalkRetries[bot.guid] = 0;
 			} else {
@@ -5767,17 +6081,19 @@ void BotEngine::doDwelling(BotState& bot) {
 		// If locker is on a different z-level, trigger floor change first
 		if (bot.currentPos.z != bot.idleDepotTarget.z && bot.fcState == FloorChangeState::NONE) {
 			bool goDown = bot.idleDepotTarget.z > bot.currentPos.z;
-			castLog(bot, fmt::format("DEPOT: Locker at z={}, bot at z={}, triggering floor change {}",
-				bot.idleDepotTarget.z, bot.currentPos.z, goDown ? "DOWN" : "UP"));
+			castLog(bot, fmt::format("DEPOT: Locker at z={}, bot at z={}, triggering floor change {}", bot.idleDepotTarget.z, bot.currentPos.z, goDown ? "DOWN" : "UP"));
 			startFloorChange(bot, goDown, bot.idleDepotTarget);
 			return;
 		}
 		// If floor change is in progress, let it complete
-		if (bot.fcState != FloorChangeState::NONE) return;
+		if (bot.fcState != FloorChangeState::NONE) {
+			return;
+		}
 
 		int32_t dist = std::max(
 			std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(bot.idleDepotTarget.x)),
-			std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(bot.idleDepotTarget.y)));
+			std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(bot.idleDepotTarget.y))
+		);
 		if (dist <= 1 && bot.currentPos.z == bot.idleDepotTarget.z) {
 			// Adjacent to locker — wait 20-60s then reroll where to dwell
 			bot.hasDepotTarget = false;
@@ -5800,16 +6116,15 @@ void BotEngine::doDwelling(BotState& bot) {
 		bot.hasWalkTarget = false;
 		bot.currentPOI = nullptr;
 		bot.hasDepotTarget = false;
-		bot.nextRerollTime = OTSYS_TIME() + uniform_random(3, 8) * 1000;  // short thinking pause
+		bot.nextRerollTime = OTSYS_TIME() + uniform_random(3, 8) * 1000; // short thinking pause
 	}
 }
-
 
 // ============================================================================
 // Floor change state machine (Phase 2)
 // ============================================================================
 
-void BotEngine::startFloorChange(BotState& bot, bool goDown, const Position& targetPos) {
+void BotEngine::startFloorChange(BotState &bot, bool goDown, const Position &targetPos) {
 	// Refuse to start after 5 consecutive failures — wait for reroll
 	if (s_fcConsecutiveFailures[bot.guid] >= 5) {
 		return;
@@ -5866,14 +6181,13 @@ void BotEngine::startFloorChange(BotState& bot, bool goDown, const Position& tar
 // the plan without quarantining the portal would replan the SAME portal next tick and livelock.
 // Once blacklisted, zPlanFullRoute's exclude lambda routes around it, and if every portal out of
 // the component is blacklisted the existing s_fcConsecutiveFailures >= 5 backstop pauses FC.
-bool BotEngine::fcGiveUpOnPlannedTrans(BotState& bot, const ZTransition& trans, uint8_t maxRetries,
-                                       const char* site) {
+bool BotEngine::fcGiveUpOnPlannedTrans(BotState &bot, const ZTransition &trans, uint8_t maxRetries, const char* site) {
 	auto plannedIt = s_plannedFc.find(bot.guid);
 	if (plannedIt == s_plannedFc.end() || plannedIt->second.portal.pos != trans.pos) {
 		return false; // no plan, or this isn't the planned entry — legacy path
 	}
 	if (maxRetries > 0) {
-		uint8_t& fails = s_fcPlannedApproachFails[bot.guid];
+		uint8_t &fails = s_fcPlannedApproachFails[bot.guid];
 		if (++fails < maxRetries) {
 			return true; // retry the SAME planned portal next tick; do not advance
 		}
@@ -5893,11 +6207,9 @@ bool BotEngine::fcGiveUpOnPlannedTrans(BotState& bot, const ZTransition& trans, 
 	auto zhopIt = s_followerZHopSession.find(bot.guid);
 	const bool partyResolvedHop = zhopIt != s_followerZHopSession.end() && zhopIt->second.portalResolved;
 	if (partyResolvedHop) {
-		castLog(bot, fmt::format("FC: planned portal unreachable — party replay, NOT blacklisting ({},{},{})",
-			trans.pos.x, trans.pos.y, trans.pos.z));
+		castLog(bot, fmt::format("FC: planned portal unreachable — party replay, NOT blacklisting ({},{},{})", trans.pos.x, trans.pos.y, trans.pos.z));
 	} else {
-		castLog(bot, fmt::format("FC: planned portal unreachable — blacklisting ({},{},{})",
-			trans.pos.x, trans.pos.y, trans.pos.z));
+		castLog(bot, fmt::format("FC: planned portal unreachable — blacklisting ({},{},{})", trans.pos.x, trans.pos.y, trans.pos.z));
 		zBlacklistPortal(trans.pos, site);
 	}
 	s_plannedFc.erase(bot.guid);
@@ -5907,7 +6219,7 @@ bool BotEngine::fcGiveUpOnPlannedTrans(BotState& bot, const ZTransition& trans, 
 	return true;
 }
 
-void BotEngine::resetFloorChange(BotState& bot) {
+void BotEngine::resetFloorChange(BotState &bot) {
 	bot.fcState = FloorChangeState::NONE;
 	bot.fcTransitions.clear();
 	bot.fcTransIdx = 0;
@@ -5924,99 +6236,130 @@ void BotEngine::resetFloorChange(BotState& bot) {
 // LADDER_ITEM_IDS / isLadderItemId hoisted to bot_engine_impl.hpp
 // (TRUE MULTI-FLOOR: shared with the portal-graph builder in bot_zgraph.cpp).
 
-std::shared_ptr<Item> BotEngine::findLadderItem(const Position& pos) {
+std::shared_ptr<Item> BotEngine::findLadderItem(const Position &pos) {
 	auto tile = g_game().map.getTile(pos);
-	if (!tile) return nullptr;
+	if (!tile) {
+		return nullptr;
+	}
 	// Check ground item first
 	if (auto ground = tile->getGround()) {
-		if (ground->isLadder() || isLadderItemId(ground->getID())) return ground;
+		if (ground->isLadder() || isLadderItemId(ground->getID())) {
+			return ground;
+		}
 	}
 	// Iterate all stacked items on tile (same pattern as Tile::getDoorItem)
 	const auto* items = tile->getItemList();
 	if (items) {
-		for (const auto& item : *items) {
-			if (item->isLadder() || isLadderItemId(item->getID())) return item;
+		for (const auto &item : *items) {
+			if (item->isLadder() || isLadderItemId(item->getID())) {
+				return item;
+			}
 		}
 	}
 	return nullptr;
 }
 
-std::shared_ptr<Item> BotEngine::findSewerItem(const Position& pos) {
+std::shared_ptr<Item> BotEngine::findSewerItem(const Position &pos) {
 	auto tile = g_game().map.getTile(pos);
-	if (!tile) return nullptr;
+	if (!tile) {
+		return nullptr;
+	}
 	if (auto ground = tile->getGround()) {
-		if (ground->getID() == SEWER_ITEM_ID) return ground;
+		if (ground->getID() == SEWER_ITEM_ID) {
+			return ground;
+		}
 	}
 	const auto* items = tile->getItemList();
 	if (items) {
-		for (const auto& item : *items) {
-			if (item->getID() == SEWER_ITEM_ID) return item;
+		for (const auto &item : *items) {
+			if (item->getID() == SEWER_ITEM_ID) {
+				return item;
+			}
 		}
 	}
 	return nullptr;
 }
 
-static bool isShovelHole(const Position& pos) {
+static bool isShovelHole(const Position &pos) {
 	auto tile = g_game().map.getTile(pos);
-	if (!tile) return false;
+	if (!tile) {
+		return false;
+	}
 	auto ground = tile->getGround();
-	if (!ground) return false;
+	if (!ground) {
+		return false;
+	}
 	uint16_t gid = ground->getID();
 	for (auto id : SHOVEL_HOLE_IDS) {
-		if (gid == id) return true;
+		if (gid == id) {
+			return true;
+		}
 	}
 	return false;
 }
 
-static bool isRopeSpot(const Position& pos) {
+static bool isRopeSpot(const Position &pos) {
 	auto tile = g_game().map.getTile(pos);
-	if (!tile) return false;
+	if (!tile) {
+		return false;
+	}
 	auto ground = tile->getGround();
 	if (ground) {
 		uint16_t gid = ground->getID();
 		for (auto id : ROPE_SPOT_IDS) {
-			if (gid == id) return true;
+			if (gid == id) {
+				return true;
+			}
 		}
 	}
 	// Stacked rope spot items (ID 12935)
 	const auto* items = tile->getItemList();
 	if (items) {
-		for (const auto& item : *items) {
-			if (item->getID() == 12935) return true;
+		for (const auto &item : *items) {
+			if (item->getID() == 12935) {
+				return true;
+			}
 		}
 	}
 	return false;
 }
 
-bool BotEngine::tryUseLadder(BotState& bot, const Position& ladderPos, bool goDown) {
+bool BotEngine::tryUseLadder(BotState &bot, const Position &ladderPos, bool goDown) {
 	auto player = bot.getPlayer();
-	if (!player) return false;
+	if (!player) {
+		return false;
+	}
 
 	auto useItem = findLadderItem(ladderPos);
 	if (useItem) {
 		g_actions().useItem(player, ladderPos, 0, useItem, false);
-		castLog(bot, fmt::format("FC: Used ladder {} at ({},{},{})",
-			useItem->getID(), ladderPos.x, ladderPos.y, ladderPos.z));
+		castLog(bot, fmt::format("FC: Used ladder {} at ({},{},{})", useItem->getID(), ladderPos.x, ladderPos.y, ladderPos.z));
 		return true;
 	}
 	// No teleport fallback — just fail so the caller can handle it
-	castLogError(bot, fmt::format("FC: No ladder item at ({},{},{}) — failed",
-		ladderPos.x, ladderPos.y, ladderPos.z));
+	castLogError(bot, fmt::format("FC: No ladder item at ({},{},{}) — failed", ladderPos.x, ladderPos.y, ladderPos.z));
 	return false;
 }
 
-void BotEngine::castLevitateSpell(BotState& bot, const Waypoint& waypoint) {
+void BotEngine::castLevitateSpell(BotState &bot, const Waypoint &waypoint) {
 	auto player = bot.getPlayer();
-	if (!player) return;
+	if (!player) {
+		return;
+	}
 
 	// Set facing direction from extraData (e.g. "face_north", "face_south", etc.)
 	// This is the direction the player must face before casting levitate
 	if (!waypoint.extraData.empty()) {
 		Direction faceDir = DIRECTION_NORTH; // default
-		if (waypoint.extraData == "face_north") faceDir = DIRECTION_NORTH;
-		else if (waypoint.extraData == "face_south") faceDir = DIRECTION_SOUTH;
-		else if (waypoint.extraData == "face_east") faceDir = DIRECTION_EAST;
-		else if (waypoint.extraData == "face_west") faceDir = DIRECTION_WEST;
+		if (waypoint.extraData == "face_north") {
+			faceDir = DIRECTION_NORTH;
+		} else if (waypoint.extraData == "face_south") {
+			faceDir = DIRECTION_SOUTH;
+		} else if (waypoint.extraData == "face_east") {
+			faceDir = DIRECTION_EAST;
+		} else if (waypoint.extraData == "face_west") {
+			faceDir = DIRECTION_WEST;
+		}
 		g_game().internalCreatureTurn(player, faceDir);
 	}
 
@@ -6024,55 +6367,71 @@ void BotEngine::castLevitateSpell(BotState& bot, const Waypoint& waypoint) {
 	bool goUp = (waypoint.type == WaypointType::LEVITATE_UP);
 	std::string words = goUp ? "exani hur up" : "exani hur down";
 
-	auto result = g_spells().playerSaySpell(player, words);
+	auto result = g_spells().playerSaySpell(player, words, asLowerCaseString(words));
 	if (result == TALKACTION_BREAK) {
 		// Spell accepted by server — show the visual speech bubble
 		player->saySpell(TALKTYPE_SAY, words, false);
-		castLog(bot, fmt::format("LEVITATE: Cast '{}' facing {} at ({},{},{})",
-			words, waypoint.extraData.empty() ? "default" : waypoint.extraData,
-			waypoint.pos.x, waypoint.pos.y, waypoint.pos.z));
+		castLog(bot, fmt::format("LEVITATE: Cast '{}' facing {} at ({},{},{})", words, waypoint.extraData.empty() ? "default" : waypoint.extraData, waypoint.pos.x, waypoint.pos.y, waypoint.pos.z));
 	} else {
 		// Spell failed (cooldown, not enough mana, etc.) — fall back to FC state machine
-		castLogError(bot, fmt::format("LEVITATE: Spell '{}' failed (result={}), falling back to FC",
-			words, static_cast<int>(result)));
+		castLogError(bot, fmt::format("LEVITATE: Spell '{}' failed (result={}), falling back to FC", words, static_cast<int>(result)));
 		bool goDown = (waypoint.type == WaypointType::LEVITATE_DOWN);
 		startFloorChange(bot, goDown, waypoint.pos);
 	}
 }
 
 // Parses the extra_data offset markers. `tool:<id>` / `tool:<id>@<dx>,<dy>` / `fish:<dx>,<dy>`.
-bool BotEngine::parseOffsetMarker(const std::string& extra, const std::string& prefix,
-                                  int32_t& dx, int32_t& dy, uint16_t& itemId) {
-	dx = 0; dy = 0; itemId = 0;
-	if (extra.rfind(prefix, 0) != 0) return false;
+bool BotEngine::parseOffsetMarker(const std::string &extra, const std::string &prefix, int32_t &dx, int32_t &dy, uint16_t &itemId) {
+	dx = 0;
+	dy = 0;
+	itemId = 0;
+	if (extra.rfind(prefix, 0) != 0) {
+		return false;
+	}
 	std::string body = extra.substr(prefix.size());
-	if (body.empty()) return false;
+	if (body.empty()) {
+		return false;
+	}
 
 	const bool wantsItem = (prefix == "tool:");
 	if (wantsItem) {
 		const size_t at = body.find('@');
 		const std::string idPart = (at == std::string::npos) ? body : body.substr(0, at);
-		try { itemId = static_cast<uint16_t>(std::stoi(idPart)); } catch (...) { return false; }
-		if (itemId == 0) return false;
-		if (at == std::string::npos) return true;   // no offset: act on the waypoint's own tile
+		try {
+			itemId = static_cast<uint16_t>(std::stoi(idPart));
+		} catch (...) {
+			return false;
+		}
+		if (itemId == 0) {
+			return false;
+		}
+		if (at == std::string::npos) {
+			return true; // no offset: act on the waypoint's own tile
+		}
 		body = body.substr(at + 1);
 	}
 
 	const size_t comma = body.find(',');
-	if (comma == std::string::npos) return false;
+	if (comma == std::string::npos) {
+		return false;
+	}
 	try {
 		dx = std::stoi(body.substr(0, comma));
 		dy = std::stoi(body.substr(comma + 1));
-	} catch (...) { return false; }
+	} catch (...) {
+		return false;
+	}
 	// Only the 8 neighbours plus the tile itself are reachable for a tool use.
 	return std::abs(dx) <= 1 && std::abs(dy) <= 1;
 }
 
-bool BotEngine::handleActionWaypoint(BotState& bot, const Waypoint& waypoint) {
+bool BotEngine::handleActionWaypoint(BotState &bot, const Waypoint &waypoint) {
 	auto player = bot.getPlayer();
-	if (!player) return false;
+	if (!player) {
+		return false;
+	}
 
-	auto& wp = waypoint.pos;
+	auto &wp = waypoint.pos;
 
 	// ---- extra_data markers, readable on ANY waypoint type ----
 	// The PREFIX ALONE decides the return value, never the parse result: a malformed marker must
@@ -6086,17 +6445,14 @@ bool BotEngine::handleActionWaypoint(BotState& bot, const Waypoint& waypoint) {
 			int32_t dx = 0, dy = 0;
 			uint16_t toolId = 0;
 			if (!parseOffsetMarker(waypoint.extraData, isFish ? "fish:" : "tool:", dx, dy, toolId)) {
-				castLogError(bot, fmt::format("ACTION: malformed marker '{}' at ({},{},{})",
-					waypoint.extraData, wp.x, wp.y, wp.z));
+				castLogError(bot, fmt::format("ACTION: malformed marker '{}' at ({},{},{})", waypoint.extraData, wp.x, wp.y, wp.z));
 				return true; // fail safe, not fail open
 			}
-			const Position target(static_cast<uint16_t>(wp.x + dx),
-			                      static_cast<uint16_t>(wp.y + dy), wp.z);
+			const Position target(static_cast<uint16_t>(wp.x + dx), static_cast<uint16_t>(wp.y + dy), wp.z);
 			if (isFish) {
 				beginIceFishSession(bot, target);
 			} else if (castToolAt(bot, toolId, target)) {
-				castLog(bot, fmt::format("ACTION: Used tool {} at ({},{},{})",
-					toolId, target.x, target.y, target.z));
+				castLog(bot, fmt::format("ACTION: Used tool {} at ({},{},{})", toolId, target.x, target.y, target.z));
 			}
 			return true;
 		}
@@ -6133,9 +6489,13 @@ bool BotEngine::handleActionWaypoint(BotState& bot, const Waypoint& waypoint) {
 					size_t comma = ids.find(',', start);
 					std::string tok = ids.substr(start, comma == std::string::npos ? std::string::npos : comma - start);
 					try {
-						if (!tok.empty()) targetIds.insert(static_cast<uint16_t>(std::stoi(tok)));
+						if (!tok.empty()) {
+							targetIds.insert(static_cast<uint16_t>(std::stoi(tok)));
+						}
 					} catch (...) { }
-					if (comma == std::string::npos) break;
+					if (comma == std::string::npos) {
+						break;
+					}
 					start = comma + 1;
 				}
 				std::shared_ptr<Item> useItem = nullptr;
@@ -6145,8 +6505,11 @@ bool BotEngine::handleActionWaypoint(BotState& bot, const Waypoint& waypoint) {
 				}
 				if (!useItem) {
 					if (auto items = tile->getItemList()) {
-						for (const auto& item : *items) {
-							if (targetIds.count(item->getID()) > 0) { useItem = item; break; }
+						for (const auto &item : *items) {
+							if (targetIds.count(item->getID()) > 0) {
+								useItem = item;
+								break;
+							}
 						}
 					}
 				}
@@ -6162,13 +6525,21 @@ bool BotEngine::handleActionWaypoint(BotState& bot, const Waypoint& waypoint) {
 				std::shared_ptr<Item> useItem = nullptr;
 				std::shared_ptr<Item> actionIdItem = nullptr;
 				if (auto items = tile->getItemList()) {
-					for (const auto& item : *items) {
-						if (item->getID() < 100) continue;
-						if (!useItem) useItem = item;
-						if (item->getAttribute<uint16_t>(ItemAttribute_t::ACTIONID) > 0 && !actionIdItem) actionIdItem = item;
+					for (const auto &item : *items) {
+						if (item->getID() < 100) {
+							continue;
+						}
+						if (!useItem) {
+							useItem = item;
+						}
+						if (item->getAttribute<uint16_t>(ItemAttribute_t::ACTIONID) > 0 && !actionIdItem) {
+							actionIdItem = item;
+						}
 					}
 				}
-				if (actionIdItem) useItem = actionIdItem;
+				if (actionIdItem) {
+					useItem = actionIdItem;
+				}
 				if (useItem) {
 					g_actions().useItem(player, wp, 0, useItem, false);
 					castLog(bot, fmt::format("ACTION: Used tile item {} at ({},{},{})", useItem->getID(), wp.x, wp.y, wp.z));
@@ -6207,10 +6578,9 @@ bool BotEngine::handleActionWaypoint(BotState& bot, const Waypoint& waypoint) {
 		const char* greeting = (uniform_random(0, 1) == 0) ? "hi" : "hello";
 		g_game().internalCreatureSay(player, TALKTYPE_SAY, greeting, false);
 		const int32_t waitMs = uniform_random(3, 10) * 1000;
-		auto& pauseUntil = s_actionWpPauseUntil[bot.guid];
+		auto &pauseUntil = s_actionWpPauseUntil[bot.guid];
 		pauseUntil = std::max(pauseUntil, OTSYS_TIME() + waitMs);
-		castLog(bot, fmt::format("ACTION: Said '{}' at NPC waypoint ({},{},{}), waiting {}s",
-			greeting, wp.x, wp.y, wp.z, waitMs / 1000));
+		castLog(bot, fmt::format("ACTION: Said '{}' at NPC waypoint ({},{},{}), waiting {}s", greeting, wp.x, wp.y, wp.z, waitMs / 1000));
 		return true;
 	}
 	// No marker fired. Every branch above is a non-NODE/STAND waypoint type, so the caller's
@@ -6219,92 +6589,121 @@ bool BotEngine::handleActionWaypoint(BotState& bot, const Waypoint& waypoint) {
 	return false;
 }
 
-std::vector<ZTransition> BotEngine::findZTransitions(const Position& center, int32_t radius, bool goDown) {
+std::vector<ZTransition> BotEngine::findZTransitions(const Position &center, int32_t radius, bool goDown) {
 	std::vector<ZTransition> results;
 
 	for (int32_t dx = -radius; dx <= radius; dx++) {
 		for (int32_t dy = -radius; dy <= radius; dy++) {
 			Position checkPos(center.x + dx, center.y + dy, center.z);
 			auto tile = g_game().map.getTile(checkPos);
-			if (!tile) continue;
+			if (!tile) {
+				continue;
+			}
 
 			int32_t d = std::abs(dx) + std::abs(dy);
 
 			if (goDown && tile->hasFlag(TILESTATE_FLOORCHANGE_DOWN)) {
-				results.push_back({checkPos, "stairs", d});
+				results.push_back({ checkPos, "stairs", d });
 			} else if (!goDown) {
 				if (tile->hasFlag(TILESTATE_FLOORCHANGE) && !tile->hasFlag(TILESTATE_FLOORCHANGE_DOWN)) {
 					// Standard UP transitions (stairs with NORTH/SOUTH/EAST/WEST floorchange)
-					results.push_back({checkPos, "stairs", d});
+					results.push_back({ checkPos, "stairs", d });
 				} else if (findLadderItem(checkPos)) {
 					// Ladder item found — can USE to go UP (works with or without FLOORCHANGE_DOWN)
-					results.push_back({checkPos, "ladder", d});
+					results.push_back({ checkPos, "ladder", d });
 				}
 			}
 
 			// Item scan: sewer grates (going DOWN) are USE items without tile flags
 			if (goDown && !tile->hasFlag(TILESTATE_FLOORCHANGE_DOWN)) {
 				if (findSewerItem(checkPos)) {
-					results.push_back({checkPos, "sewer", d});
+					results.push_back({ checkPos, "sewer", d });
 				}
 			}
 
 			// Shovel holes (going DOWN) — stone piles without FLOORCHANGE flags
 			if (goDown && !tile->hasFlag(TILESTATE_FLOORCHANGE_DOWN)) {
 				if (isShovelHole(checkPos)) {
-					results.push_back({checkPos, "shovel", d});
+					results.push_back({ checkPos, "shovel", d });
 				}
 			}
 
 			// Rope spots (going UP) — underground holes without FLOORCHANGE flags
 			if (!goDown) {
 				if (isRopeSpot(checkPos)) {
-					results.push_back({checkPos, "rope", d});
+					results.push_back({ checkPos, "rope", d });
 				}
 			}
 		}
 	}
 
 	// Sort by distance
-	std::sort(results.begin(), results.end(), [](const ZTransition& a, const ZTransition& b) {
+	std::sort(results.begin(), results.end(), [](const ZTransition &a, const ZTransition &b) {
 		return a.dist < b.dist;
 	});
 
 	return results;
 }
 
-Position BotEngine::computeFloorChangeDest(const Position& fcPos, bool goDown) {
+Position BotEngine::computeFloorChangeDest(const Position &fcPos, bool goDown) {
 	int32_t destX = fcPos.x, destY = fcPos.y;
 	uint8_t destZ = goDown ? fcPos.z + 1 : fcPos.z - 1;
 
 	if (goDown) {
 		auto belowTile = g_game().map.getTile(Position(fcPos.x, fcPos.y, fcPos.z + 1));
 		if (belowTile) {
-			if (belowTile->hasFlag(TILESTATE_FLOORCHANGE_NORTH)) destY++;
-			if (belowTile->hasFlag(TILESTATE_FLOORCHANGE_SOUTH)) destY--;
-			if (belowTile->hasFlag(TILESTATE_FLOORCHANGE_SOUTH_ALT)) destY -= 2;
-			if (belowTile->hasFlag(TILESTATE_FLOORCHANGE_EAST)) destX--;
-			if (belowTile->hasFlag(TILESTATE_FLOORCHANGE_EAST_ALT)) destX -= 2;
-			if (belowTile->hasFlag(TILESTATE_FLOORCHANGE_WEST)) destX++;
+			if (belowTile->hasFlag(TILESTATE_FLOORCHANGE_NORTH)) {
+				destY++;
+			}
+			if (belowTile->hasFlag(TILESTATE_FLOORCHANGE_SOUTH)) {
+				destY--;
+			}
+			if (belowTile->hasFlag(TILESTATE_FLOORCHANGE_SOUTH_ALT)) {
+				destY -= 2;
+			}
+			if (belowTile->hasFlag(TILESTATE_FLOORCHANGE_EAST)) {
+				destX--;
+			}
+			if (belowTile->hasFlag(TILESTATE_FLOORCHANGE_EAST_ALT)) {
+				destX -= 2;
+			}
+			if (belowTile->hasFlag(TILESTATE_FLOORCHANGE_WEST)) {
+				destX++;
+			}
 		}
 	} else {
 		auto tile = g_game().map.getTile(fcPos);
 		if (tile) {
-			if (tile->hasFlag(TILESTATE_FLOORCHANGE_NORTH)) destY--;
-			if (tile->hasFlag(TILESTATE_FLOORCHANGE_SOUTH)) destY++;
-			if (tile->hasFlag(TILESTATE_FLOORCHANGE_SOUTH_ALT)) destY += 2;
-			if (tile->hasFlag(TILESTATE_FLOORCHANGE_EAST)) destX++;
-			if (tile->hasFlag(TILESTATE_FLOORCHANGE_EAST_ALT)) destX += 2;
-			if (tile->hasFlag(TILESTATE_FLOORCHANGE_WEST)) destX--;
+			if (tile->hasFlag(TILESTATE_FLOORCHANGE_NORTH)) {
+				destY--;
+			}
+			if (tile->hasFlag(TILESTATE_FLOORCHANGE_SOUTH)) {
+				destY++;
+			}
+			if (tile->hasFlag(TILESTATE_FLOORCHANGE_SOUTH_ALT)) {
+				destY += 2;
+			}
+			if (tile->hasFlag(TILESTATE_FLOORCHANGE_EAST)) {
+				destX++;
+			}
+			if (tile->hasFlag(TILESTATE_FLOORCHANGE_EAST_ALT)) {
+				destX += 2;
+			}
+			if (tile->hasFlag(TILESTATE_FLOORCHANGE_WEST)) {
+				destX--;
+			}
 		}
 	}
 
 	return Position(destX, destY, destZ);
 }
 
-void BotEngine::handleFloorChange(BotState& bot) {
+void BotEngine::handleFloorChange(BotState &bot) {
 	auto player = bot.getPlayer();
-	if (!player) { resetFloorChange(bot); return; }
+	if (!player) {
+		resetFloorChange(bot);
+		return;
+	}
 
 	// Timeout. Planned hops (TRUE MULTI-FLOOR) get a larger budget: their
 	// WALKING_TO leg may legitimately span up to Z_LEG_MAX tiles, which does
@@ -6342,13 +6741,19 @@ void BotEngine::handleFloorChange(BotState& bot) {
 			if (lastSameZIt != s_targetLastSameZPos.end()) {
 				auto lastZTrans = findZTransitions(
 					Position(lastSameZIt->second.x, lastSameZIt->second.y, bot.currentPos.z),
-					FC_SCAN_RADIUS, bot.fcGoDown);
-				for (auto& t : lastZTrans) {
+					FC_SCAN_RADIUS, bot.fcGoDown
+				);
+				for (auto &t : lastZTrans) {
 					bool found = false;
-					for (const auto& existing : transitions) {
-						if (existing.pos == t.pos) { found = true; break; }
+					for (const auto &existing : transitions) {
+						if (existing.pos == t.pos) {
+							found = true;
+							break;
+						}
 					}
-					if (!found) transitions.push_back(std::move(t));
+					if (!found) {
+						transitions.push_back(std::move(t));
+					}
 				}
 			}
 
@@ -6356,23 +6761,27 @@ void BotEngine::handleFloorChange(BotState& bot) {
 			if (bot.fcTargetPos.x > 0) {
 				auto targetTrans = findZTransitions(
 					Position(bot.fcTargetPos.x, bot.fcTargetPos.y, bot.currentPos.z),
-					FC_SCAN_RADIUS, bot.fcGoDown);
-				for (auto& t : targetTrans) {
+					FC_SCAN_RADIUS, bot.fcGoDown
+				);
+				for (auto &t : targetTrans) {
 					// Dedup and add
 					bool found = false;
-					for (const auto& existing : transitions) {
-						if (existing.pos == t.pos) { found = true; break; }
+					for (const auto &existing : transitions) {
+						if (existing.pos == t.pos) {
+							found = true;
+							break;
+						}
 					}
-					if (!found) transitions.push_back(std::move(t));
+					if (!found) {
+						transitions.push_back(std::move(t));
+					}
 				}
 			}
 
 			// Sort by distance from bot
-			std::sort(transitions.begin(), transitions.end(), [&](const ZTransition& a, const ZTransition& b) {
-				int32_t da = std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(a.pos.x)) +
-							std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(a.pos.y));
-				int32_t db = std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(b.pos.x)) +
-							std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(b.pos.y));
+			std::sort(transitions.begin(), transitions.end(), [&](const ZTransition &a, const ZTransition &b) {
+				int32_t da = std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(a.pos.x)) + std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(a.pos.y));
+				int32_t db = std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(b.pos.x)) + std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(b.pos.y));
 				return da < db;
 			});
 
@@ -6383,7 +6792,7 @@ void BotEngine::handleFloorChange(BotState& bot) {
 			{
 				auto plannedIt = s_plannedFc.find(bot.guid);
 				if (plannedIt != s_plannedFc.end() && plannedIt->second.portal.pos.z == bot.currentPos.z) {
-					const auto& hop = plannedIt->second.portal;
+					const auto &hop = plannedIt->second.portal;
 					const char* machineType = "stairs"; // walk-on default (stairs/holes/teleports)
 					switch (hop.kind) {
 						case botnav::ZPortalKind::LADDER:
@@ -6401,10 +6810,9 @@ void BotEngine::handleFloorChange(BotState& bot) {
 						default:
 							break;
 					}
-					std::erase_if(transitions, [&](const ZTransition& t) { return t.pos == hop.pos; });
+					std::erase_if(transitions, [&](const ZTransition &t) { return t.pos == hop.pos; });
 					transitions.insert(transitions.begin(), ZTransition { hop.pos, machineType, 0 });
-					castLog(bot, fmt::format("FC_SCAN: planned hop injected first — {} at ({},{},{})",
-						machineType, hop.pos.x, hop.pos.y, hop.pos.z));
+					castLog(bot, fmt::format("FC_SCAN: planned hop injected first — {} at ({},{},{})", machineType, hop.pos.x, hop.pos.y, hop.pos.z));
 				}
 			}
 
@@ -6417,15 +6825,11 @@ void BotEngine::handleFloorChange(BotState& bot) {
 				if (bot.fcTargetPos.x > 0) {
 					searchCenters += fmt::format(" target=({},{},{})", bot.fcTargetPos.x, bot.fcTargetPos.y, bot.fcTargetPos.z);
 				}
-				castLog(bot, fmt::format("FC_SCAN: {} {} — found {} transitions, centers: {}",
-					bot.fcGoDown ? "DOWN" : "UP", fmt::format("radius={}", FC_SCAN_RADIUS),
-					transitions.size(), searchCenters));
+				castLog(bot, fmt::format("FC_SCAN: {} {} — found {} transitions, centers: {}", bot.fcGoDown ? "DOWN" : "UP", fmt::format("radius={}", FC_SCAN_RADIUS), transitions.size(), searchCenters));
 				for (size_t i = 0; i < transitions.size() && i < 5; i++) {
-					auto& t = transitions[i];
-					int32_t d = std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(t.pos.x)) +
-						std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(t.pos.y));
-					castLog(bot, fmt::format("  FC_TRANS[{}]: type={} pos=({},{},{}) botDist={}",
-						i, t.type, t.pos.x, t.pos.y, t.pos.z, d));
+					auto &t = transitions[i];
+					int32_t d = std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(t.pos.x)) + std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(t.pos.y));
+					castLog(bot, fmt::format("  FC_TRANS[{}]: type={} pos=({},{},{}) botDist={}", i, t.type, t.pos.x, t.pos.y, t.pos.z, d));
 				}
 			}
 
@@ -6443,13 +6847,14 @@ void BotEngine::handleFloorChange(BotState& bot) {
 			bot.fcTransitions = std::move(transitions);
 			bot.fcTransIdx = 0;
 			bot.fcState = FloorChangeState::WALKING_TO;
-			castLog(bot, fmt::format("FC_SCAN: Selected {} transitions, moving to WALKING_TO",
-				bot.fcTransitions.size()));
+			castLog(bot, fmt::format("FC_SCAN: Selected {} transitions, moving to WALKING_TO", bot.fcTransitions.size()));
 			break;
 		}
 
 		case FloorChangeState::WALKING_TO: {
-			if (!player->listWalkDir.empty()) return;
+			if (!player->listWalkDir.empty()) {
+				return;
+			}
 
 			// PLANNED HOP: walk it as ordinary waypoints (doors + the portal action) through the
 			// same followWaypoints machinery that walks authored routes, instead of the greedy
@@ -6459,7 +6864,7 @@ void BotEngine::handleFloorChange(BotState& bot) {
 			{
 				auto plannedIt = s_plannedFc.find(bot.guid);
 				if (plannedIt != s_plannedFc.end()) {
-					const auto& hop = plannedIt->second.portal;
+					const auto &hop = plannedIt->second.portal;
 
 					// Did the transition already happen? Either a USE action fired last tick and
 					// this tick's position sync just picked it up, or the bot auto-walked onto a
@@ -6475,7 +6880,7 @@ void BotEngine::handleFloorChange(BotState& bot) {
 					}
 
 					bot.fcPreZ = bot.currentPos.z; // stamped while still on the source floor
-					auto& leg = ensureZLegPlan(bot, bot.currentPos, hop);
+					auto &leg = ensureZLegPlan(bot, bot.currentPos, hop);
 					WaypointFollowConfig cfg;
 					cfg.logPrefix = "ZLEG";
 					cfg.globalTimeoutMs = 60000;
@@ -6496,8 +6901,7 @@ void BotEngine::handleFloorChange(BotState& bot) {
 							// (const auto& hop = plannedIt->second.portal above), and the give-up
 							// branch of fcGiveUpOnPlannedTrans erases that entry — reading hop here
 							// is a use-after-free. It crashed the server with SIGSEGV once.
-							castLog(bot, fmt::format("ZLEG: leg aborted at ({},{},{})",
-								trans.pos.x, trans.pos.y, trans.pos.z));
+							castLog(bot, fmt::format("ZLEG: leg aborted at ({},{},{})", trans.pos.x, trans.pos.y, trans.pos.z));
 							resetFloorChange(bot);
 							return;
 						}
@@ -6527,10 +6931,11 @@ void BotEngine::handleFloorChange(BotState& bot) {
 				return;
 			}
 
-			auto& trans = bot.fcTransitions[bot.fcTransIdx];
+			auto &trans = bot.fcTransitions[bot.fcTransIdx];
 			int32_t dist = std::max(
 				std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(trans.pos.x)),
-				std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(trans.pos.y)));
+				std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(trans.pos.y))
+			);
 
 			// Skip transitions that are too far for A* to reach — EXCEPT the
 			// planned hop, which is walked with the chunked goTo (TRUE
@@ -6577,7 +6982,7 @@ void BotEngine::handleFloorChange(BotState& bot) {
 			std::vector<Direction> dirList;
 			if (g_game().map.getPathMatching(player, trans.pos, dirList, FrozenPathingConditionCall(trans.pos), fpp)) {
 				s_fcBlockerRetries[bot.guid] = 0;
-				botStartAutoWalk(bot, player,dirList);
+				botStartAutoWalk(bot, player, dirList);
 			} else {
 				// Pathfinding failed — try door first, then blocker with retry limit
 				if (tryOpenDoors(bot, player, trans.pos)) {
@@ -6622,21 +7027,22 @@ void BotEngine::handleFloorChange(BotState& bot) {
 		}
 
 		case FloorChangeState::STEPPING_ON: {
-			if (!player->listWalkDir.empty()) return;
+			if (!player->listWalkDir.empty()) {
+				return;
+			}
 
 			if (bot.fcTransIdx >= bot.fcTransitions.size()) {
 				resetFloorChange(bot);
 				return;
 			}
 
-			auto& trans = bot.fcTransitions[bot.fcTransIdx];
+			auto &trans = bot.fcTransitions[bot.fcTransIdx];
 			int32_t dist = std::max(
 				std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(trans.pos.x)),
-				std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(trans.pos.y)));
+				std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(trans.pos.y))
+			);
 
-			castLog(bot, fmt::format("FC_STEP: type={} pos=({},{},{}) dist={} attempt={} botPos=({},{},{})",
-				trans.type, trans.pos.x, trans.pos.y, trans.pos.z, dist, bot.fcAttempts + 1,
-				bot.currentPos.x, bot.currentPos.y, bot.currentPos.z));
+			castLog(bot, fmt::format("FC_STEP: type={} pos=({},{},{}) dist={} attempt={} botPos=({},{},{})", trans.type, trans.pos.x, trans.pos.y, trans.pos.z, dist, bot.fcAttempts + 1, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z));
 
 			bot.fcPreZ = bot.currentPos.z;
 			bot.fcAttempts++;
@@ -6647,8 +7053,7 @@ void BotEngine::handleFloorChange(BotState& bot) {
 					auto sewerItem = findSewerItem(trans.pos);
 					if (sewerItem) {
 						g_actions().useItem(player, trans.pos, 0, sewerItem, false);
-						castLog(bot, fmt::format("FC: Used sewer {} at ({},{},{})",
-							sewerItem->getID(), trans.pos.x, trans.pos.y, trans.pos.z));
+						castLog(bot, fmt::format("FC: Used sewer {} at ({},{},{})", sewerItem->getID(), trans.pos.x, trans.pos.y, trans.pos.z));
 						bot.fcState = FloorChangeState::VERIFYING;
 						return;
 					}
@@ -6660,11 +7065,20 @@ void BotEngine::handleFloorChange(BotState& bot) {
 						for (auto dir : dirs) {
 							Position adjPos = bot.currentPos;
 							switch (dir) {
-								case DIRECTION_NORTH: adjPos.y--; break;
-								case DIRECTION_EAST:  adjPos.x++; break;
-								case DIRECTION_SOUTH: adjPos.y++; break;
-								case DIRECTION_WEST:  adjPos.x--; break;
-								default: break;
+								case DIRECTION_NORTH:
+									adjPos.y--;
+									break;
+								case DIRECTION_EAST:
+									adjPos.x++;
+									break;
+								case DIRECTION_SOUTH:
+									adjPos.y++;
+									break;
+								case DIRECTION_WEST:
+									adjPos.x--;
+									break;
+								default:
+									break;
 							}
 							auto adjTile = g_game().map.getTile(adjPos);
 							if (adjTile && !adjTile->hasFlag(TILESTATE_FLOORCHANGE) && adjTile->queryAdd(0, player, 1, FLAG_PATHFINDING) == RETURNVALUE_NOERROR) {
@@ -6690,8 +7104,7 @@ void BotEngine::handleFloorChange(BotState& bot) {
 					auto ladderItem = findLadderItem(trans.pos);
 					if (ladderItem) {
 						g_actions().useItem(player, trans.pos, 0, ladderItem, false);
-						castLog(bot, fmt::format("FC: Used ladder {} at ({},{},{})",
-							ladderItem->getID(), trans.pos.x, trans.pos.y, trans.pos.z));
+						castLog(bot, fmt::format("FC: Used ladder {} at ({},{},{})", ladderItem->getID(), trans.pos.x, trans.pos.y, trans.pos.z));
 						bot.fcState = FloorChangeState::VERIFYING;
 						return;
 					}
@@ -6700,8 +7113,7 @@ void BotEngine::handleFloorChange(BotState& bot) {
 						auto tempRope = Item::CreateItem(ROPE_ITEM_ID, 1);
 						if (tempRope) {
 							g_actions().useItemEx(player, bot.currentPos, trans.pos, 0, tempRope, false);
-							castLog(bot, fmt::format("FC: Used rope at ({},{},{})",
-								trans.pos.x, trans.pos.y, trans.pos.z));
+							castLog(bot, fmt::format("FC: Used rope at ({},{},{})", trans.pos.x, trans.pos.y, trans.pos.z));
 						}
 						bot.fcState = FloorChangeState::VERIFYING;
 						return;
@@ -6723,26 +7135,20 @@ void BotEngine::handleFloorChange(BotState& bot) {
 				}
 
 				// Check for shovel holes and rope spots
-				bool isShovelHoleTile = (!isLadder && !isSewer && bot.fcGoDown &&
-					(trans.type == "shovel" || isShovelHole(trans.pos)));
-				bool isRopeSpotTile = (!isLadder && !bot.fcGoDown &&
-					(trans.type == "rope" || isRopeSpot(trans.pos)));
+				bool isShovelHoleTile = (!isLadder && !isSewer && bot.fcGoDown && (trans.type == "shovel" || isShovelHole(trans.pos)));
+				bool isRopeSpotTile = (!isLadder && !bot.fcGoDown && (trans.type == "rope" || isRopeSpot(trans.pos)));
 
 				if ((!bot.fcGoDown && isLadder) || (bot.fcGoDown && isSewer)) {
 					// Ladder UP or sewer DOWN: use item action
 					g_actions().useItem(player, trans.pos, 0, tileUseItem, false);
-					castLog(bot, fmt::format("FC: Used {} {} at ({},{},{})",
-						isLadder ? "ladder" : "sewer",
-						tileUseItem->getID(), trans.pos.x, trans.pos.y, trans.pos.z));
+					castLog(bot, fmt::format("FC: Used {} {} at ({},{},{})", isLadder ? "ladder" : "sewer", tileUseItem->getID(), trans.pos.x, trans.pos.y, trans.pos.z));
 					bot.fcState = FloorChangeState::VERIFYING;
 				} else if (isShovelHoleTile) {
 					// Shovel: use FROM adjacent position ON the stone pile (don't step on it)
 					auto tempShovel = Item::CreateItem(SHOVEL_ITEM_ID, 1);
 					if (tempShovel) {
 						g_actions().useItemEx(player, bot.currentPos, trans.pos, 0, tempShovel, false);
-						castLog(bot, fmt::format("FC: Used shovel at ({},{},{}) from ({},{},{})",
-							trans.pos.x, trans.pos.y, trans.pos.z,
-							bot.currentPos.x, bot.currentPos.y, bot.currentPos.z));
+						castLog(bot, fmt::format("FC: Used shovel at ({},{},{}) from ({},{},{})", trans.pos.x, trans.pos.y, trans.pos.z, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z));
 					}
 					bot.fcState = FloorChangeState::VERIFYING;
 				} else if (isRopeSpotTile) {
@@ -6750,32 +7156,49 @@ void BotEngine::handleFloorChange(BotState& bot) {
 					int32_t dx = static_cast<int32_t>(trans.pos.x) - static_cast<int32_t>(bot.currentPos.x);
 					int32_t dy = static_cast<int32_t>(trans.pos.y) - static_cast<int32_t>(bot.currentPos.y);
 					Direction dir;
-					if (dx == 0 && dy == -1) dir = DIRECTION_NORTH;
-					else if (dx == 1 && dy == 0) dir = DIRECTION_EAST;
-					else if (dx == 0 && dy == 1) dir = DIRECTION_SOUTH;
-					else if (dx == -1 && dy == 0) dir = DIRECTION_WEST;
-					else if (dx == 1 && dy == -1) dir = DIRECTION_NORTHEAST;
-					else if (dx == 1 && dy == 1) dir = DIRECTION_SOUTHEAST;
-					else if (dx == -1 && dy == 1) dir = DIRECTION_SOUTHWEST;
-					else dir = DIRECTION_NORTHWEST;
+					if (dx == 0 && dy == -1) {
+						dir = DIRECTION_NORTH;
+					} else if (dx == 1 && dy == 0) {
+						dir = DIRECTION_EAST;
+					} else if (dx == 0 && dy == 1) {
+						dir = DIRECTION_SOUTH;
+					} else if (dx == -1 && dy == 0) {
+						dir = DIRECTION_WEST;
+					} else if (dx == 1 && dy == -1) {
+						dir = DIRECTION_NORTHEAST;
+					} else if (dx == 1 && dy == 1) {
+						dir = DIRECTION_SOUTHEAST;
+					} else if (dx == -1 && dy == 1) {
+						dir = DIRECTION_SOUTHWEST;
+					} else {
+						dir = DIRECTION_NORTHWEST;
+					}
 
 					g_game().internalMoveCreature(player, dir, FLAG_NOLIMIT);
-					castLog(bot, fmt::format("FC: Stepping onto rope spot at ({},{},{})",
-						trans.pos.x, trans.pos.y, trans.pos.z));
+					castLog(bot, fmt::format("FC: Stepping onto rope spot at ({},{},{})", trans.pos.x, trans.pos.y, trans.pos.z));
 					// Stay in STEPPING_ON — next tick at dist=0, rope handler fires
 				} else {
 					// Stairs up/down, holes, trapdoors: step onto the tile
 					int32_t dx = static_cast<int32_t>(trans.pos.x) - static_cast<int32_t>(bot.currentPos.x);
 					int32_t dy = static_cast<int32_t>(trans.pos.y) - static_cast<int32_t>(bot.currentPos.y);
 					Direction dir;
-					if (dx == 0 && dy == -1) dir = DIRECTION_NORTH;
-					else if (dx == 1 && dy == 0) dir = DIRECTION_EAST;
-					else if (dx == 0 && dy == 1) dir = DIRECTION_SOUTH;
-					else if (dx == -1 && dy == 0) dir = DIRECTION_WEST;
-					else if (dx == 1 && dy == -1) dir = DIRECTION_NORTHEAST;
-					else if (dx == 1 && dy == 1) dir = DIRECTION_SOUTHEAST;
-					else if (dx == -1 && dy == 1) dir = DIRECTION_SOUTHWEST;
-					else dir = DIRECTION_NORTHWEST;
+					if (dx == 0 && dy == -1) {
+						dir = DIRECTION_NORTH;
+					} else if (dx == 1 && dy == 0) {
+						dir = DIRECTION_EAST;
+					} else if (dx == 0 && dy == 1) {
+						dir = DIRECTION_SOUTH;
+					} else if (dx == -1 && dy == 0) {
+						dir = DIRECTION_WEST;
+					} else if (dx == 1 && dy == -1) {
+						dir = DIRECTION_NORTHEAST;
+					} else if (dx == 1 && dy == 1) {
+						dir = DIRECTION_SOUTHEAST;
+					} else if (dx == -1 && dy == 1) {
+						dir = DIRECTION_SOUTHWEST;
+					} else {
+						dir = DIRECTION_NORTHWEST;
+					}
 
 					g_game().internalMoveCreature(player, dir, FLAG_NOLIMIT);
 					bot.fcState = FloorChangeState::VERIFYING;
@@ -6803,8 +7226,7 @@ void BotEngine::handleFloorChange(BotState& bot) {
 				if (traversedPlanned) {
 					const uint8_t expectedZ = plannedIt->second.portal.landing.z;
 					if (bot.currentPos.z == expectedZ) {
-						castLog(bot, fmt::format("FC_VERIFY: PLANNED HOP OK z={}->{} at ({},{},{})",
-							bot.fcPreZ, bot.currentPos.z, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z));
+						castLog(bot, fmt::format("FC_VERIFY: PLANNED HOP OK z={}->{} at ({},{},{})", bot.fcPreZ, bot.currentPos.z, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z));
 						s_zHopOk++;
 						// Remember it so the next plan cannot immediately send us back through
 						// the same portal (the z7<->z6 ping-pong on one staircase).
@@ -6824,8 +7246,7 @@ void BotEngine::handleFloorChange(BotState& bot) {
 					}
 					// Landed on an unexpected floor — the portal is not what the
 					// graph thought it was. Quarantine it and replan next tick.
-					castLog(bot, fmt::format("FC_VERIFY: PLANNED HOP WRONG-Z z={}->{} expected {} — blacklisting portal",
-						bot.fcPreZ, bot.currentPos.z, expectedZ));
+					castLog(bot, fmt::format("FC_VERIFY: PLANNED HOP WRONG-Z z={}->{} expected {} — blacklisting portal", bot.fcPreZ, bot.currentPos.z, expectedZ));
 					zBlacklistPortal(plannedIt->second.portal.pos, "verify_wrongz");
 					s_plannedFc.erase(plannedIt);
 					s_zHopFail++;
@@ -6850,28 +7271,24 @@ void BotEngine::handleFloorChange(BotState& bot) {
 					// instead of looping. Reset so the handler re-derives a fresh,
 					// correct-direction FC from the bot's new floor next tick (fcTransitions
 					// here were scanned for the old floor and are now stale).
-					castLog(bot, fmt::format("FC_VERIFY: WRONG-DIR z={}->{} target.z={} — not progress, resetting",
-						bot.fcPreZ, bot.currentPos.z, bot.fcTargetPos.z));
+					castLog(bot, fmt::format("FC_VERIFY: WRONG-DIR z={}->{} target.z={} — not progress, resetting", bot.fcPreZ, bot.currentPos.z, bot.fcTargetPos.z));
 					s_fcConsecutiveFailures[bot.guid]++;
 					resetFloorChange(bot);
 					break;
 				}
 				// Success — clear ignored monsters since reachability
 				// changes completely on a different z-level
-				castLog(bot, fmt::format("FC_VERIFY: SUCCESS z={}->{} at ({},{},{})",
-					bot.fcPreZ, bot.currentPos.z, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z));
+				castLog(bot, fmt::format("FC_VERIFY: SUCCESS z={}->{} at ({},{},{})", bot.fcPreZ, bot.currentPos.z, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z));
 				bot.huntIgnoredMonsters.clear();
 				s_fcConsecutiveFailures.erase(bot.guid);
 				// Save FC positions for z-mismatch recovery (walk back if route fails)
 				s_lastFcPositions[bot.guid] = {
-					Position(bot.fcTargetPos.x, bot.fcTargetPos.y, bot.fcPreZ),  // pre-FC position (old z)
-					bot.currentPos  // post-FC position (new z)
+					Position(bot.fcTargetPos.x, bot.fcTargetPos.y, bot.fcPreZ), // pre-FC position (old z)
+					bot.currentPos // post-FC position (new z)
 				};
 				resetFloorChange(bot);
 			} else {
-				castLog(bot, fmt::format("FC_VERIFY: FAIL z still {} after attempt {}/3 at ({},{},{})",
-					bot.currentPos.z, bot.fcAttempts,
-					bot.currentPos.x, bot.currentPos.y, bot.currentPos.z));
+				castLog(bot, fmt::format("FC_VERIFY: FAIL z still {} after attempt {}/3 at ({},{},{})", bot.currentPos.z, bot.fcAttempts, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z));
 				if (bot.fcAttempts < 3) {
 					bot.fcState = FloorChangeState::STEPPING_ON;
 				} else {
@@ -6889,8 +7306,7 @@ void BotEngine::handleFloorChange(BotState& bot) {
 							castLog(bot, "FC_VERIFY: All transitions exhausted — resetting");
 							resetFloorChange(bot);
 						} else {
-							castLog(bot, fmt::format("FC_VERIFY: Trying next transition idx={}",
-								bot.fcTransIdx));
+							castLog(bot, fmt::format("FC_VERIFY: Trying next transition idx={}", bot.fcTransIdx));
 							bot.fcState = FloorChangeState::WALKING_TO;
 						}
 					}
@@ -6904,4 +7320,3 @@ void BotEngine::handleFloorChange(BotState& bot) {
 			break;
 	}
 }
-

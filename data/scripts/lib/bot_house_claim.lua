@@ -25,16 +25,24 @@ BotHouseClaim.BOT_GUID_RESERVED_MIN = 65201
 BotHouseClaim.BOT_GUID_RESERVED_MAX = 65207
 
 function BotHouseClaim.isBotGuid(guid)
-	if not guid or guid <= 0 then return false end
-	if guid < BotHouseClaim.BOT_GUID_MIN or guid > BotHouseClaim.BOT_GUID_MAX then return false end
-	if guid >= BotHouseClaim.BOT_GUID_RESERVED_MIN and guid <= BotHouseClaim.BOT_GUID_RESERVED_MAX then return false end
+	if not guid or guid <= 0 then
+		return false
+	end
+	if guid < BotHouseClaim.BOT_GUID_MIN or guid > BotHouseClaim.BOT_GUID_MAX then
+		return false
+	end
+	if guid >= BotHouseClaim.BOT_GUID_RESERVED_MIN and guid <= BotHouseClaim.BOT_GUID_RESERVED_MAX then
+		return false
+	end
 	return true
 end
 
 -- ---- schema (idempotent; migrations here are applied manually elsewhere) ----
 local schemaReady = false
 function BotHouseClaim.ensureSchema()
-	if schemaReady then return end
+	if schemaReady then
+		return
+	end
 	db.query([[CREATE TABLE IF NOT EXISTS `bot_house_origin` (
 		`house_id` INT NOT NULL,
 		`bot_guid` INT NOT NULL,
@@ -61,7 +69,12 @@ end
 -- so house:getTiles() reflects the full reachable interior before we read it.
 local FLOOD_MAX_TILES = 4096
 local FLOOD_NEIGHBOR_OFFSETS = {
-	{ 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 },
+	{ 1, 0, 0 },
+	{ -1, 0, 0 },
+	{ 0, 1, 0 },
+	{ 0, -1, 0 },
+	{ 0, 0, 1 },
+	{ 0, 0, -1 },
 }
 local SEED_PROBE_OFFSETS = {}
 for dz = -1, 1 do
@@ -74,7 +87,9 @@ end
 
 function BotHouseClaim.materialize(house)
 	local entry = house:getExitPosition()
-	if not entry then return 0 end
+	if not entry then
+		return 0
+	end
 	local houseId = house:getId()
 
 	local startPos
@@ -91,7 +106,9 @@ function BotHouseClaim.materialize(house)
 			end
 		end
 	end
-	if not startPos then return 0 end
+	if not startPos then
+		return 0
+	end
 
 	local visited = {}
 	local stack = { startPos }
@@ -136,9 +153,7 @@ function BotHouseClaim.snapshotIfAbsent(house, botGuid)
 	end
 
 	BotHouseClaim.materialize(house)
-	db.query(string.format(
-		"INSERT INTO `bot_house_origin` (`house_id`,`bot_guid`,`created_at`) VALUES (%d,%d,%d)",
-		hid, botGuid, os.time()))
+	db.query(string.format("INSERT INTO `bot_house_origin` (`house_id`,`bot_guid`,`created_at`) VALUES (%d,%d,%d)", hid, botGuid, os.time()))
 
 	-- Capture only movable items (what the engine actually persists to the
 	-- house — structural walls/doors/windows come from the OTBM map, not
@@ -148,7 +163,9 @@ function BotHouseClaim.snapshotIfAbsent(house, botGuid)
 		local pos = tile:getPosition()
 		local groundId
 		local g = tile:getGround()
-		if g then groundId = g:getId() end
+		if g then
+			groundId = g:getId()
+		end
 		local seq = 0
 		for _, item in ipairs(tile:getItems() or {}) do
 			local id = item:getId()
@@ -157,8 +174,7 @@ function BotHouseClaim.snapshotIfAbsent(house, botGuid)
 				if iType and iType:isMovable() then
 					seq = seq + 1
 					local count = item:getCount() or 1
-					values[#values + 1] = string.format("(%d,%d,%d,%d,%d,%d,%d)",
-						hid, pos.x, pos.y, pos.z, id, count, seq)
+					values[#values + 1] = string.format("(%d,%d,%d,%d,%d,%d,%d)", hid, pos.x, pos.y, pos.z, id, count, seq)
 				end
 			end
 		end
@@ -169,8 +185,7 @@ function BotHouseClaim.snapshotIfAbsent(house, botGuid)
 	local i = 1
 	while i <= #values do
 		local j = math.min(i + CHUNK - 1, #values)
-		db.query("INSERT INTO `bot_house_origin_items` (`house_id`,`pos_x`,`pos_y`,`pos_z`,`item_id`,`count`,`seq`) VALUES "
-			.. table.concat(values, ",", i, j))
+		db.query("INSERT INTO `bot_house_origin_items` (`house_id`,`pos_x`,`pos_y`,`pos_z`,`item_id`,`count`,`seq`) VALUES " .. table.concat(values, ",", i, j))
 		i = j + 1
 	end
 
@@ -188,9 +203,7 @@ function BotHouseClaim.restore(house, botGuid)
 	local rows = {}
 	local posSeen = {}
 	local posList = {}
-	local q = db.storeQuery(string.format(
-		"SELECT `pos_x`,`pos_y`,`pos_z`,`item_id`,`count` FROM `bot_house_origin_items` WHERE `house_id` = %d ORDER BY `pos_x`,`pos_y`,`pos_z`,`seq` ASC",
-		hid))
+	local q = db.storeQuery(string.format("SELECT `pos_x`,`pos_y`,`pos_z`,`item_id`,`count` FROM `bot_house_origin_items` WHERE `house_id` = %d ORDER BY `pos_x`,`pos_y`,`pos_z`,`seq` ASC", hid))
 	if q then
 		repeat
 			local x = Result.getNumber(q, "pos_x")
@@ -212,7 +225,9 @@ function BotHouseClaim.restore(house, botGuid)
 		if tile then
 			local groundId
 			local g = tile:getGround()
-			if g then groundId = g:getId() end
+			if g then
+				groundId = g:getId()
+			end
 			local toRemove = {}
 			for _, item in ipairs(tile:getItems() or {}) do
 				local id = item:getId()

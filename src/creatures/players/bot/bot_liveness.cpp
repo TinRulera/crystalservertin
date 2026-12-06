@@ -21,7 +21,6 @@
 
 #pragma GCC diagnostic ignored "-Wunused-function"
 
-
 // ============================================================================
 // BOT_LIVENESS_PACK Phase C.5: botStartAutoWalk wrapper
 // ============================================================================
@@ -46,25 +45,24 @@
 // /cavebot reload — otherwise the callback would fire into unloaded code. Only one
 // pause is in flight per bot at a time (bounds dispatcher load + avoids racing a
 // stale replay against a fresh walk).
-void BotEngine::botStartAutoWalk(BotState& bot, const std::shared_ptr<Player>& player,
-                                  const std::vector<Direction>& dirs) {
+void BotEngine::botStartAutoWalk(BotState &bot, const std::shared_ptr<Player> &player, const std::vector<Direction> &dirs) {
 	if (!player || dirs.empty()) {
 		// !!! DO NOT REPLACE this player->startAutoWalk(dirs) with botStartAutoWalk(...).
 		// !!! It IS the unwrapping target; recursing back into the wrapper causes an
 		// !!! infinite loop (commit cd7c3e94e). If a future edit needs to convert
 		// !!! `player->startAutoWalk(` -> `botStartAutoWalk(`, skip THIS line and the
 		// !!! one near the bottom of this function.
-		if (player) player->startAutoWalk(dirs);
+		if (player) {
+			player->startAutoWalk(dirs);
+		}
 		return;
 	}
 
 	// State allowlist + hard safety gates. Pausing is town/travel flavor only.
-	const bool stateAllowsPause = (bot.state == BotAIState::IDLE
-	                               || bot.state == BotAIState::DWELLING
-	                               || bot.state == BotAIState::TRAVELING);
+	const bool stateAllowsPause = (bot.state == BotAIState::IDLE || bot.state == BotAIState::DWELLING || bot.state == BotAIState::TRAVELING);
 	const bool unsafe = !stateAllowsPause
-	                    || bot.attackerId != 0 || bot.huntTargetId != 0
-	                    || bot.fcState != FloorChangeState::NONE;
+		|| bot.attackerId != 0 || bot.huntTargetId != 0
+		|| bot.fcState != FloorChangeState::NONE;
 
 	if (unsafe) {
 		// Something urgent took over (combat/chase/hunt/FC) — cancel any leisurely pause
@@ -81,17 +79,19 @@ void BotEngine::botStartAutoWalk(BotState& bot, const std::shared_ptr<Player>& p
 
 	// A pause is already in flight: let it resolve (it will replay or drop + re-issue
 	// next tick). Don't walk now (would race the replay) and don't stack a 2nd event.
-	if (bot.pendingWalkPauseEventId != 0) return;
+	if (bot.pendingWalkPauseEventId != 0) {
+		return;
+	}
 
-	const auto& cfg = livenessCfg_;
+	const auto &cfg = livenessCfg_;
 
 	// Decide a pause duration (-1 = no pause). Observed tier is tried first; its cheap
 	// gates (personality, cap, chance roll) short-circuit BEFORE the spectator scan so
 	// we don't scan on every walk step at scale.
 	int32_t pauseMs = -1;
-	const char* pauseTier = "obs";  // which tier produced pauseMs (for cast-chat debug line)
+	const char* pauseTier = "obs"; // which tier produced pauseMs (for cast-chat debug line)
 
-	const uint8_t wb = bot.walkBias();  // 0-15 personality "pausiness"
+	const uint8_t wb = bot.walkBias(); // 0-15 personality "pausiness"
 	const int32_t obsChanceBase = cfg.walkPauseObservedChancePct;
 	if (obsChanceBase > 0 && wb > 3
 	    && static_cast<int32_t>(bot.pausesThisRouteObserved) < cfg.walkPauseObservedMaxPerRoute) {
@@ -126,29 +126,39 @@ void BotEngine::botStartAutoWalk(BotState& bot, const std::shared_ptr<Player>& p
 		// emit a one-shot debug line into Cast Chat (verboseLog-gated). Erased everywhere
 		// pendingWalkPauseEventId returns to 0.
 		walkPauseInfo_[guid] = { OTSYS_TIME(), pauseMs };
-		castLog(bot, fmt::format("PAUSE {} {:.1f}s mid-route (wb={})",
-			pauseTier, pauseMs / 1000.0, wb));
+		castLog(bot, fmt::format("PAUSE {} {:.1f}s mid-route (wb={})", pauseTier, pauseMs / 1000.0, wb));
 		const Position capturedPos = bot.currentPos;
 		const BotAIState capturedState = bot.state;
 		auto dirsCopy = dirs;
-		const uint64_t evId = g_dispatcher().scheduleEvent(pauseMs,
+		const uint64_t evId = g_dispatcher().scheduleEvent(
+			pauseMs,
 			[this, guid, capturedPos, capturedState, dirsCopy = std::move(dirsCopy)]() {
 				auto it = guidToIndex_.find(guid);
-				if (it == guidToIndex_.end()) return;
-				BotState& b = bots_[it->second];
-				b.pendingWalkPauseEventId = 0;  // fired — no longer cancellable
-				walkPauseInfo_.erase(guid);    // pause window over (walk-issued or stale-dropped)
-				if (b.hibernated) return;
+				if (it == guidToIndex_.end()) {
+					return;
+				}
+				BotState &b = bots_[it->second];
+				b.pendingWalkPauseEventId = 0; // fired — no longer cancellable
+				walkPauseInfo_.erase(guid); // pause window over (walk-issued or stale-dropped)
+				if (b.hibernated) {
+					return;
+				}
 				auto p = b.getPlayer();
-				if (!p) return;
+				if (!p) {
+					return;
+				}
 				// Drop the (now possibly stale) replay if combat began, the bot left a
-				// pause-eligible state, or it moved during the pause. The think loop will
-				// issue a fresh path next tick.
+			    // pause-eligible state, or it moved during the pause. The think loop will
+			    // issue a fresh path next tick.
 				if (b.attackerId != 0 || b.huntTargetId != 0
-				    || b.state != capturedState
-				    || b.currentPos != capturedPos) return;
+			        || b.state != capturedState
+			        || b.currentPos != capturedPos) {
+					return;
+				}
 				p->startAutoWalk(dirsCopy);
-			}, "botStartAutoWalk_pause");
+			},
+			"botStartAutoWalk_pause"
+		);
 		bot.pendingWalkPauseEventId = evId;
 		return;
 	}
@@ -163,20 +173,31 @@ void BotEngine::botStartAutoWalk(BotState& bot, const std::shared_ptr<Player>& p
 // cast-watched bots), then a viewport Spectators::find<Player> scan for a non-bot
 // player or a cast-watched bot on screen. Result cached ~500ms per bot so we don't
 // scan on every walk step across ~200 bots.
-bool BotEngine::botWalkObserved(BotState& bot, const std::shared_ptr<Player>& player) {
+bool BotEngine::botWalkObserved(BotState &bot, const std::shared_ptr<Player> &player) {
 	const int64_t now = OTSYS_TIME();
-	if (now - bot.walkObservedCacheMs < 500) { botCacheHit(BotCacheId::WalkObserved); return bot.walkObservedCache; }
+	if (now - bot.walkObservedCacheMs < 500) {
+		botCacheHit(BotCacheId::WalkObserved);
+		return bot.walkObservedCache;
+	}
 	const uint64_t obsStartUs = botMonoUs(); // Phase 5 instrumentation
 	bot.walkObservedCacheMs = now;
 
 	bool observed = false;
 	if (!currentAnchors_.empty()) {
 		auto spectators = Spectators().find<Player>(player->getPosition(), true);
-		for (const auto& s : spectators) {
+		for (const auto &s : spectators) {
 			auto other = s ? s->getPlayer() : nullptr;
-			if (!other || other->getID() == player->getID()) continue;
-			if (!other->isBotPlayer()) { observed = true; break; }       // real player on screen
-			if (other->getCastViewerCount() > 0) { observed = true; break; } // cast-watched bot
+			if (!other || other->getID() == player->getID()) {
+				continue;
+			}
+			if (!other->isBotPlayer()) {
+				observed = true;
+				break;
+			} // real player on screen
+			if (other->getCastViewerCount() > 0) {
+				observed = true;
+				break;
+			} // cast-watched bot
 		}
 	}
 	bot.walkObservedCache = observed;
@@ -195,22 +216,36 @@ bool BotEngine::botWalkObserved(BotState& bot, const std::shared_ptr<Player>& pl
 // Hard gates (top of the function): combat, mid-walk, FC machine, dummy
 // training, hibernated. Anything that requires the bot's full attention.
 // Per-behavior gates check personalitySeed traits + per-bot timers.
-void BotEngine::tickLivenessBehaviors(BotState& bot) {
+void BotEngine::tickLivenessBehaviors(BotState &bot) {
 	auto player = bot.getPlayer();
-	if (!player) return;
-	if (bot.hibernated) return;
+	if (!player) {
+		return;
+	}
+	if (bot.hibernated) {
+		return;
+	}
 
 	// Hard gates — never fire these during real activity.
-	if (bot.attackerId != 0 || bot.huntTargetId != 0) return;
+	if (bot.attackerId != 0 || bot.huntTargetId != 0) {
+		return;
+	}
 	if (bot.state == BotAIState::COMBAT || bot.state == BotAIState::PK_ATTACK
-	    || bot.state == BotAIState::FLEEING) return;
-	if (bot.fcState != FloorChangeState::NONE) return;
-	if (!player->listWalkDir.empty()) return;
+	    || bot.state == BotAIState::FLEEING) {
+		return;
+	}
+	if (bot.fcState != FloorChangeState::NONE) {
+		return;
+	}
+	if (!player->listWalkDir.empty()) {
+		return;
+	}
 	// Dummy training: turning cancels the Lua training loop. Skip.
-	if (bot.advStoneDwellMode == 2 && bot.advStoneTrainingActive) return;
+	if (bot.advStoneDwellMode == 2 && bot.advStoneTrainingActive) {
+		return;
+	}
 
 	const int64_t now = OTSYS_TIME();
-	const auto& cfg = livenessCfg_;  // cached config (refreshed per-tick by tick()) — see refreshLivenessCfgIfStale
+	const auto &cfg = livenessCfg_; // cached config (refreshed per-tick by tick()) — see refreshLivenessCfgIfStale
 
 	// --- Turn-in-place (Phase C.4) ---
 	// Uses Game::internalCreatureTurn (same path as spell-cast facing). Broadcasts
@@ -222,7 +257,10 @@ void BotEngine::tickLivenessBehaviors(BotState& bot) {
 		const int32_t turnChance = cfg.turnInPlaceChancePct;
 		if (uniform_random(1, 100) <= turnChance) {
 			static const Direction kDirs[] = {
-				DIRECTION_NORTH, DIRECTION_EAST, DIRECTION_SOUTH, DIRECTION_WEST,
+				DIRECTION_NORTH,
+				DIRECTION_EAST,
+				DIRECTION_SOUTH,
+				DIRECTION_WEST,
 			};
 			Direction newDir = kDirs[uniform_random(0, 3)];
 			if (newDir != player->getDirection()) {
@@ -261,10 +299,12 @@ void BotEngine::tickLivenessBehaviors(BotState& bot) {
 	// chance + cooldown + observer gate + per-player throttle still apply
 	// inside tryEmitChat.
 	if (now >= bot.lastChatTimeMs + cfg.chatCooldownMinMs) {
-		const bool banterEnabled = chatCfg_.worldChatMode == 1;  // "local" mode only;
+		const bool banterEnabled = chatCfg_.worldChatMode == 1; // "local" mode only;
 		// "channel" keeps banter on ch3, "off" silences banter content entirely
 		const char* localCategory = (banterEnabled
-			&& uniform_random(1, 100) <= chatCfg_.banterSharePct) ? "banter" : "idle";
+		                             && uniform_random(1, 100) <= chatCfg_.banterSharePct)
+			? "banter"
+			: "idle";
 		tryEmitChat(bot, player, localCategory, /*channelId=*/0);
 	}
 
@@ -292,7 +332,7 @@ void BotEngine::tickLivenessBehaviors(BotState& bot) {
 // accessor, so this path deliberately reads only isMounted(); the two are complementary rather
 // than competing — stock's PZ-exit re-mount is event-driven and instant, this is the periodic
 // safety net, and whichever fires first turns the other into a no-op.
-void BotEngine::rollMountForReconnect(BotState& bot, const std::shared_ptr<Player>& player) {
+void BotEngine::rollMountForReconnect(BotState &bot, const std::shared_ptr<Player> &player) {
 	if (!player) {
 		return;
 	}
@@ -346,7 +386,7 @@ void BotEngine::rollMountForReconnect(BotState& bot, const std::shared_ptr<Playe
 	}
 }
 
-void BotEngine::tryOpportunisticMount(BotState& bot, const std::shared_ptr<Player>& player) {
+void BotEngine::tryOpportunisticMount(BotState &bot, const std::shared_ptr<Player> &player) {
 	if (!player || player->isMounted()) {
 		return;
 	}
@@ -370,7 +410,7 @@ void BotEngine::tryOpportunisticMount(BotState& bot, const std::shared_ptr<Playe
 // combat, FC, ...) resets the stationary clock so the NEXT genuine stop rolls fresh.
 // fidgetRolledThisStop latches one roll per continuous stop; fidgetDroppedThisWake
 // caps it at one actual drop per awake session (reset in wakeBot/registerBot).
-void BotEngine::maybeFidgetDrop(BotState& bot) {
+void BotEngine::maybeFidgetDrop(BotState &bot) {
 	auto player = bot.getPlayer();
 	if (!player) {
 		return;
@@ -426,8 +466,12 @@ void BotEngine::maybeFidgetDrop(BotState& bot) {
 
 	const int32_t baseChance = livenessCfg_.fidgetChancePct;
 	int32_t scaledChance = (baseChance * (4 + bot.fidgetiness())) / 8;
-	if (scaledChance > 95) scaledChance = 95;
-	if (scaledChance < 0) scaledChance = 0;
+	if (scaledChance > 95) {
+		scaledChance = 95;
+	}
+	if (scaledChance < 0) {
+		scaledChance = 0;
+	}
 	if (uniform_random(1, 100) > scaledChance) {
 		return;
 	}
@@ -436,15 +480,14 @@ void BotEngine::maybeFidgetDrop(BotState& bot) {
 	// (the bot's OWN sqm included), so litter spreads naturally instead of always landing
 	// underfoot. Sample up to kMaxTries random offsets; accept the first valid candidate.
 	const Position botPos = player->getPosition();
-	static constexpr int32_t kRangeX = 5;   // inside the 8x6 throw viewport (canThrowObjectTo)
+	static constexpr int32_t kRangeX = 5; // inside the 8x6 throw viewport (canThrowObjectTo)
 	static constexpr int32_t kRangeY = 4;
 	static constexpr int32_t kMaxTries = 12;
 	std::shared_ptr<Tile> dropTile;
 	for (int32_t attempt = 0; attempt < kMaxTries; ++attempt) {
 		int32_t dx = uniform_random(-kRangeX, kRangeX);
 		int32_t dy = uniform_random(-kRangeY, kRangeY);
-		Position cand(static_cast<uint16_t>(botPos.x + dx),
-		              static_cast<uint16_t>(botPos.y + dy), botPos.z);
+		Position cand(static_cast<uint16_t>(botPos.x + dx), static_cast<uint16_t>(botPos.y + dy), botPos.z);
 		// canWalkTo: reachable floor tile (also rejects void/no-ground, floor-change and
 		// teleport tiles via the bot's creature queryAdd). Out-of-map offsets wrap to a huge
 		// uint16 -> getTile null -> skip. Returns the bot's own tile directly when cand==botPos.
@@ -459,8 +502,7 @@ void BotEngine::maybeFidgetDrop(BotState& bot) {
 		if (tile->getHouse() != nullptr) {
 			continue;
 		}
-		if (tile->hasFlag(TILESTATE_TRASHHOLDER | TILESTATE_MAILBOX
-		                  | TILESTATE_TELEPORT | TILESTATE_FLOORCHANGE)) {
+		if (tile->hasFlag(TILESTATE_TRASHHOLDER | TILESTATE_MAILBOX | TILESTATE_TELEPORT | TILESTATE_FLOORCHANGE)) {
 			continue;
 		}
 		// One drop per sqm (skip tiles that already hold a loose ground item), and respect the
@@ -476,11 +518,12 @@ void BotEngine::maybeFidgetDrop(BotState& bot) {
 		break;
 	}
 	if (!dropTile) {
-		return;  // no valid spot this stop — keep the once-per-wake budget for a later stop
+		return; // no valid spot this stop — keep the once-per-wake budget for a later stop
 	}
 
 	uint16_t itemId = safeFidgetItemIds_[uniform_random(
-		0, static_cast<int32_t>(safeFidgetItemIds_.size()) - 1)];
+		0, static_cast<int32_t>(safeFidgetItemIds_.size()) - 1
+	)];
 	auto item = Item::CreateItem(itemId, 1);
 	if (!item) {
 		return;
@@ -498,7 +541,7 @@ void BotEngine::maybeFidgetDrop(BotState& bot) {
 // floors mid-phase-1 (which goTo refuses while followingCityRoute is set), so we force
 // mode 0 in that case. Without this gate the bot would dwell at the wrong floor and
 // the 30s deadline would fire, demoting awkwardly to mode-0 at the idle-wp position.
-void BotEngine::selectAdvStoneSubActivity(BotState& bot) {
+void BotEngine::selectAdvStoneSubActivity(BotState &bot) {
 	bot.advStoneDwellMode = 0;
 	bot.advStoneDwellWeaponId = 0;
 	bot.advStoneTrainingActive = false;
@@ -514,17 +557,26 @@ void BotEngine::selectAdvStoneSubActivity(BotState& bot) {
 	// it, then both walk there and stack (Adv Stone island is PZ → FLAG_IGNOREBLOCKCREATURE
 	// allows stacking). The reservation is bot.advStoneDwellTarget which is set right
 	// here at trip start, cleared on trip end / dwell expire / demote-on-deadline.
-	auto filterClaimedByOtherBots = [&](std::vector<Position>& cands) {
+	auto filterClaimedByOtherBots = [&](std::vector<Position> &cands) {
 		std::vector<Position> filtered;
 		filtered.reserve(cands.size());
-		for (const auto& p : cands) {
+		for (const auto &p : cands) {
 			bool claimed = false;
-			for (const auto& other : bots_) {
-				if (other.guid == bot.guid) continue;
-				if (!other.advStoneActive) continue;
-				if (other.advStoneDwellTarget == p) { claimed = true; break; }
+			for (const auto &other : bots_) {
+				if (other.guid == bot.guid) {
+					continue;
+				}
+				if (!other.advStoneActive) {
+					continue;
+				}
+				if (other.advStoneDwellTarget == p) {
+					claimed = true;
+					break;
+				}
 			}
-			if (!claimed) filtered.push_back(p);
+			if (!claimed) {
+				filtered.push_back(p);
+			}
 		}
 		cands = std::move(filtered);
 	};
@@ -532,7 +584,9 @@ void BotEngine::selectAdvStoneSubActivity(BotState& bot) {
 	auto trySetChest = [&]() -> bool {
 		auto cands = collectAdjacentFree(kAdvStoneRewardChest);
 		filterClaimedByOtherBots(cands);
-		if (cands.empty()) return false;
+		if (cands.empty()) {
+			return false;
+		}
 		bot.advStoneDwellTarget = cands[uniform_random(0, static_cast<int32_t>(cands.size()) - 1)];
 		bot.advStoneDwellMode = 1;
 		return true;
@@ -543,8 +597,7 @@ void BotEngine::selectAdvStoneSubActivity(BotState& bot) {
 			weaponId = s_forceAdvStoneNextWeapon;
 			s_forceAdvStoneNextWeapon = 0; // consume
 		} else {
-			weaponId = kLastingExerciseIds[uniform_random(0,
-				static_cast<int32_t>(std::size(kLastingExerciseIds)) - 1)];
+			weaponId = kLastingExerciseIds[uniform_random(0, static_cast<int32_t>(std::size(kLastingExerciseIds)) - 1)];
 		}
 		std::vector<Position> cands;
 		if (isMeleeExerciseWeapon(weaponId)) {
@@ -560,7 +613,7 @@ void BotEngine::selectAdvStoneSubActivity(BotState& bot) {
 			// is available (cramped dungeon layout) so the trip still completes.
 			std::vector<Position> rangedCands;
 			rangedCands.reserve(cands.size());
-			for (const auto& p : cands) {
+			for (const auto &p : cands) {
 				int32_t dx = std::abs(static_cast<int32_t>(p.x) - static_cast<int32_t>(kAdvStoneExerciseDummy.x));
 				int32_t dy = std::abs(static_cast<int32_t>(p.y) - static_cast<int32_t>(kAdvStoneExerciseDummy.y));
 				if (std::max(dx, dy) >= kRangedDummyMinDist) {
@@ -574,7 +627,9 @@ void BotEngine::selectAdvStoneSubActivity(BotState& bot) {
 		// Inter-bot dedup: skip tiles already targeted by other active Adv Stone trips
 		// to prevent visual stacking on the dummy adj tile.
 		filterClaimedByOtherBots(cands);
-		if (cands.empty()) return false;
+		if (cands.empty()) {
+			return false;
+		}
 		bot.advStoneDwellTarget = cands[uniform_random(0, static_cast<int32_t>(cands.size()) - 1)];
 		bot.advStoneDwellWeaponId = weaponId;
 		bot.advStoneDwellMode = 2;
@@ -587,8 +642,12 @@ void BotEngine::selectAdvStoneSubActivity(BotState& bot) {
 	if (s_forceAdvStoneNextMode != 0) {
 		uint8_t forced = s_forceAdvStoneNextMode;
 		s_forceAdvStoneNextMode = 0; // consume
-		if (forced == 1 && trySetChest()) return;
-		if (forced == 2 && trySetDummy()) return;
+		if (forced == 1 && trySetChest()) {
+			return;
+		}
+		if (forced == 2 && trySetDummy()) {
+			return;
+		}
 		// forced==3 (waypoint) or candidate scan empty → fall through to mode 0
 		bot.advStoneDwellMode = 0;
 		return;
@@ -603,15 +662,16 @@ void BotEngine::selectAdvStoneSubActivity(BotState& bot) {
 	// route waypoint, so the island remains lively.
 	const uint32_t chestDummyCap = pctOfBotTotal(BOT_ADV_STONE_CHEST_DUMMY_CAP_PCT);
 	uint32_t chestDummyBusy = 0;
-	for (const auto& other : bots_) {
-		if (other.guid == bot.guid) continue;
+	for (const auto &other : bots_) {
+		if (other.guid == bot.guid) {
+			continue;
+		}
 		if (other.advStoneActive && (other.advStoneDwellMode == 1 || other.advStoneDwellMode == 2)) {
 			chestDummyBusy++;
 		}
 	}
 	if (chestDummyBusy >= chestDummyCap) {
-		g_logger().info("[ADVSTONE] chest/dummy cap reached ({}/{}) guid={} -> waypoint mode",
-			chestDummyBusy, chestDummyCap, bot.guid);
+		g_logger().info("[ADVSTONE] chest/dummy cap reached ({}/{}) guid={} -> waypoint mode", chestDummyBusy, chestDummyCap, bot.guid);
 		return; // advStoneDwellMode already reset to 0 at function entry
 	}
 
@@ -639,24 +699,32 @@ void BotEngine::selectAdvStoneSubActivity(BotState& bot) {
 			bot.advStoneDwellMode = 0;
 			return;
 		}
-		if (mode == 1 && trySetChest()) return;
-		if (mode == 2 && trySetDummy()) return;
+		if (mode == 1 && trySetChest()) {
+			return;
+		}
+		if (mode == 2 && trySetDummy()) {
+			return;
+		}
 	}
 }
 
 // Terminates an active Lua exercise training loop if one is running.
 // The Lua `exerciseTrainingEvent` self-terminates on next iteration once `player:isTraining()` returns 0.
-void BotEngine::stopAdvStoneTrainingIfActive(BotState& bot) {
-	if (!bot.advStoneTrainingActive) return;
+void BotEngine::stopAdvStoneTrainingIfActive(BotState &bot) {
+	if (!bot.advStoneTrainingActive) {
+		return;
+	}
 	if (auto player = bot.getPlayer()) {
 		player->setTraining(false);
 	}
 	bot.advStoneTrainingActive = false;
 }
 
-bool BotEngine::startAdventurerStoneTrip(BotState& bot) {
+bool BotEngine::startAdventurerStoneTrip(BotState &bot) {
 	auto player = bot.getPlayer();
-	if (!player) return false;
+	if (!player) {
+		return false;
+	}
 	if (adventurerStoneRoute_.empty()) {
 		castLog(bot, "ADVSTONE: trip aborted (route not loaded)");
 		return false;
@@ -667,15 +735,14 @@ bool BotEngine::startAdventurerStoneTrip(BotState& bot) {
 	// Mirror adventurers_stone.lua onUse() guards exactly: PZ + not house + not pz-locked.
 	// (TILESTATE_HOUSE is a Lua-only constant; C++ exposes house-ness via getHouse() != nullptr.)
 	if (!tile || !tile->hasFlag(TILESTATE_PROTECTIONZONE) || tile->getHouse() != nullptr
-			|| player->isPzLocked()) {
+	    || player->isPzLocked()) {
 		castLog(bot, "ADVSTONE: trip aborted (not in temple PZ or pz-locked)");
 		return false;
 	}
 
 	uint32_t townIdAtTemple = findAdventurerStoneTownAt(pos);
 	if (townIdAtTemple == 0) {
-		castLog(bot, fmt::format("ADVSTONE: trip aborted (pos ({},{},{}) outside any known temple range)",
-			pos.x, pos.y, pos.z));
+		castLog(bot, fmt::format("ADVSTONE: trip aborted (pos ({},{},{}) outside any known temple range)", pos.x, pos.y, pos.z));
 		return false;
 	}
 
@@ -706,15 +773,13 @@ bool BotEngine::startAdventurerStoneTrip(BotState& bot) {
 	bot.currentPos = kAdventurerStoneDest;
 
 	const char* modeStr = (bot.advStoneDwellMode == 1) ? "chest"
-	                    : (bot.advStoneDwellMode == 2) ? "dummy"
-	                    : "waypoint";
-	castLog(bot, fmt::format("ADVSTONE: trip started from town {}, idle wp={}, mode={}{}",
-		townIdAtTemple, bot.advStoneIdleAt + 1, modeStr,
-		bot.advStoneDwellMode == 2 ? fmt::format(" (weapon={})", bot.advStoneDwellWeaponId) : ""));
+		: (bot.advStoneDwellMode == 2)                 ? "dummy"
+													   : "waypoint";
+	castLog(bot, fmt::format("ADVSTONE: trip started from town {}, idle wp={}, mode={}{}", townIdAtTemple, bot.advStoneIdleAt + 1, modeStr, bot.advStoneDwellMode == 2 ? fmt::format(" (weapon={})", bot.advStoneDwellWeaponId) : ""));
 	return true;
 }
 
-void BotEngine::doAdventurerStone(BotState& bot) {
+void BotEngine::doAdventurerStone(BotState &bot) {
 	auto player = bot.getPlayer();
 	if (!player || player->isRemoved()) {
 		// Death handler clears advStoneActive — defensive; if we somehow get here with
@@ -723,7 +788,7 @@ void BotEngine::doAdventurerStone(BotState& bot) {
 		return;
 	}
 
-	const auto& route = adventurerStoneRoute_;
+	const auto &route = adventurerStoneRoute_;
 
 	// Phase 0: following_route
 	// ORDERING NOTE: advStoneRouteIdx is synced from cityRouteIdx AFTER followCityRoute()
@@ -772,7 +837,7 @@ void BotEngine::doAdventurerStone(BotState& bot) {
 		// timer is deferred until the bot reaches advStoneDwellTarget — phase 1 handles the
 		// walk-to-target + arrival detection + (mode 2) useItemEx kickoff.
 		if (bot.advStoneRouteIdx == bot.advStoneIdleAt && bot.advStoneDwellUntil == 0) {
-			const auto& wp = route[bot.advStoneRouteIdx];
+			const auto &wp = route[bot.advStoneRouteIdx];
 			auto pos = player->getPosition();
 			int32_t dx = std::abs(static_cast<int32_t>(pos.x) - static_cast<int32_t>(wp.pos.x));
 			int32_t dy = std::abs(static_cast<int32_t>(pos.y) - static_cast<int32_t>(wp.pos.y));
@@ -781,17 +846,13 @@ void BotEngine::doAdventurerStone(BotState& bot) {
 				if (bot.advStoneDwellMode == 0) {
 					int32_t dwellSec = advStoneDwellSecs(0);
 					bot.advStoneDwellUntil = OTSYS_TIME() + dwellSec * 1000LL;
-					castLog(bot, fmt::format("ADVSTONE: dwelling at wp {}/{} for {}s",
-						bot.advStoneRouteIdx + 1, route.size(), dwellSec));
+					castLog(bot, fmt::format("ADVSTONE: dwelling at wp {}/{} for {}s", bot.advStoneRouteIdx + 1, route.size(), dwellSec));
 				} else {
 					// 30s deadline to reach the pre-picked sub-activity tile. If A* can't
 					// path there (tile became occupied since trip start, route obstruction,
 					// etc.), we demote to mode 0 and dwell in place.
 					bot.advStoneDeadline = OTSYS_TIME() + 30000;
-					castLog(bot, fmt::format("ADVSTONE: reached idle wp {}/{}, walking to {} target ({},{},{})",
-						bot.advStoneRouteIdx + 1, route.size(),
-						bot.advStoneDwellMode == 1 ? "chest" : "dummy",
-						bot.advStoneDwellTarget.x, bot.advStoneDwellTarget.y, bot.advStoneDwellTarget.z));
+					castLog(bot, fmt::format("ADVSTONE: reached idle wp {}/{}, walking to {} target ({},{},{})", bot.advStoneRouteIdx + 1, route.size(), bot.advStoneDwellMode == 1 ? "chest" : "dummy", bot.advStoneDwellTarget.x, bot.advStoneDwellTarget.y, bot.advStoneDwellTarget.z));
 				}
 				return;
 			}
@@ -803,7 +864,7 @@ void BotEngine::doAdventurerStone(BotState& bot) {
 		// dwell→follow resume both pass through here.
 		if (!bot.followingCityRoute) {
 			bot.cityRouteWps.assign(route.begin(), route.end());
-			bot.cityRouteIdx = bot.advStoneRouteIdx;  // resume from where we left off
+			bot.cityRouteIdx = bot.advStoneRouteIdx; // resume from where we left off
 			bot.followingCityRoute = true;
 		}
 
@@ -852,8 +913,7 @@ void BotEngine::doAdventurerStone(BotState& bot) {
 				// arrival), demote to mode-0 dwell at current position so the trip
 				// completes cleanly instead of stalling here forever.
 				if (OTSYS_TIME() > bot.advStoneDeadline) {
-					castLog(bot, fmt::format("ADVSTONE: walk-to-target deadline elapsed at ({},{},{}), demoting to mode-0 dwell",
-						pos.x, pos.y, pos.z));
+					castLog(bot, fmt::format("ADVSTONE: walk-to-target deadline elapsed at ({},{},{}), demoting to mode-0 dwell", pos.x, pos.y, pos.z));
 					bot.advStoneDwellMode = 0;
 					bot.advStoneDwellWeaponId = 0;
 					bot.advStoneDwellTarget = Position();
@@ -880,9 +940,7 @@ void BotEngine::doAdventurerStone(BotState& bot) {
 			if (bot.advStoneDwellUntil == 0) {
 				int32_t dwellSec = advStoneDwellSecs(bot.advStoneDwellMode);
 				bot.advStoneDwellUntil = OTSYS_TIME() + dwellSec * 1000LL;
-				castLog(bot, fmt::format("ADVSTONE: arrived at {} target ({},{},{}), dwelling for {}s",
-					bot.advStoneDwellMode == 1 ? "chest" : "dummy",
-					pos.x, pos.y, pos.z, dwellSec));
+				castLog(bot, fmt::format("ADVSTONE: arrived at {} target ({},{},{}), dwelling for {}s", bot.advStoneDwellMode == 1 ? "chest" : "dummy", pos.x, pos.y, pos.z, dwellSec));
 			}
 
 			if (bot.advStoneDwellMode == 2 && !bot.advStoneTrainingActive) {
@@ -890,8 +948,7 @@ void BotEngine::doAdventurerStone(BotState& bot) {
 				// the player's inventory (getItemCount > 0); a transient CreateItem would fail.
 				auto weapon = g_game().findItemOfType(player, bot.advStoneDwellWeaponId, true, -1);
 				if (!weapon) {
-					castLog(bot, fmt::format("ADVSTONE: training weapon {} not in backpack — skipping kickoff",
-						bot.advStoneDwellWeaponId));
+					castLog(bot, fmt::format("ADVSTONE: training weapon {} not in backpack — skipping kickoff", bot.advStoneDwellWeaponId));
 				} else {
 					// Resolve the dummy's actual stackpos so STACKPOS_USETARGET picks it
 					// (not the ground tile at stackpos 0). Lua action checks isDummy(targetId);
@@ -902,28 +959,27 @@ void BotEngine::doAdventurerStone(BotState& bot) {
 					uint8_t dummyStackPos = 0;
 					if (dummyTile) {
 						if (auto items = dummyTile->getItemList()) {
-							for (const auto& it : *items) {
-								if (it && it->isDummy()) { dummyItem = it; break; }
+							for (const auto &it : *items) {
+								if (it && it->isDummy()) {
+									dummyItem = it;
+									break;
+								}
 							}
 						}
 						if (dummyItem) {
 							int32_t sp = dummyTile->getThingIndex(dummyItem);
-							if (sp >= 0 && sp <= 255) dummyStackPos = static_cast<uint8_t>(sp);
+							if (sp >= 0 && sp <= 255) {
+								dummyStackPos = static_cast<uint8_t>(sp);
+							}
 						}
 					}
 					if (!dummyItem) {
-						castLog(bot, fmt::format("ADVSTONE: training kickoff aborted — no dummy item at ({},{},{})",
-							kAdvStoneExerciseDummy.x, kAdvStoneExerciseDummy.y, kAdvStoneExerciseDummy.z));
+						castLog(bot, fmt::format("ADVSTONE: training kickoff aborted — no dummy item at ({},{},{})", kAdvStoneExerciseDummy.x, kAdvStoneExerciseDummy.y, kAdvStoneExerciseDummy.z));
 					} else {
-						castLog(bot, fmt::format("ADVSTONE: dummy resolved id={} stackpos={}",
-							dummyItem->getID(), dummyStackPos));
-						bool ok = g_actions().useItemEx(player, weapon->getPosition(),
-							kAdvStoneExerciseDummy, dummyStackPos, weapon, false);
+						castLog(bot, fmt::format("ADVSTONE: dummy resolved id={} stackpos={}", dummyItem->getID(), dummyStackPos));
+						bool ok = g_actions().useItemEx(player, weapon->getPosition(), kAdvStoneExerciseDummy, dummyStackPos, weapon, false);
 						bot.advStoneTrainingActive = ok;
-						castLog(bot, fmt::format("ADVSTONE: training kickoff weapon={} ({}), useItemEx={}",
-							bot.advStoneDwellWeaponId,
-							isMeleeExerciseWeapon(bot.advStoneDwellWeaponId) ? "melee" : "ranged",
-							ok ? "OK" : "FAILED"));
+						castLog(bot, fmt::format("ADVSTONE: training kickoff weapon={} ({}), useItemEx={}", bot.advStoneDwellWeaponId, isMeleeExerciseWeapon(bot.advStoneDwellWeaponId) ? "melee" : "ranged", ok ? "OK" : "FAILED"));
 					}
 				}
 			}
@@ -964,8 +1020,7 @@ void BotEngine::doAdventurerStone(BotState& bot) {
 		}
 		// Still in the dungeon — keep walking to the forcefield until deadline
 		if (OTSYS_TIME() > bot.advStoneDeadline) {
-			castLog(bot, fmt::format("ADVSTONE: forcefield deadline elapsed (pos ({},{},{})), ending trip",
-				pos.x, pos.y, pos.z));
+			castLog(bot, fmt::format("ADVSTONE: forcefield deadline elapsed (pos ({},{},{})), ending trip", pos.x, pos.y, pos.z));
 			endAdventurerStoneTrip(bot);
 			return;
 		}
@@ -977,7 +1032,7 @@ void BotEngine::doAdventurerStone(BotState& bot) {
 	}
 }
 
-void BotEngine::clearAdvStoneState(BotState& bot) {
+void BotEngine::clearAdvStoneState(BotState &bot) {
 	// Terminate any active Lua exercise training loop before clearing state.
 	// Called from every trip-end path (natural completion, death, combat/PK interruption,
 	// forceDeactivate, hot-reload teardown) so the Lua addEvent doesn't outlive the trip,
@@ -995,7 +1050,7 @@ void BotEngine::clearAdvStoneState(BotState& bot) {
 	bot.advStoneDwellTarget = Position();
 }
 
-void BotEngine::endAdventurerStoneTrip(BotState& bot) {
+void BotEngine::endAdventurerStoneTrip(BotState &bot) {
 	clearAdvStoneState(bot);
 	bot.followingCityRoute = false;
 	bot.cityRouteWps.clear();
@@ -1008,6 +1063,8 @@ void BotEngine::endAdventurerStoneTrip(BotState& bot) {
 	// dominant cause of "after the initial cohort leaves, no new bots arrive at the island."
 	// See workflow analysis in the design notes.
 	bot.visitedPOIs.erase("adventurer_stone");
-	if (bot.state == BotAIState::INACTIVE) return;
+	if (bot.state == BotAIState::INACTIVE) {
+		return;
+	}
 	bot.state = BotAIState::IDLE;
 }

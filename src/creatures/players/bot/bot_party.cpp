@@ -21,12 +21,7 @@
 // Party system (Phase 9)
 // ============================================================================
 
-
-
-
-std::vector<uint32_t> BotEngine::findBotsForParty(uint8_t baseVocId, uint32_t playerLevel,
-	uint32_t count, const std::unordered_set<uint32_t>& excludeGuids,
-	uint32_t minLevelOverride, uint32_t maxLevelOverride, bool preferActive) {
+std::vector<uint32_t> BotEngine::findBotsForParty(uint8_t baseVocId, uint32_t playerLevel, uint32_t count, const std::unordered_set<uint32_t> &excludeGuids, uint32_t minLevelOverride, uint32_t maxLevelOverride, bool preferActive) {
 
 	// An explicit [min,max] from the /party command replaces the derived window entirely.
 	uint32_t minLevel = minLevelOverride > 0 ? minLevelOverride : playerLevel * 2 / 3;
@@ -35,45 +30,67 @@ std::vector<uint32_t> BotEngine::findBotsForParty(uint8_t baseVocId, uint32_t pl
 	// Collect candidates into tiers
 	std::vector<std::pair<int32_t, uint32_t>> candidates; // (tier, guid)
 
-	for (auto& bot : bots_) {
-		if (excludeGuids.count(bot.guid)) { continue; }
-		if (s_partyLeaderId.count(bot.guid)) { continue; } // already in a party
-		if (s_botToPartyHunt.count(bot.guid)) { continue; } // already in a party hunt
+	for (auto &bot : bots_) {
+		if (excludeGuids.count(bot.guid)) {
+			continue;
+		}
+		if (s_partyLeaderId.count(bot.guid)) {
+			continue;
+		} // already in a party
+		if (s_botToPartyHunt.count(bot.guid)) {
+			continue;
+		} // already in a party hunt
 		// Don't recruit a bot committed to an Adventurer's-Stone trip — doAdventurerStone
 		// preempts the state switch in processBot, so it would never run doParty/follow and
 		// would walk off to the AdvStone forcefield/temple instead of following the EK.
 		// (setupSupport/setupVirtualSupport also clearAdvStoneState defensively for the
 		// selection→setup timing gap.)
-		if (bot.advStoneActive) { continue; }
+		if (bot.advStoneActive) {
+			continue;
+		}
 		// Same reasoning for a fishing trip: it owns the bot's dwell timer and its own walk
 		// phases, so recruiting one mid-session would strand the run — and the state snapshot
 		// taken below copies dwellUntil verbatim, so a stretched value would resurface later.
-		if (isFishing(bot.guid)) { continue; }
+		if (isFishing(bot.guid)) {
+			continue;
+		}
 		// And the same for a house visit: it owns the dwell timer, holds three claims, and may
 		// have a Lua training loop running against a dummy. Conscripting one strands all of it.
-		if (isHouseVisiting(bot.guid)) { continue; }
+		if (isHouseVisiting(bot.guid)) {
+			continue;
+		}
 		// A pinned bot must not be conscripted either. `pin on` promises "no auto tasks", but
 		// until now only doActivityReroll honoured it, so a pinned IDLE bot was not merely
 		// eligible here -- it was a PREFERRED (tier-2) recruit, and party follow would then
 		// teleport it away. That breaks debug pins mid-observation and drags perf-harness probe
 		// bots off their itinerary, silently moving the anchor a measurement depends on.
-		if (s_debugPinned.count(bot.guid)) { continue; }
+		if (s_debugPinned.count(bot.guid)) {
+			continue;
+		}
 
 		uint8_t baseVoc = getBaseVocation(bot.vocationId);
-		if (baseVoc != baseVocId) { continue; }
+		if (baseVoc != baseVocId) {
+			continue;
+		}
 
 		// Allow hibernated bots: they'll be activated by setupSupport via activateBot.
 		// Live bots still need a non-removed Player; hibernated bots fall back to cachedLevel.
 		auto player = bot.getPlayer();
 		uint32_t botLevel = 0;
 		if (player) {
-			if (player->isRemoved()) { continue; }
+			if (player->isRemoved()) {
+				continue;
+			}
 			botLevel = player->getLevel();
 		} else {
-			if (bot.cachedLevel == 0) { continue; } // no level info — can't filter safely
+			if (bot.cachedLevel == 0) {
+				continue;
+			} // no level info — can't filter safely
 			botLevel = bot.cachedLevel;
 		}
-		if (botLevel < minLevel || botLevel > maxLevel) { continue; }
+		if (botLevel < minLevel || botLevel > maxLevel) {
+			continue;
+		}
 
 		int32_t tier;
 		if (!bot.active) {
@@ -87,8 +104,7 @@ std::vector<uint32_t> BotEngine::findBotsForParty(uint8_t baseVocId, uint32_t pl
 			tier = 2;
 		} else if (bot.state == BotAIState::DWELLING) {
 			tier = 3;
-		} else if (bot.state == BotAIState::TRAVELING || bot.state == BotAIState::COMBAT
-				|| bot.state == BotAIState::FLEEING) {
+		} else if (bot.state == BotAIState::TRAVELING || bot.state == BotAIState::COMBAT || bot.state == BotAIState::FLEEING) {
 			tier = 4;
 		} else {
 			tier = 5; // HUNTING, PK_ATTACK, or anything else
@@ -98,14 +114,15 @@ std::vector<uint32_t> BotEngine::findBotsForParty(uint8_t baseVocId, uint32_t pl
 	}
 
 	// Sort by tier, then shuffle within each tier
-	std::sort(candidates.begin(), candidates.end(),
-		[](const auto& a, const auto& b) { return a.first < b.first; });
+	std::sort(candidates.begin(), candidates.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
 
 	// Shuffle within each tier group
 	size_t start = 0;
 	while (start < candidates.size()) {
 		size_t end = start;
-		while (end < candidates.size() && candidates[end].first == candidates[start].first) end++;
+		while (end < candidates.size() && candidates[end].first == candidates[start].first) {
+			end++;
+		}
 		if (end - start > 1) {
 			for (size_t i = end - 1; i > start; i--) {
 				size_t j = start + (uniform_random(0, static_cast<int>(i - start)));
@@ -116,20 +133,26 @@ std::vector<uint32_t> BotEngine::findBotsForParty(uint8_t baseVocId, uint32_t pl
 	}
 
 	std::vector<uint32_t> result;
-	for (const auto& [tier, guid] : candidates) {
-		if (result.size() >= count) break;
+	for (const auto &[tier, guid] : candidates) {
+		if (result.size() >= count) {
+			break;
+		}
 		result.push_back(guid);
 	}
 	return result;
 }
 
-bool BotEngine::activateBotForParty(uint32_t guid, uint32_t leaderCreatureId, const Position& summonPos) {
+bool BotEngine::activateBotForParty(uint32_t guid, uint32_t leaderCreatureId, const Position &summonPos) {
 	auto it = guidToIndex_.find(guid);
-	if (it == guidToIndex_.end()) return false;
+	if (it == guidToIndex_.end()) {
+		return false;
+	}
 
-	auto& bot = bots_[it->second];
+	auto &bot = bots_[it->second];
 	auto player = bot.getPlayer();
-	if (!player) return false;
+	if (!player) {
+		return false;
+	}
 
 	bool wasInactive = !bot.active;
 
@@ -178,8 +201,7 @@ bool BotEngine::activateBotForParty(uint32_t guid, uint32_t leaderCreatureId, co
 	bot.huntTargetId = 0;
 	player->setAttackedCreature(nullptr);
 
-	castLog(bot, fmt::format("PARTY: Activated for party (leader={}, wasInactive={}, pos=({},{},{}))",
-		leaderCreatureId, wasInactive, summonPos.x, summonPos.y, summonPos.z));
+	castLog(bot, fmt::format("PARTY: Activated for party (leader={}, wasInactive={}, pos=({},{},{}))", leaderCreatureId, wasInactive, summonPos.x, summonPos.y, summonPos.z));
 
 	return true;
 }
@@ -192,10 +214,10 @@ bool BotEngine::activateBotForParty(uint32_t guid, uint32_t leaderCreatureId, co
 // Releasing huntScriptId WITH its activeHunts_/activeSpawnGroups_ entries is the load-bearing
 // part. Dropping the field alone would strand the reservation forever: a bot in PARTY state
 // runs no hunt path and no reroll, so nothing downstream would ever hand that spawn back.
-void BotEngine::releasePartyMemberActivity(BotState& bot, const char* reason) {
+void BotEngine::releasePartyMemberActivity(BotState &bot, const char* reason) {
 	if (bot.huntScriptId > 0) {
 		activeHunts_.erase(bot.huntScriptId);
-		for (const auto& hs : huntScripts_) {
+		for (const auto &hs : huntScripts_) {
 			if (hs.id == bot.huntScriptId && !hs.spawnGroup.empty()) {
 				activeSpawnGroups_.erase(hs.spawnGroup);
 				break;
@@ -267,7 +289,7 @@ void BotEngine::releasePartyMemberActivity(BotState& bot, const char* reason) {
 // Chebyshev helper. Forward-declared because its definition is a file-scope `static inline`
 // further down this TU (the trail section), and C++ requires a declaration before use — the
 // same ordering constraint that governs carving these modules apart.
-static inline int32_t trailCheb(const Position& a, const Position& b);
+static inline int32_t trailCheb(const Position &a, const Position &b);
 
 // ============================================================================
 // BOT_PARTY_INVITE_RENDEZVOUS — invite detection and acceptance
@@ -283,19 +305,25 @@ static inline int32_t trailCheb(const Position& a, const Position& b);
 // ============================================================================
 
 void BotEngine::tickPartyInvites(int64_t nowMs) {
-	if (!inviteCfg_.enable) return;
+	if (!inviteCfg_.enable) {
+		return;
+	}
 	// O(1) presence gate. An invite can only originate from a real player (or the invitebot
 	// debug command), and currentAnchorPts_ is already refreshed at tick top, so an empty
 	// server costs one comparison. Slightly conservative: a cast viewer cannot invite but
 	// still keeps the gate open, which is harmless.
-	if (currentAnchorPts_.empty() && s_inviteDebugKeepAlive.empty()) return;
-	if (nowMs - s_lastInvitePollMs < inviteCfg_.pollMs) return;
+	if (currentAnchorPts_.empty() && s_inviteDebugKeepAlive.empty()) {
+		return;
+	}
+	if (nowMs - s_lastInvitePollMs < inviteCfg_.pollMs) {
+		return;
+	}
 	s_lastInvitePollMs = nowMs;
 
 	// ---- Re-validate what is already pending, and fire the ones whose time has come.
 	for (auto it = s_pendingInvites.begin(); it != s_pendingInvites.end();) {
 		const uint32_t botGuid = it->first;
-		PendingInvite& pi = it->second;
+		PendingInvite &pi = it->second;
 
 		auto botIt = guidToIndex_.find(botGuid);
 		auto inviterCreature = g_game().getCreatureByID(pi.inviterCreatureId);
@@ -310,7 +338,7 @@ void BotEngine::tickPartyInvites(int64_t nowMs) {
 			continue;
 		}
 
-		auto& bot = bots_[botIt->second];
+		auto &bot = bots_[botIt->second];
 		const bool busy = bot.state == BotAIState::COMBAT || bot.state == BotAIState::FLEEING
 			|| bot.state == BotAIState::PK_ATTACK || bot.deathPauseUntil > 0;
 
@@ -326,8 +354,7 @@ void BotEngine::tickPartyInvites(int64_t nowMs) {
 				continue;
 			} else if (nowMs - pi.lastHoldLogMs > 10000) {
 				pi.lastHoldLogMs = nowMs;
-				g_logger().info("[BotEngine] [PINVITE] hold: bot='{}' state={} remainMs={}",
-					bot.name, botStateName(bot.state), pi.actAtMs - nowMs);
+				g_logger().info("[BotEngine] [PINVITE] hold: bot='{}' state={} remainMs={}", bot.name, botStateName(bot.state), pi.actAtMs - nowMs);
 			}
 			++it;
 			continue;
@@ -341,7 +368,10 @@ void BotEngine::tickPartyInvites(int64_t nowMs) {
 			++it;
 			continue;
 		}
-		if (nowMs < pi.actAtMs) { ++it; continue; }
+		if (nowMs < pi.actAtMs) {
+			++it;
+			continue;
+		}
 
 		auto party = inviter->getParty();
 		if (party && acceptPartyInvite(bot, inviter, party)) {
@@ -353,34 +383,43 @@ void BotEngine::tickPartyInvites(int64_t nowMs) {
 			// shared_ptr no longer matches this bot's current Player), and it erases the invite
 			// before some of its own failure paths, so re-discovery cannot always recover it.
 			g_logger().warn("[BotEngine] [PINVITE] accept-failed: bot='{}' inviter='{}' "
-				"hasParty={} isInviting={} botInParty={}",
-				bot.name, inviter->getName(), party != nullptr,
-				inviter->isInviting(bot.getPlayer()),
-				bot.getPlayer() && bot.getPlayer()->getParty() != nullptr);
+			                "hasParty={} isInviting={} botInParty={}",
+			                bot.name, inviter->getName(), party != nullptr, inviter->isInviting(bot.getPlayer()), bot.getPlayer() && bot.getPlayer()->getParty() != nullptr);
 			it = s_pendingInvites.erase(it);
 		}
 	}
 
 	// ---- Discover new invites.
-	for (const auto& [id, p] : g_game().getPlayers()) {
-		if (!p) continue;
+	for (const auto &[id, p] : g_game().getPlayers()) {
+		if (!p) {
+			continue;
+		}
 		// Only real players invite, except for the all-bot invitebot test party.
-		if (p->isBotPlayer() && s_inviteDebugKeepAlive.count(p->getGUID()) == 0) continue;
+		if (p->isBotPlayer() && s_inviteDebugKeepAlive.count(p->getGUID()) == 0) {
+			continue;
+		}
 		auto party = p->getParty();
-		if (!party || party->getLeader() != p) continue;
-		for (const auto& invitee : party->getInvitees()) {
-			if (!invitee || !invitee->isBotPlayer()) continue;
+		if (!party || party->getLeader() != p) {
+			continue;
+		}
+		for (const auto &invitee : party->getInvitees()) {
+			if (!invitee || !invitee->isBotPlayer()) {
+				continue;
+			}
 			const uint32_t g = invitee->getGUID();
-			if (s_pendingInvites.count(g) > 0) continue;
+			if (s_pendingInvites.count(g) > 0) {
+				continue;
+			}
 			auto botIt = guidToIndex_.find(g);
-			if (botIt == guidToIndex_.end()) continue;
+			if (botIt == guidToIndex_.end()) {
+				continue;
+			}
 			onBotInvited(bots_[botIt->second], p, party);
 		}
 	}
 }
 
-void BotEngine::onBotInvited(BotState& bot, const std::shared_ptr<Player>& inviter,
-	const std::shared_ptr<Party>& party) {
+void BotEngine::onBotInvited(BotState &bot, const std::shared_ptr<Player> &inviter, const std::shared_ptr<Party> &party) {
 	const int64_t nowMs = OTSYS_TIME();
 	s_prv.detected++;
 
@@ -424,13 +463,10 @@ void BotEngine::onBotInvited(BotState& bot, const std::shared_ptr<Player>& invit
 	}
 	s_pendingInvites[bot.guid] = pi;
 
-	g_logger().info("[BotEngine] [PINVITE] detected: bot='{}' inviter='{}' state={} decision={} delayMs={}",
-		bot.name, inviter->getName(), botStateName(bot.state),
-		pi.phase == InvitePhase::HOLDING ? "hold" : "accept_wait", pi.actAtMs - nowMs);
+	g_logger().info("[BotEngine] [PINVITE] detected: bot='{}' inviter='{}' state={} decision={} delayMs={}", bot.name, inviter->getName(), botStateName(bot.state), pi.phase == InvitePhase::HOLDING ? "hold" : "accept_wait", pi.actAtMs - nowMs);
 }
 
-void BotEngine::declinePartyInvite(BotState& bot, const std::shared_ptr<Party>& party,
-	const char* reason) {
+void BotEngine::declinePartyInvite(BotState &bot, const std::shared_ptr<Party> &party, const char* reason) {
 	if (party) {
 		if (auto botPlayer = bot.getPlayer()) {
 			// Stock Canary has no bot-side "reject" entry point (playerJoinParty needs a client,
@@ -442,17 +478,22 @@ void BotEngine::declinePartyInvite(BotState& bot, const std::shared_ptr<Party>& 
 	g_logger().info("[BotEngine] [PINVITE] declined: bot='{}' reason={}", bot.name, reason);
 }
 
-bool BotEngine::acceptPartyInvite(BotState& bot, const std::shared_ptr<Player>& inviter,
-	const std::shared_ptr<Party>& party) {
+bool BotEngine::acceptPartyInvite(BotState &bot, const std::shared_ptr<Player> &inviter, const std::shared_ptr<Party> &party) {
 	auto botPlayer = bot.getPlayer();
 	// Same guards Game::playerJoinParty applies before letting a real client join.
-	if (!botPlayer || !inviter || !party) return false;
-	if (!inviter->isInviting(botPlayer) || botPlayer->getParty()) return false;
+	if (!botPlayer || !inviter || !party) {
+		return false;
+	}
+	if (!inviter->isInviting(botPlayer) || botPlayer->getParty()) {
+		return false;
+	}
 
 	const int64_t nowMs = OTSYS_TIME();
 	releasePartyMemberActivity(bot, "invite_accept");
 
-	if (!party->joinParty(botPlayer)) return false;
+	if (!party->joinParty(botPlayer)) {
+		return false;
+	}
 
 	s_partyLeaderId[bot.guid] = inviter->getID();
 	s_partyWasInactive[bot.guid] = !bot.active;
@@ -468,11 +509,15 @@ bool BotEngine::acceptPartyInvite(BotState& bot, const std::shared_ptr<Player>& 
 	} else if (asmCfg_.enable) {
 		const uint32_t asmId = enrollHumanLedMember(bot, inviter);
 		route = (asmId > 0 && s_rvMember.count(bot.guid) > 0
-		         && s_partyAssembly.count(asmId) > 0) ? "walk" : "near";
+		         && s_partyAssembly.count(asmId) > 0)
+			? "walk"
+			: "near";
 		// TRAVELLING entry means a cross-town trip precedes the walk.
 		if (auto aIt = s_partyAssembly.find(asmId); aIt != s_partyAssembly.end()) {
-			for (const auto& m : aIt->second.members) {
-				if (m.guid == bot.guid && m.phase == RvPhase::TRAVELLING) route = "travel";
+			for (const auto &m : aIt->second.members) {
+				if (m.guid == bot.guid && m.phase == RvPhase::TRAVELLING) {
+					route = "travel";
+				}
 			}
 		}
 	} else {
@@ -483,10 +528,8 @@ bool BotEngine::acceptPartyInvite(BotState& bot, const std::shared_ptr<Player>& 
 	}
 
 	s_prv.accepted++;
-	const int64_t latency = nowMs - (s_pendingInvites.count(bot.guid)
-		? s_pendingInvites[bot.guid].detectedMs : nowMs);
-	g_logger().info("[BotEngine] [PINVITE] accepted: bot='{}' leader='{}' latencyMs={} dist={} route={}",
-		bot.name, inviter->getName(), latency, d, route);
+	const int64_t latency = nowMs - (s_pendingInvites.count(bot.guid) ? s_pendingInvites[bot.guid].detectedMs : nowMs);
+	g_logger().info("[BotEngine] [PINVITE] accepted: bot='{}' leader='{}' latencyMs={} dist={} route={}", bot.name, inviter->getName(), latency, d, route);
 	return true;
 }
 
@@ -499,9 +542,13 @@ bool BotEngine::acceptPartyInvite(BotState& bot, const std::shared_ptr<Player>& 
 // ============================================================================
 
 bool BotEngine::assemblyActiveForPartyHunt(uint32_t partyHuntId) const {
-	if (partyHuntId == 0 || s_partyAssembly.empty()) return false;
-	for (const auto& [id, asmb] : s_partyAssembly) {
-		if (asmb.kind == RvKind::BOT_LED_HUNT && asmb.partyHuntId == partyHuntId) return true;
+	if (partyHuntId == 0 || s_partyAssembly.empty()) {
+		return false;
+	}
+	for (const auto &[id, asmb] : s_partyAssembly) {
+		if (asmb.kind == RvKind::BOT_LED_HUNT && asmb.partyHuntId == partyHuntId) {
+			return true;
+		}
 	}
 	return false;
 }
@@ -511,30 +558,37 @@ bool BotEngine::assemblyActiveForPartyHunt(uint32_t partyHuntId) const {
 // (HUMAN_LED does that at commit time) the caller is responsible for that side.
 void BotEngine::dropAssemblyMember(uint32_t guid, const char* reason) {
 	auto mIt = s_rvMember.find(guid);
-	if (mIt == s_rvMember.end()) return;
+	if (mIt == s_rvMember.end()) {
+		return;
+	}
 	const uint32_t assemblyId = mIt->second;
 	s_rvMember.erase(mIt);
 
 	auto aIt = s_partyAssembly.find(assemblyId);
-	if (aIt == s_partyAssembly.end()) return;
-	auto& members = aIt->second.members;
-	std::erase_if(members, [guid](const RvMember& m) { return m.guid == guid; });
-	g_logger().info("[BotEngine] [PARTYRV] assembly #{} member guid={} dropped reason={}",
-		assemblyId, guid, reason);
+	if (aIt == s_partyAssembly.end()) {
+		return;
+	}
+	auto &members = aIt->second.members;
+	std::erase_if(members, [guid](const RvMember &m) { return m.guid == guid; });
+	g_logger().info("[BotEngine] [PARTYRV] assembly #{} member guid={} dropped reason={}", assemblyId, guid, reason);
 	if (members.empty()) {
 		s_partyAssembly.erase(aIt);
 	}
 }
 
 // Which phase a member starts in: a different town means it has to get there first.
-RvPhase BotEngine::pickAssemblyEntryPhase(const BotState& bot, uint32_t anchorTownId) const {
-	if (anchorTownId == 0) return RvPhase::WALKING_IN;
+RvPhase BotEngine::pickAssemblyEntryPhase(const BotState &bot, uint32_t anchorTownId) const {
+	if (anchorTownId == 0) {
+		return RvPhase::WALKING_IN;
+	}
 	// Decide on where the bot ACTUALLY IS, not on bot.townId. townId is the bot's home/registered
 	// town and can disagree with its position (it lags a teleport, and a bot can be standing in
 	// another town for all sorts of reasons) — trusting it would put a bot already next to its
 	// leader onto a cross-world boat trip.
 	const uint32_t hereTown = findNearestTown(bot.currentPos);
-	if (hereTown > 0 && hereTown != anchorTownId) return RvPhase::TRAVELLING;
+	if (hereTown > 0 && hereTown != anchorTownId) {
+		return RvPhase::TRAVELLING;
+	}
 	return RvPhase::WALKING_IN;
 }
 
@@ -549,7 +603,7 @@ RvPhase BotEngine::pickAssemblyEntryPhase(const BotState& bot, uint32_t anchorTo
 // ProtocolGame::canSee over every anchor (so a cast-watched leader counts as a camera), while
 // chooseWakePosition applies isUnsafeWakeTile — floor-change/teleport/depot/magic-field tiles,
 // registered MoveEvents, house tiles — plus occupancy.
-Position BotEngine::chooseAssemblyStagingPos(BotState& bot, const Position& anchor) {
+Position BotEngine::chooseAssemblyStagingPos(BotState &bot, const Position &anchor) {
 	refreshAnchorsIfStale(100);
 	static constexpr int32_t kRings[] = { 10, 13, 16, 19 };
 	// Eight compass directions per ring; first safe + unseen candidate wins.
@@ -560,10 +614,14 @@ Position BotEngine::chooseAssemblyStagingPos(BotState& bot, const Position& anch
 			Position cand = anchor;
 			const int32_t nx = static_cast<int32_t>(anchor.x) + kDx[i] * r;
 			const int32_t ny = static_cast<int32_t>(anchor.y) + kDy[i] * r;
-			if (nx < 1 || ny < 1 || nx > 65000 || ny > 65000) continue;
+			if (nx < 1 || ny < 1 || nx > 65000 || ny > 65000) {
+				continue;
+			}
 			cand.x = static_cast<uint16_t>(nx);
 			cand.y = static_cast<uint16_t>(ny);
-			if (wouldBeSeenByAnchor(cand, ASSEMBLY_OFFSCREEN_MARGIN)) continue;
+			if (wouldBeSeenByAnchor(cand, ASSEMBLY_OFFSCREEN_MARGIN)) {
+				continue;
+			}
 			// chooseSafePartyFollowPos, NOT chooseWakePosition. Both vet a tile, but only this one
 			// stays NEAR the center it is given. chooseWakePosition's repair ladder falls back to
 			// the bot's own route/virtual position, and it did exactly that live: recruits were
@@ -571,26 +629,35 @@ Position BotEngine::chooseAssemblyStagingPos(BotState& bot, const Position& anch
 			// off walking across the world. One died on the way.
 			std::unordered_set<uint64_t> stagingReserved;
 			const Position vetted = chooseSafePartyFollowPos(bot, cand, stagingReserved);
-			if (vetted.x == 0) continue;
+			if (vetted.x == 0) {
+				continue;
+			}
 			// Two independent post-conditions, because a vet that relocates can break either:
 			// still invisible, AND still actually near the leader. The distance check is what the
 			// first version lacked — a tile 1000 tiles away is trivially "off-screen".
-			if (wouldBeSeenByAnchor(vetted, ASSEMBLY_OFFSCREEN_MARGIN)) continue;
-			if (vetted.z != anchor.z) continue;
-			if (trailCheb(vetted, anchor) > ASSEMBLY_STAGE_MAX_DIST) continue;
+			if (wouldBeSeenByAnchor(vetted, ASSEMBLY_OFFSCREEN_MARGIN)) {
+				continue;
+			}
+			if (vetted.z != anchor.z) {
+				continue;
+			}
+			if (trailCheb(vetted, anchor) > ASSEMBLY_STAGE_MAX_DIST) {
+				continue;
+			}
 			return vetted;
 		}
 	}
 	// Nothing off-screen, safe AND near the leader — the caller must NOT teleport. Logged because
 	// the alternative is a silent multi-minute journey that looks like the feature is broken.
 	g_logger().info("[BotEngine] [PARTYRV] no staging tile for '{}' near ({},{},{}) — falling back "
-		"to a real approach", bot.name, anchor.x, anchor.y, anchor.z);
+	                "to a real approach",
+	                bot.name, anchor.x, anchor.y, anchor.z);
 	return Position();
 }
 
 // One decision point for "how does this member get to the leader", so enrolment, the FINISHING
 // transition and the death-rejoin cannot drift apart.
-void BotEngine::beginAssemblyApproach(BotState& bot, const PartyAssembly& asmb, RvMember& m) {
+void BotEngine::beginAssemblyApproach(BotState &bot, const PartyAssembly &asmb, RvMember &m) {
 	const int64_t nowMs = OTSYS_TIME();
 	m.phaseSinceMs = nowMs;
 	m.travelSinceMs = nowMs;
@@ -622,8 +689,8 @@ void BotEngine::beginAssemblyApproach(BotState& bot, const PartyAssembly& asmb, 
 				s_prv.asmStaged++;
 				m.phase = RvPhase::WALKING_IN;
 				g_logger().info("[BotEngine] [PARTYRV] staged '{}' off-screen at ({},{},{}) — {} tiles "
-					"from the leader, walking in",
-					bot.name, staging.x, staging.y, staging.z, trailCheb(staging, asmb.anchor));
+				                "from the leader, walking in",
+				                bot.name, staging.x, staging.y, staging.z, trailCheb(staging, asmb.anchor));
 				return;
 			}
 		}
@@ -639,9 +706,11 @@ void BotEngine::beginAssemblyApproach(BotState& bot, const PartyAssembly& asmb, 
 // The declared fallback: no route, or the budget ran out. Teleporting next to a watching human
 // is exactly the pop-in this feature removes, so it is counted, never silent — an eternally
 // lost bot is still worse than one visible teleport.
-void BotEngine::failAssemblyMemberToTeleport(BotState& bot, const Position& anchor, const char* reason) {
+void BotEngine::failAssemblyMemberToTeleport(BotState &bot, const Position &anchor, const char* reason) {
 	auto player = bot.getPlayer();
-	if (!player) return;
+	if (!player) {
+		return;
+	}
 	// Full teardown BEFORE the teleport. A member force-flipped to PARTY while still FINISHING
 	// would otherwise keep its huntScriptId in activeHunts_ forever: in PARTY state no hunt path
 	// and no reroll runs for it again, so nothing downstream ever hands that spawn back.
@@ -652,19 +721,20 @@ void BotEngine::failAssemblyMemberToTeleport(BotState& bot, const Position& anch
 	BOT_TELEPORT(player, placeAt, true);
 	bot.currentPos = placeAt;
 	bot.lastPos = placeAt;
-	g_logger().info("[BotEngine] [PARTYRV] teleport fallback: bot='{}' reason={} at ({},{},{})",
-		bot.name, reason, placeAt.x, placeAt.y, placeAt.z);
+	g_logger().info("[BotEngine] [PARTYRV] teleport fallback: bot='{}' reason={} at ({},{},{})", bot.name, reason, placeAt.x, placeAt.y, placeAt.z);
 }
 
 // Enroll a bot that has just accepted (or been recruited into) a HUMAN-led party. Returns the
 // assembly id, or 0 if the bot is already close enough that no assembly is needed.
-uint32_t BotEngine::enrollHumanLedMember(BotState& bot, const std::shared_ptr<Player>& leader) {
-	if (!leader) return 0;
+uint32_t BotEngine::enrollHumanLedMember(BotState &bot, const std::shared_ptr<Player> &leader) {
+	if (!leader) {
+		return 0;
+	}
 	const uint32_t leaderCreatureId = leader->getID();
 
 	// One assembly per human leader — a second /party or a second invite joins the same record.
 	uint32_t assemblyId = 0;
-	for (auto& [id, asmb] : s_partyAssembly) {
+	for (auto &[id, asmb] : s_partyAssembly) {
 		if (asmb.kind == RvKind::HUMAN_LED && asmb.leaderCreatureId == leaderCreatureId) {
 			assemblyId = id;
 			break;
@@ -682,7 +752,7 @@ uint32_t BotEngine::enrollHumanLedMember(BotState& bot, const std::shared_ptr<Pl
 		s_partyAssembly[assemblyId] = std::move(asmb);
 		s_prv.asmStarted++;
 	}
-	auto& asmb = s_partyAssembly[assemblyId];
+	auto &asmb = s_partyAssembly[assemblyId];
 
 	RvMember m;
 	m.guid = bot.guid;
@@ -708,9 +778,7 @@ uint32_t BotEngine::enrollHumanLedMember(BotState& bot, const std::shared_ptr<Pl
 		bot.activatedAt = 0;
 		bot.dwellUntil = 0;
 	}
-	g_logger().info("[BotEngine] [PARTYRV] assembly #{} kind=human leader='{}' member='{}' entry={}",
-		assemblyId, leader->getName(), bot.name,
-		m.phase == RvPhase::TRAVELLING ? "TRAVELLING" : "WALKING_IN");
+	g_logger().info("[BotEngine] [PARTYRV] assembly #{} kind=human leader='{}' member='{}' entry={}", assemblyId, leader->getName(), bot.name, m.phase == RvPhase::TRAVELLING ? "TRAVELLING" : "WALKING_IN");
 	return assemblyId;
 }
 
@@ -720,7 +788,7 @@ uint32_t BotEngine::enrollHumanLedMember(BotState& bot, const std::shared_ptr<Pl
 // — a member that accepted while TRAVELING stayed TRAVELING, doTravel kept driving it, and it
 // drifted to 1230 tiles instead of converging. Same shape as handleGangStaging, for the same
 // reason: returning true consumes the tick so nothing else moves the bot.
-bool BotEngine::handleAssemblyStaging(BotState& bot) {
+bool BotEngine::handleAssemblyStaging(BotState &bot) {
 	// BOT_LED hold: the party-hunt leader waits where it stands while its members converge, so it
 	// is IDLE with a reserved hunt script. Consume its tick — otherwise doIdle's body runs and the
 	// 60s activation fallback teleports it to temple, or vigilante/randomPK/gang flips it out of
@@ -731,31 +799,47 @@ bool BotEngine::handleAssemblyStaging(BotState& bot) {
 	}
 
 	auto mIt = s_rvMember.find(bot.guid);
-	if (mIt == s_rvMember.end()) return false;
+	if (mIt == s_rvMember.end()) {
+		return false;
+	}
 	auto aIt = s_partyAssembly.find(mIt->second);
-	if (aIt == s_partyAssembly.end()) { s_rvMember.erase(bot.guid); return false; }
-	const PartyAssembly& asmb = aIt->second;
+	if (aIt == s_partyAssembly.end()) {
+		s_rvMember.erase(bot.guid);
+		return false;
+	}
+	const PartyAssembly &asmb = aIt->second;
 
 	const RvMember* me = nullptr;
-	for (const auto& m : asmb.members) {
-		if (m.guid == bot.guid) { me = &m; break; }
+	for (const auto &m : asmb.members) {
+		if (m.guid == bot.guid) {
+			me = &m;
+			break;
+		}
 	}
-	if (!me) return false;
+	if (!me) {
+		return false;
+	}
 
 	auto player = bot.getPlayer();
-	if (!player) return false;
+	if (!player) {
+		return false;
+	}
 
 	// Only WALKING_IN is DRIVEN here, but every live phase still CONSUMES the tick. A member that
 	// has just arrived from a cross-town trip is state-IDLE with its phase not yet flipped (the
 	// supervisor runs at most every 500ms), and travel arrival hands it a fresh depot target — so
 	// letting doIdle's body run in that window starts an errand that fights the assembly.
 	// TRAVELLING members are dispatched into doTraveling, not here, so this costs them nothing.
-	if (me->phase != RvPhase::WALKING_IN) return true;
+	if (me->phase != RvPhase::WALKING_IN) {
+		return true;
+	}
 
 	// Already close enough; the supervisor will flip us to ARRIVED on its next pass. Consume the
 	// tick anyway so no idle behaviour wanders off in the meantime.
 	const int32_t d = trailCheb(bot.currentPos, asmb.anchor);
-	if (bot.currentPos.z == asmb.anchor.z && d <= PARTY_HUNT_SUPPORT_FOLLOW_DIST) return true;
+	if (bot.currentPos.z == asmb.anchor.z && d <= PARTY_HUNT_SUPPORT_FOLLOW_DIST) {
+		return true;
+	}
 
 	// Chunked walk toward the live anchor. The observed-walk-pause feature may inject pauses here
 	// (listWalkDir stays empty while paused); that is desirable and the phase budget tolerates it.
@@ -766,14 +850,18 @@ bool BotEngine::handleAssemblyStaging(BotState& bot) {
 }
 
 void BotEngine::tickPartyAssembly(int64_t nowMs) {
-	if (s_partyAssembly.empty()) return;
+	if (s_partyAssembly.empty()) {
+		return;
+	}
 	static int64_t s_lastAsmTickMs = 0;
-	if (nowMs - s_lastAsmTickMs < 500) return;
+	if (nowMs - s_lastAsmTickMs < 500) {
+		return;
+	}
 	s_lastAsmTickMs = nowMs;
 
 	std::vector<uint32_t> deadAssemblies;
 
-	for (auto& [assemblyId, asmb] : s_partyAssembly) {
+	for (auto &[assemblyId, asmb] : s_partyAssembly) {
 		// ---- Resolve and refresh the anchor. A human leader drifts around the depot while
 		// waiting, so the target is re-read every pass rather than frozen at commit time.
 		std::shared_ptr<Player> leaderPlayer;
@@ -793,7 +881,7 @@ void BotEngine::tickPartyAssembly(int64_t nowMs) {
 			    || !leaderStillLeads) {
 				// The human left, died, or logged out. Members stop assembling and reroll where
 				// they stand; doPartyFollow/exitPartyMode owns any that already arrived.
-				for (const auto& m : asmb.members) {
+				for (const auto &m : asmb.members) {
 					s_rvMember.erase(m.guid);
 					if (auto it = guidToIndex_.find(m.guid); it != guidToIndex_.end()) {
 						exitPartyMode(bots_[it->second]);
@@ -806,11 +894,21 @@ void BotEngine::tickPartyAssembly(int64_t nowMs) {
 			asmb.anchor = leaderPlayer->getPosition();
 		} else {
 			auto it = guidToIndex_.find(asmb.leaderGuid);
-			if (it == guidToIndex_.end()) { for (const auto& m : asmb.members) s_rvMember.erase(m.guid);
-				deadAssemblies.push_back(assemblyId); continue; }
+			if (it == guidToIndex_.end()) {
+				for (const auto &m : asmb.members) {
+					s_rvMember.erase(m.guid);
+				}
+				deadAssemblies.push_back(assemblyId);
+				continue;
+			}
 			leaderPlayer = bots_[it->second].getPlayer();
-			if (!leaderPlayer) { for (const auto& m : asmb.members) s_rvMember.erase(m.guid);
-				deadAssemblies.push_back(assemblyId); continue; }
+			if (!leaderPlayer) {
+				for (const auto &m : asmb.members) {
+					s_rvMember.erase(m.guid);
+				}
+				deadAssemblies.push_back(assemblyId);
+				continue;
+			}
 			asmb.anchor = bots_[it->second].currentPos;
 		}
 
@@ -820,15 +918,23 @@ void BotEngine::tickPartyAssembly(int64_t nowMs) {
 		const auto anchorTile = g_game().map.getTile(asmb.anchor);
 		const bool anchorInPz = anchorTile && anchorTile->hasFlag(TILESTATE_PROTECTIONZONE);
 		const int32_t arriveDist = anchorInPz
-			? PARTY_HUNT_SUPPORT_FOLLOW_DIST + 2 : PARTY_HUNT_SUPPORT_FOLLOW_DIST;
+			? PARTY_HUNT_SUPPORT_FOLLOW_DIST + 2
+			: PARTY_HUNT_SUPPORT_FOLLOW_DIST;
 
-		for (auto& m : asmb.members) {
-			if (m.phase == RvPhase::ARRIVED || m.phase == RvPhase::FAILED) continue;
+		for (auto &m : asmb.members) {
+			if (m.phase == RvPhase::ARRIVED || m.phase == RvPhase::FAILED) {
+				continue;
+			}
 			auto it = guidToIndex_.find(m.guid);
-			if (it == guidToIndex_.end()) { s_rvMember.erase(m.guid); continue; }
-			auto& bot = bots_[it->second];
+			if (it == guidToIndex_.end()) {
+				s_rvMember.erase(m.guid);
+				continue;
+			}
+			auto &bot = bots_[it->second];
 			auto player = bot.getPlayer();
-			if (!player || player->isRemoved()) { continue; }
+			if (!player || player->isRemoved()) {
+				continue;
+			}
 
 			// Never yank a bot out of a fight, and never drive one that is mid-death.
 			if (bot.state == BotAIState::COMBAT || bot.state == BotAIState::FLEEING
@@ -845,7 +951,7 @@ void BotEngine::tickPartyAssembly(int64_t nowMs) {
 						// Issues the staging teleport / startTravel itself.
 						beginAssemblyApproach(bot, asmb, m);
 						if (m.phase != RvPhase::TRAVELLING) {
-							bot.state = BotAIState::IDLE;  // see enrollHumanLedMember
+							bot.state = BotAIState::IDLE; // see enrollHumanLedMember
 							bot.activatedAt = 0;
 						}
 					} else if (nowMs - m.phaseSinceMs > asmCfg_.finishMaxMs) {
@@ -859,7 +965,7 @@ void BotEngine::tickPartyAssembly(int64_t nowMs) {
 					if (bot.travelDestTownId == 0) {
 						m.phase = RvPhase::WALKING_IN;
 						m.phaseSinceMs = nowMs;
-						bot.state = BotAIState::IDLE;  // hand over to handleAssemblyStaging
+						bot.state = BotAIState::IDLE; // hand over to handleAssemblyStaging
 						bot.activatedAt = 0;
 					} else if (nowMs - m.travelSinceMs > asmCfg_.maxMs) {
 						m.phase = RvPhase::FAILED;
@@ -886,9 +992,8 @@ void BotEngine::tickPartyAssembly(int64_t nowMs) {
 						s_prv.assembleMsTotal += static_cast<uint64_t>(nowMs - asmb.startedMs);
 						s_prv.assembleCount++;
 						g_logger().info("[BotEngine] [PARTYRV] assembly #{} kind={} member='{}' "
-							"WALKING_IN->ARRIVED tookMs={}",
-							assemblyId, asmb.kind == RvKind::HUMAN_LED ? "human" : "bot",
-							bot.name, nowMs - asmb.startedMs);
+						                "WALKING_IN->ARRIVED tookMs={}",
+						                assemblyId, asmb.kind == RvKind::HUMAN_LED ? "human" : "bot", bot.name, nowMs - asmb.startedMs);
 						break;
 					}
 					if (nowMs - m.travelSinceMs > asmCfg_.maxMs) {
@@ -902,7 +1007,8 @@ void BotEngine::tickPartyAssembly(int64_t nowMs) {
 					// 1230 tiles). The supervisor owns phases, budgets and arrival only.
 					break;
 				}
-				default: break;
+				default:
+					break;
 			}
 		}
 
@@ -913,15 +1019,23 @@ void BotEngine::tickPartyAssembly(int64_t nowMs) {
 			// — otherwise a party-hunting member would be invisible in the party list and outside
 			// shared exp.
 			auto leaderParty = leaderPlayer->getParty();
-			for (auto& m : asmb.members) {
-				if (m.canaryJoined) continue;
-				if (m.phase != RvPhase::ARRIVED && m.phase != RvPhase::FAILED) continue;
+			for (auto &m : asmb.members) {
+				if (m.canaryJoined) {
+					continue;
+				}
+				if (m.phase != RvPhase::ARRIVED && m.phase != RvPhase::FAILED) {
+					continue;
+				}
 				auto it = guidToIndex_.find(m.guid);
-				if (it == guidToIndex_.end()) continue;
-				auto& mb = bots_[it->second];
+				if (it == guidToIndex_.end()) {
+					continue;
+				}
+				auto &mb = bots_[it->second];
 				if (auto mp = mb.getPlayer(); mp && leaderParty) {
 					leaderParty->invitePlayer(mp);
-					if (leaderParty->joinParty(mp)) m.canaryJoined = true;
+					if (leaderParty->joinParty(mp)) {
+						m.canaryJoined = true;
+					}
 					mp->setSecureMode(true);
 				}
 				mb.state = BotAIState::PARTY;
@@ -930,23 +1044,31 @@ void BotEngine::tickPartyAssembly(int64_t nowMs) {
 			// Barrier: resolve once every member is ARRIVED or FAILED (a FAILED member was
 			// teleported in, so it counts — the barrier always resolves within maxMs).
 			bool allDone = true;
-			for (const auto& m : asmb.members) {
-				if (m.phase != RvPhase::ARRIVED && m.phase != RvPhase::FAILED) { allDone = false; break; }
+			for (const auto &m : asmb.members) {
+				if (m.phase != RvPhase::ARRIVED && m.phase != RvPhase::FAILED) {
+					allDone = false;
+					break;
+				}
 			}
 			if (allDone && !asmb.members.empty()) {
 				auto lIt = guidToIndex_.find(asmb.leaderGuid);
 				if (lIt != guidToIndex_.end()) {
-					auto& lb = bots_[lIt->second];
+					auto &lb = bots_[lIt->second];
 					// (i) shared exp — only meaningful now that members have actually joined.
-					if (leaderParty) leaderParty->setSharedExperience(leaderPlayer, true);
+					if (leaderParty) {
+						leaderParty->setSharedExperience(leaderPlayer, true);
+					}
 					// (ii) start the hunt, mirroring the formation tail EXACTLY. A same-town script
 					// must NOT go through startTravel: it early-returns without setting state,
 					// which would leave the leader IDLE with pendingHuntAfterTravel set forever —
 					// and the reroll that used to rescue such a strand is now guarded off.
 					const HuntScript* hs = nullptr;
 					if (auto sIt = s_partyHuntScript.find(asmb.partyHuntId); sIt != s_partyHuntScript.end()) {
-						for (const auto& cand : huntScripts_) {
-							if (cand.id == sIt->second) { hs = &cand; break; }
+						for (const auto &cand : huntScripts_) {
+							if (cand.id == sIt->second) {
+								hs = &cand;
+								break;
+							}
 						}
 					}
 					if (hs && hs->townId != lb.townId) {
@@ -956,20 +1078,22 @@ void BotEngine::tickPartyAssembly(int64_t nowMs) {
 						beginHuntPhase(lb, HuntPhase::PREPARING);
 					}
 					g_logger().info("[BotEngine] [PARTYRV] assembly #{} kind=bot RESOLVED — leader '{}' "
-						"starts hunt with {} member(s) after {}ms",
-						assemblyId, lb.name, asmb.members.size(), nowMs - asmb.startedMs);
+					                "starts hunt with {} member(s) after {}ms",
+					                assemblyId, lb.name, asmb.members.size(), nowMs - asmb.startedMs);
 				}
 				// (iii) erase LAST. tickPartyAssembly runs at tick top, before the per-bot loop, so
 				// erasing here leaves zero window in which an ARRIVED member's doPartyHunt could see
 				// "not assembling AND leader not HUNTING/TRAVELING" and dissolve the party.
-				for (const auto& m : asmb.members) s_rvMember.erase(m.guid);
+				for (const auto &m : asmb.members) {
+					s_rvMember.erase(m.guid);
+				}
 				asmb.members.clear();
 				deadAssemblies.push_back(assemblyId);
 			}
 		} else {
 			// HUMAN_LED: members retire individually — there is no barrier, because the leader is a
 			// human who is already playing and has nothing to wait for.
-			std::erase_if(asmb.members, [&](const RvMember& m) {
+			std::erase_if(asmb.members, [&](const RvMember &m) {
 				if (m.phase == RvPhase::ARRIVED || m.phase == RvPhase::FAILED) {
 					if (m.phase == RvPhase::FAILED) {
 						if (auto it = guidToIndex_.find(m.guid); it != guidToIndex_.end()) {
@@ -981,7 +1105,9 @@ void BotEngine::tickPartyAssembly(int64_t nowMs) {
 				}
 				return false;
 			});
-			if (asmb.members.empty()) deadAssemblies.push_back(assemblyId);
+			if (asmb.members.empty()) {
+				deadAssemblies.push_back(assemblyId);
+			}
 		}
 	}
 
@@ -990,7 +1116,7 @@ void BotEngine::tickPartyAssembly(int64_t nowMs) {
 	}
 }
 
-void BotEngine::exitPartyMode(BotState& bot) {
+void BotEngine::exitPartyMode(BotState &bot) {
 	auto player = bot.getPlayer();
 	uint32_t guid = bot.guid;
 
@@ -1044,10 +1170,7 @@ void BotEngine::exitPartyMode(BotState& bot) {
 	}
 	// Seeds the FIRST reroll only; doActivityReroll then sets its own BOT_REROLL_COOLDOWN_SEC.
 	bot.nextRerollTime = OTSYS_TIME() + uniform_random(2000, 15000);
-	castLog(bot, fmt::format("PARTY: left party — rerolling from current location ({},{},{}) town={}{}",
-		bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, bot.townName,
-		wasInactive ? " [reclaim-to-inactive armed]" : ""));
-
+	castLog(bot, fmt::format("PARTY: left party — rerolling from current location ({},{},{}) town={}{}", bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, bot.townName, wasInactive ? " [reclaim-to-inactive armed]" : ""));
 
 	// Restore PvP toggle
 	if (player) {
@@ -1083,17 +1206,19 @@ void BotEngine::exitPartyMode(BotState& bot) {
 	s_roleWalkedThisTick.erase(guid);
 }
 
-void BotEngine::doParty(BotState& bot) {
+void BotEngine::doParty(BotState &bot) {
 	if (bot.partyHuntId > 0) {
-		doPartyHunt(bot);  // autonomous bot-to-bot party hunt
+		doPartyHunt(bot); // autonomous bot-to-bot party hunt
 	} else {
 		doPartyFollow(bot); // human-led party follow
 	}
 }
 
-void BotEngine::doPartyFollow(BotState& bot) {
+void BotEngine::doPartyFollow(BotState &bot) {
 	auto player = bot.getPlayer();
-	if (!player) return;
+	if (!player) {
+		return;
+	}
 
 	// PvP assist: secure mode is NOT cosmetic server-side. hasSecureMode() is enforced in
 	// Combat::canTargetCreature (combat.cpp:258), the aggressive-rune check
@@ -1102,14 +1227,13 @@ void BotEngine::doPartyFollow(BotState& bot) {
 	// rune refused - a knight would flail uselessly. Flip it to match the current target,
 	// exactly as the gang / vigilante / random-PK paths already do before they engage.
 	// exitPartyMode restores the pre-party value from s_partyPrevSecureMode.
-	auto syncPvpSecureMode = [&](const std::shared_ptr<Creature>& tgt) {
+	auto syncPvpSecureMode = [&](const std::shared_ptr<Creature> &tgt) {
 		const bool wantSecure = !(tgt && tgt->getPlayer());
 		if (player->hasSecureMode() != wantSecure) {
 			player->setSecureMode(wantSecure);
 			if (!wantSecure) {
 				s_prv.pvpAssistEngagements++;
-				castLog(bot, fmt::format("PARTY_PVP: assisting leader against player '{}'",
-					tgt->getName()));
+				castLog(bot, fmt::format("PARTY_PVP: assisting leader against player '{}'", tgt->getName()));
 			}
 		}
 	};
@@ -1139,8 +1263,11 @@ void BotEngine::doPartyFollow(BotState& bot) {
 	if (leader) {
 		leaderInParty = (party->getLeader() == leader);
 		if (!leaderInParty) {
-			for (const auto& m : party->getMembers()) {
-				if (m == leader) { leaderInParty = true; break; }
+			for (const auto &m : party->getMembers()) {
+				if (m == leader) {
+					leaderInParty = true;
+					break;
+				}
 			}
 		}
 	}
@@ -1157,7 +1284,7 @@ void BotEngine::doPartyFollow(BotState& bot) {
 
 		// Check members
 		if (!newLeader) {
-			for (const auto& member : party->getMembers()) {
+			for (const auto &member : party->getMembers()) {
 				if (member && !member->isBotPlayer() && member->getHealth() > 0) {
 					newLeader = member;
 					break;
@@ -1184,12 +1311,13 @@ void BotEngine::doPartyFollow(BotState& bot) {
 	auto leaderPos = leader->getPosition();
 	int32_t leaderDist = std::max(
 		std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(leaderPos.x)),
-		std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(leaderPos.y)));
+		std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(leaderPos.y))
+	);
 
 	// TRAIL: human-led parties record too (gated on botPartyTrailHumanLead). Registered on
 	// every run so the trail already exists when a separation happens.
 	if (trailCfg_.enable && trailCfg_.humanLead) {
-		auto& want = s_trailWanted[leader->getGUID()];
+		auto &want = s_trailWanted[leader->getGUID()];
 		want.botGuid = bot.guid;
 		want.creatureId = leader->getID();
 		want.expiresMs = OTSYS_TIME() + TRAIL_WANT_TTL_MS;
@@ -1214,14 +1342,22 @@ void BotEngine::doPartyFollow(BotState& bot) {
 	BotState* ekBot = nullptr;
 	std::shared_ptr<Player> ekPlayer = nullptr;
 	uint32_t ekGuid = 0xFFFFFFFFu;
-	for (const auto& member : party->getMembers()) {
-		if (!member || !member->isBotPlayer()) continue;
+	for (const auto &member : party->getMembers()) {
+		if (!member || !member->isBotPlayer()) {
+			continue;
+		}
 		auto voc = member->getVocation();
-		if (!voc || voc->getBaseId() != 4) continue;
+		if (!voc || voc->getBaseId() != 4) {
+			continue;
+		}
 		uint32_t mg = member->getGUID();
-		if (mg >= ekGuid) continue;
+		if (mg >= ekGuid) {
+			continue;
+		}
 		auto idx = guidToIndex_.find(mg);
-		if (idx == guidToIndex_.end()) continue;
+		if (idx == guidToIndex_.end()) {
+			continue;
+		}
 		ekGuid = mg;
 		ekBot = &bots_[idx->second];
 		ekPlayer = member;
@@ -1230,20 +1366,23 @@ void BotEngine::doPartyFollow(BotState& bot) {
 
 	if (thisIsFirstEk) {
 		// ===== A1: EK TANK — exeta res + obey human target / fallback to nearest, follow human =====
-		const auto& challengeSpell = g_spells().getInstantSpell("exeta res");
+		const auto &challengeSpell = g_spells().getInstantSpell("exeta res");
 		if (challengeSpell
-			&& player->getLevel() >= 20
-			&& !player->hasCondition(CONDITION_SPELLCOOLDOWN, challengeSpell->getSpellId())
-			&& !player->hasCondition(CONDITION_SPELLGROUPCOOLDOWN, challengeSpell->getGroup())
-			&& player->getMana() >= 30) {
+		    && player->getLevel() >= 20
+		    && !player->hasCondition(CONDITION_SPELLCOOLDOWN, challengeSpell->getSpellId())
+		    && !player->hasCondition(CONDITION_SPELLGROUPCOOLDOWN, challengeSpell->getGroup())
+		    && player->getMana() >= 30) {
 			bool monstersNearby = false;
 			auto spectators = Spectators().find<Monster>(bot.currentPos, false, 1, 1, 1, 1);
-			for (const auto& spec : spectators) {
-				if (spec->getMonster() && spec->getHealth() > 0) { monstersNearby = true; break; }
+			for (const auto &spec : spectators) {
+				if (spec->getMonster() && spec->getHealth() > 0) {
+					monstersNearby = true;
+					break;
+				}
 			}
 			if (monstersNearby) {
 				std::string words = "exeta res";
-				if (g_spells().playerSaySpell(player, words) == TALKACTION_BREAK) {
+				if (g_spells().playerSaySpell(player, words, asLowerCaseString(words)) == TALKACTION_BREAK) {
 					player->saySpell(TALKTYPE_SAY, "exeta res", false);
 					castLog(bot, "PARTY: exeta res (challenge)");
 				}
@@ -1255,8 +1394,10 @@ void BotEngine::doPartyFollow(BotState& bot) {
 		// Leash bound: chaseTarget has no leash of its own, so never let the chase drag the EK out of
 		// the human's leash. If we've drifted too far, drop the target and follow the human instead.
 		if (ekTarget && ekTarget->getPosition().z == bot.currentPos.z
-			&& leaderDist <= PARTY_LEASH_DIST + 3) {
-			if (player->getAttackedCreature() != ekTarget) player->setAttackedCreature(ekTarget);
+		    && leaderDist <= PARTY_LEASH_DIST + 3) {
+			if (player->getAttackedCreature() != ekTarget) {
+				player->setAttackedCreature(ekTarget);
+			}
 			castSpell(bot, ekTarget);
 			chaseTarget(bot, ekTarget);
 			chasing = true;
@@ -1275,14 +1416,22 @@ void BotEngine::doPartyFollow(BotState& bot) {
 		// doParty() dispatcher already separates the two via partyHuntId, so this should never hit.
 		if (s_botToPartyHunt.find(bot.guid) == s_botToPartyHunt.end()) {
 			switch (baseVoc) {
-				case 1: doPartyHuntDpsMage(bot, ekBot); break;   // MS: mirror EK target + AoE
-				case 2: doPartyHuntHealer(bot, ekBot); break;    // ED: heal EK+human+party AND attack
-				case 3: doPartyHuntDpsRanged(bot, ekBot); break; // RP
+				case 1:
+					doPartyHuntDpsMage(bot, ekBot);
+					break; // MS: mirror EK target + AoE
+				case 2:
+					doPartyHuntHealer(bot, ekBot);
+					break; // ED: heal EK+human+party AND attack
+				case 3:
+					doPartyHuntDpsRanged(bot, ekBot);
+					break; // RP
 				default: { // baseVoc==4: a SECOND EK — just mirror EK#1's target (melee), no fallback
 					auto t = ekPlayer->getAttackedCreature();
 					if (t && t->getMonster() && t->getHealth() > 0 && !t->isRemoved()
-						&& t->getPosition().z == bot.currentPos.z) {
-						if (player->getAttackedCreature() != t) player->setAttackedCreature(t);
+					    && t->getPosition().z == bot.currentPos.z) {
+						if (player->getAttackedCreature() != t) {
+							player->setAttackedCreature(t);
+						}
 						castSpell(bot, t);
 					}
 					break;
@@ -1363,8 +1512,7 @@ void BotEngine::doPartyFollow(BotState& bot) {
 			bot.lastPos = placeAt;
 			teleported = true;
 			s_ptrail.partyTele++; // [PTRAIL] baseline: human-led z-change teleport
-			castLog(bot, fmt::format("PARTY: Teleported to leader (z-change) at ({},{},{})",
-				placeAt.x, placeAt.y, placeAt.z));
+			castLog(bot, fmt::format("PARTY: Teleported to leader (z-change) at ({},{},{})", placeAt.x, placeAt.y, placeAt.z));
 		} else if (leaderDist > PARTY_TELEPORT_DIST) {
 			// TRAIL: same guard as the z-change branch above.
 			if (trailCfg_.humanLead && tryFollowLeaderTrail(bot, leader)) {
@@ -1377,8 +1525,7 @@ void BotEngine::doPartyFollow(BotState& bot) {
 			bot.lastPos = placeAt;
 			teleported = true;
 			s_ptrail.partyTele++; // [PTRAIL] baseline: human-led too-far teleport
-			castLog(bot, fmt::format("PARTY: Teleported to leader (too far, dist={}) at ({},{},{})",
-				leaderDist, placeAt.x, placeAt.y, placeAt.z));
+			castLog(bot, fmt::format("PARTY: Teleported to leader (too far, dist={}) at ({},{},{})", leaderDist, placeAt.x, placeAt.y, placeAt.z));
 		}
 
 		if (teleported) {
@@ -1411,13 +1558,13 @@ void BotEngine::doPartyFollow(BotState& bot) {
 
 				std::vector<Direction> dirList;
 				if (g_game().map.getPathMatching(player, leaderPos, dirList, FrozenPathingConditionCall(leaderPos), fpp)) {
-					botStartAutoWalk(bot, player,dirList);
+					botStartAutoWalk(bot, player, dirList);
 				} else {
 					// Try without clear sight
 					fpp.clearSight = false;
 					dirList.clear();
 					if (g_game().map.getPathMatching(player, leaderPos, dirList, FrozenPathingConditionCall(leaderPos), fpp)) {
-						botStartAutoWalk(bot, player,dirList);
+						botStartAutoWalk(bot, player, dirList);
 					} else {
 						// Try opening doors
 						tryOpenDoors(bot, player, leaderPos);
@@ -1428,18 +1575,24 @@ void BotEngine::doPartyFollow(BotState& bot) {
 	}
 }
 
-void BotEngine::doPartyHealing(BotState& bot, const std::shared_ptr<Party>& party,
-	const std::shared_ptr<Player>& leader) {
+void BotEngine::doPartyHealing(BotState &bot, const std::shared_ptr<Party> &party, const std::shared_ptr<Player> &leader) {
 	auto player = bot.getPlayer();
-	if (!player || !party) return;
+	if (!player || !party) {
+		return;
+	}
 
 	// Check healing spell group cooldown (all heals share this)
-	const auto& sioSpell = g_spells().getInstantSpell("exura sio");
-	if (!sioSpell) return;
-	if (player->hasCondition(CONDITION_SPELLGROUPCOOLDOWN, sioSpell->getGroup())) return;
+	const auto &sioSpell = g_spells().getInstantSpell("exura sio");
+	if (!sioSpell) {
+		return;
+	}
+	if (player->hasCondition(CONDITION_SPELLGROUPCOOLDOWN, sioSpell->getGroup())) {
+		return;
+	}
 
 	int32_t playerHpPct = (player->getMaxHealth() > 0)
-		? (player->getHealth() * 100 / player->getMaxHealth()) : 100;
+		? (player->getHealth() * 100 / player->getMaxHealth())
+		: 100;
 
 	// Priority 1: Self-critical heal (< 50% HP) — survival first
 	if (playerHpPct < 50) {
@@ -1456,73 +1609,94 @@ void BotEngine::doPartyHealing(BotState& bot, const std::shared_ptr<Party>& part
 	};
 	std::vector<HealTarget> needsHealing;
 
-	auto checkMember = [&](const std::shared_ptr<Player>& member, int32_t prio) {
-		if (!member || member->getID() == player->getID()) return;
-		if (member->getHealth() <= 0 || member->isRemoved()) return;
+	auto checkMember = [&](const std::shared_ptr<Player> &member, int32_t prio) {
+		if (!member || member->getID() == player->getID()) {
+			return;
+		}
+		if (member->getHealth() <= 0 || member->isRemoved()) {
+			return;
+		}
 		auto mpos = member->getPosition();
-		if (mpos.z != bot.currentPos.z) return;
-		int32_t dist = std::max(std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(mpos.x)),
-			std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(mpos.y)));
-		if (dist > 7) return;
+		if (mpos.z != bot.currentPos.z) {
+			return;
+		}
+		int32_t dist = std::max(std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(mpos.x)), std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(mpos.y)));
+		if (dist > 7) {
+			return;
+		}
 		int32_t hpPct = member->getMaxHealth() > 0
-			? (member->getHealth() * 100 / member->getMaxHealth()) : 100;
+			? (member->getHealth() * 100 / member->getMaxHealth())
+			: 100;
 		if (hpPct < 70) {
-			needsHealing.push_back({member, hpPct, prio});
+			needsHealing.push_back({ member, hpPct, prio });
 		}
 	};
 
 	// Check leader (highest priority)
-	if (leader) checkMember(leader, 0);
+	if (leader) {
+		checkMember(leader, 0);
+	}
 
 	// Check members — knights get priority 1, others priority 2
-	for (const auto& member : party->getMembers()) {
-		if (!member || member->getID() == player->getID()) continue;
+	for (const auto &member : party->getMembers()) {
+		if (!member || member->getID() == player->getID()) {
+			continue;
+		}
 		uint8_t memberBaseVoc = 0;
 		auto voc = member->getVocation();
-		if (voc) memberBaseVoc = voc->getBaseId();
+		if (voc) {
+			memberBaseVoc = voc->getBaseId();
+		}
 		int32_t prio = (memberBaseVoc == 4) ? 1 : 2;
 		checkMember(member, prio);
 	}
 
-	if (needsHealing.empty()) return;
+	if (needsHealing.empty()) {
+		return;
+	}
 
 	// Priority 2: Mass healing (exura gran mas res) if 2+ members need healing
 	if (needsHealing.size() >= 2 && player->getLevel() >= 36) {
-		const auto& masResSpell = g_spells().getInstantSpell("exura gran mas res");
+		const auto &masResSpell = g_spells().getInstantSpell("exura gran mas res");
 		if (masResSpell
-			&& !player->hasCondition(CONDITION_SPELLCOOLDOWN, masResSpell->getSpellId())
-			&& player->getMana() >= 150) {
+		    && !player->hasCondition(CONDITION_SPELLCOOLDOWN, masResSpell->getSpellId())
+		    && player->getMana() >= 150) {
 
 			std::string words = "exura gran mas res";
-			auto result = g_spells().playerSaySpell(player, words);
+			auto result = g_spells().playerSaySpell(player, words, asLowerCaseString(words));
 			if (result == TALKACTION_BREAK) {
 				player->saySpell(TALKTYPE_SAY, "exura gran mas res", false);
-				castLog(bot, fmt::format("PARTY: exura gran mas res (mass heal, {} members low)",
-					needsHealing.size()));
+				castLog(bot, fmt::format("PARTY: exura gran mas res (mass heal, {} members low)", needsHealing.size()));
 				return;
 			}
 		}
 	}
 
 	// Priority 3: Targeted heal (exura sio) by priority order
-	if (player->getLevel() < 18) return;
-	if (player->getMana() < 120) return;
-	if (player->hasCondition(CONDITION_SPELLCOOLDOWN, sioSpell->getSpellId())) return;
+	if (player->getLevel() < 18) {
+		return;
+	}
+	if (player->getMana() < 120) {
+		return;
+	}
+	if (player->hasCondition(CONDITION_SPELLCOOLDOWN, sioSpell->getSpellId())) {
+		return;
+	}
 
 	// Sort by priority (lower = heal first), then by HP% (lower = heal first)
-	std::sort(needsHealing.begin(), needsHealing.end(),
-		[](const auto& a, const auto& b) {
-			if (a.priority != b.priority) return a.priority < b.priority;
-			return a.hpPct < b.hpPct;
-		});
+	std::sort(needsHealing.begin(), needsHealing.end(), [](const auto &a, const auto &b) {
+		if (a.priority != b.priority) {
+			return a.priority < b.priority;
+		}
+		return a.hpPct < b.hpPct;
+	});
 
-	auto& target = needsHealing[0];
+	auto &target = needsHealing[0];
 	std::string words = "exura sio \"" + target.player->getName() + "\"";
-	auto result = g_spells().playerSaySpell(player, words);
+	auto result = g_spells().playerSaySpell(player, words, asLowerCaseString(words));
 	if (result == TALKACTION_BREAK) {
 		player->saySpell(TALKTYPE_SAY, words, false);
-		castLog(bot, fmt::format("PARTY: exura sio \"{}\" (hp={}%)",
-			target.player->getName(), target.hpPct));
+		castLog(bot, fmt::format("PARTY: exura sio \"{}\" (hp={}%)", target.player->getName(), target.hpPct));
 	}
 }
 
@@ -1531,15 +1705,21 @@ void BotEngine::doPartyHealing(BotState& bot, const std::shared_ptr<Party>& part
 // ============================================================================
 
 // Helper: get the hunt script's keep distance for a support bot's vocation in party hunt context
-int32_t BotEngine::getPartyHuntKeepDistance(const BotState& bot, BotState* leaderBot) const {
-	if (!leaderBot || leaderBot->huntScriptId == 0) return 3; // default
-	for (const auto& s : huntScripts_) {
+int32_t BotEngine::getPartyHuntKeepDistance(const BotState &bot, BotState* leaderBot) const {
+	if (!leaderBot || leaderBot->huntScriptId == 0) {
+		return 3; // default
+	}
+	for (const auto &s : huntScripts_) {
 		if (s.id == leaderBot->huntScriptId) {
 			switch (getBaseVocation(bot.vocationId)) {
-				case 1: return s.keepDistanceMS > 0 ? s.keepDistanceMS : 3;
-				case 2: return s.keepDistanceED > 0 ? s.keepDistanceED : 3;
-				case 3: return 0; // RP in party hunt: melee range (can tank, needs close for AoE)
-				default: return 3;
+				case 1:
+					return s.keepDistanceMS > 0 ? s.keepDistanceMS : 3;
+				case 2:
+					return s.keepDistanceED > 0 ? s.keepDistanceED : 3;
+				case 3:
+					return 0; // RP in party hunt: melee range (can tank, needs close for AoE)
+				default:
+					return 3;
 			}
 		}
 	}
@@ -1547,18 +1727,30 @@ int32_t BotEngine::getPartyHuntKeepDistance(const BotState& bot, BotState* leade
 }
 
 // Try to cast exeta res (challenge) — shared between doPartyFollow and party hunt EK
-void BotEngine::tryCastChallenge(BotState& bot) {
+void BotEngine::tryCastChallenge(BotState &bot) {
 	auto player = bot.getPlayer();
-	if (!player) return;
+	if (!player) {
+		return;
+	}
 
 	uint8_t baseVoc = getBaseVocation(bot.vocationId);
-	if (baseVoc != 4) return; // EK only
+	if (baseVoc != 4) {
+		return; // EK only
+	}
 
-	const auto& challengeSpell = g_spells().getInstantSpell("exeta res");
-	if (!challengeSpell) return;
-	if (player->getLevel() < 20) return;
-	if (player->hasCondition(CONDITION_SPELLCOOLDOWN, challengeSpell->getSpellId())) return;
-	if (player->hasCondition(CONDITION_SPELLGROUPCOOLDOWN, challengeSpell->getGroup())) return;
+	const auto &challengeSpell = g_spells().getInstantSpell("exeta res");
+	if (!challengeSpell) {
+		return;
+	}
+	if (player->getLevel() < 20) {
+		return;
+	}
+	if (player->hasCondition(CONDITION_SPELLCOOLDOWN, challengeSpell->getSpellId())) {
+		return;
+	}
+	if (player->hasCondition(CONDITION_SPELLGROUPCOOLDOWN, challengeSpell->getGroup())) {
+		return;
+	}
 	if (player->getMana() < 30) {
 		player->mana = player->getMaxMana();
 		g_game().addPlayerMana(player);
@@ -1567,7 +1759,7 @@ void BotEngine::tryCastChallenge(BotState& bot) {
 	// Only cast if monsters within 1 tile (SQUARE1X1 area)
 	auto spectators = Spectators().find<Monster>(bot.currentPos, false, 1, 1, 1, 1);
 	bool monstersNearby = false;
-	for (const auto& spec : spectators) {
+	for (const auto &spec : spectators) {
 		if (spec->getMonster() && spec->getHealth() > 0) {
 			monstersNearby = true;
 			break;
@@ -1576,7 +1768,7 @@ void BotEngine::tryCastChallenge(BotState& bot) {
 
 	if (monstersNearby) {
 		std::string words = "exeta res";
-		auto result = g_spells().playerSaySpell(player, words);
+		auto result = g_spells().playerSaySpell(player, words, asLowerCaseString(words));
 		if (result == TALKACTION_BREAK) {
 			player->saySpell(TALKTYPE_SAY, "exeta res", false);
 			castLog(bot, "PARTY_HUNT: exeta res (challenge)");
@@ -1585,18 +1777,30 @@ void BotEngine::tryCastChallenge(BotState& bot) {
 }
 
 // Try to cast utamo vita (mana shield) for ED self-protection
-bool BotEngine::tryCastUtamoVita(BotState& bot) {
+bool BotEngine::tryCastUtamoVita(BotState &bot) {
 	auto player = bot.getPlayer();
-	if (!player) return false;
+	if (!player) {
+		return false;
+	}
 
 	// Only if not already shielded
-	if (player->hasCondition(CONDITION_MANASHIELD)) return false;
+	if (player->hasCondition(CONDITION_MANASHIELD)) {
+		return false;
+	}
 
-	const auto& utamoSpell = g_spells().getInstantSpell("utamo vita");
-	if (!utamoSpell) return false;
-	if (player->getLevel() < static_cast<int32_t>(utamoSpell->getLevel())) return false;
-	if (player->hasCondition(CONDITION_SPELLCOOLDOWN, utamoSpell->getSpellId())) return false;
-	if (player->hasCondition(CONDITION_SPELLGROUPCOOLDOWN, utamoSpell->getGroup())) return false;
+	const auto &utamoSpell = g_spells().getInstantSpell("utamo vita");
+	if (!utamoSpell) {
+		return false;
+	}
+	if (player->getLevel() < static_cast<int32_t>(utamoSpell->getLevel())) {
+		return false;
+	}
+	if (player->hasCondition(CONDITION_SPELLCOOLDOWN, utamoSpell->getSpellId())) {
+		return false;
+	}
+	if (player->hasCondition(CONDITION_SPELLGROUPCOOLDOWN, utamoSpell->getGroup())) {
+		return false;
+	}
 
 	// Ensure mana
 	if (player->getMana() < 50) {
@@ -1605,7 +1809,7 @@ bool BotEngine::tryCastUtamoVita(BotState& bot) {
 	}
 
 	std::string words = "utamo vita";
-	auto result = g_spells().playerSaySpell(player, words);
+	auto result = g_spells().playerSaySpell(player, words, asLowerCaseString(words));
 	if (result == TALKACTION_BREAK) {
 		player->saySpell(TALKTYPE_SAY, "utamo vita", false);
 		castLog(bot, "PARTY_HUNT: utamo vita (mana shield for self-protection)");
@@ -1621,8 +1825,7 @@ bool BotEngine::tryCastUtamoVita(BotState& bot) {
 // roster that failed for one script failed for all of them — the retry was vestigial. Recruiting
 // once lets us elect the leader BEFORE any state is wired, which is what makes "the initiator may
 // not be the leader" tractable: there is no wire-then-reassign and nothing to unwind.
-BotEngine::PartyRoster BotEngine::recruitPartyRoster(const BotState& initiator, int32_t initLevel,
-	size_t* bestEd, size_t* bestMs, size_t* bestRp) {
+BotEngine::PartyRoster BotEngine::recruitPartyRoster(const BotState &initiator, int32_t initLevel, size_t* bestEd, size_t* bestMs, size_t* bestRp) {
 	PartyRoster roster;
 	std::unordered_set<uint32_t> usedGuids;
 	usedGuids.insert(initiator.guid);
@@ -1630,14 +1833,23 @@ BotEngine::PartyRoster BotEngine::recruitPartyRoster(const BotState& initiator, 
 	const uint8_t initVoc = getBaseVocation(initiator.vocationId);
 	// The initiator occupies its own slot; recruit one of every OTHER base vocation.
 	switch (initVoc) {
-		case 4: roster.ek = initiator.guid; break;
-		case 2: roster.ed = initiator.guid; break;
-		case 1: roster.ms = initiator.guid; break;
-		case 3: roster.rp = initiator.guid; break;
-		default: break;
+		case 4:
+			roster.ek = initiator.guid;
+			break;
+		case 2:
+			roster.ed = initiator.guid;
+			break;
+		case 1:
+			roster.ms = initiator.guid;
+			break;
+		case 3:
+			roster.rp = initiator.guid;
+			break;
+		default:
+			break;
 	}
 
-	auto recruit = [&](uint8_t baseVoc, uint32_t& slot, size_t* bestOut) {
+	auto recruit = [&](uint8_t baseVoc, uint32_t &slot, size_t* bestOut) {
 		if (slot != 0) {
 			return; // the initiator already fills this slot
 		}
@@ -1664,7 +1876,7 @@ BotEngine::PartyRoster BotEngine::recruitPartyRoster(const BotState& initiator, 
 // EK > RP > initiator. By construction the roster holds at most one bot per base vocation and the
 // initiator occupies its own slot, so a recruited EK always wins and an EK can never end up as a
 // support of a non-EK leader.
-uint32_t BotEngine::electPartyLeader(const PartyRoster& roster, uint32_t initiatorGuid) {
+uint32_t BotEngine::electPartyLeader(const PartyRoster &roster, uint32_t initiatorGuid) {
 	if (roster.ek != 0) {
 		return roster.ek;
 	}
@@ -1675,10 +1887,12 @@ uint32_t BotEngine::electPartyLeader(const PartyRoster& roster, uint32_t initiat
 }
 
 // --- Party Formation ---
-bool BotEngine::tryStartPartyHunt(BotState& bot, int32_t forceScriptId) {
+bool BotEngine::tryStartPartyHunt(BotState &bot, int32_t forceScriptId) {
 	// ROUND2 E: ANY vocation may initiate. The leader is ELECTED from the assembled roster
 	// (EK > RP > initiator), so the initiator here may well end up a support.
-	if (bot.partyHuntId > 0 || s_botToPartyHunt.count(bot.guid)) return false; // already in party hunt
+	if (bot.partyHuntId > 0 || s_botToPartyHunt.count(bot.guid)) {
+		return false; // already in party hunt
+	}
 
 	// Hibernated initiator → the virtual formation path; bots stay hibernated and wake together
 	// only when observed. This is the steady state since ~197/200 bots are hibernated.
@@ -1687,11 +1901,12 @@ bool BotEngine::tryStartPartyHunt(BotState& bot, int32_t forceScriptId) {
 		return virtualTryStartPartyHunt(bot, forceScriptId);
 	}
 
-	if (player->getLevel() < PARTY_HUNT_MIN_LEVEL) return false;
+	if (player->getLevel() < PARTY_HUNT_MIN_LEVEL) {
+		return false;
+	}
 	const int32_t initLevel = static_cast<int32_t>(player->getLevel());
 	const std::string initName = player->getName();
-	g_logger().info("[BotEngine] PARTYHUNT-TRY: '{}' lv{} voc={} (active={}, hibernated=false, forced={})",
-		initName, initLevel, getBaseVocation(bot.vocationId), bot.active, forceScriptId);
+	g_logger().info("[BotEngine] PARTYHUNT-TRY: '{}' lv{} voc={} (active={}, hibernated=false, forced={})", initName, initLevel, getBaseVocation(bot.vocationId), bot.active, forceScriptId);
 
 	// 1. Recruit ONCE (initiator's level — the only level known before the election, and it keeps
 	//    the whole roster mutually level-compatible whoever wins).
@@ -1703,8 +1918,7 @@ bool BotEngine::tryStartPartyHunt(BotState& bot, int32_t forceScriptId) {
 
 	// 3. Require at least one support besides the leader — a solo bot is not a party.
 	if (roster.supportCount(leaderGuid) == 0) {
-		g_logger().info("[BotEngine] PARTYHUNT-FAIL: '{}' lv{} no supports (best ed={}, ms={}, rp={})",
-			initName, initLevel, bestEd, bestMs, bestRp);
+		g_logger().info("[BotEngine] PARTYHUNT-FAIL: '{}' lv{} no supports (best ed={}, ms={}, rp={})", initName, initLevel, bestEd, bestMs, bestRp);
 		return false;
 	}
 
@@ -1726,10 +1940,10 @@ bool BotEngine::tryStartPartyHunt(BotState& bot, int32_t forceScriptId) {
 		auto it = guidToIndex_.find(leaderGuid);
 		bool ok = false;
 		if (it != guidToIndex_.end()) {
-			BotState& cand = bots_[it->second];
+			BotState &cand = bots_[it->second];
 			if (cand.hibernated) {
-				s_forceWakeGuid = leaderGuid;   // bypass the density band for an explicit assembly wake
-				s_proximityWake = false;        // assemble at the initiator, don't walk in
+				s_forceWakeGuid = leaderGuid; // bypass the density band for an explicit assembly wake
+				s_proximityWake = false; // assemble at the initiator, don't walk in
 				ok = wakeBot(leaderGuid);
 			} else {
 				ok = cand.active;
@@ -1740,7 +1954,7 @@ bool BotEngine::tryStartPartyHunt(BotState& bot, int32_t forceScriptId) {
 					// Release whatever it was doing — same teardown setupSupport performs.
 					if (cand.huntScriptId > 0) {
 						activeHunts_.erase(cand.huntScriptId);
-						for (const auto& hs : huntScripts_) {
+						for (const auto &hs : huntScripts_) {
 							if (hs.id == cand.huntScriptId && !hs.spawnGroup.empty()) {
 								activeSpawnGroups_.erase(hs.spawnGroup);
 								break;
@@ -1776,15 +1990,13 @@ bool BotEngine::tryStartPartyHunt(BotState& bot, int32_t forceScriptId) {
 			}
 		}
 		if (!ok) {
-			g_logger().info("[BotEngine] PARTYHUNT: elected leader guid={} unavailable — demoting to initiator '{}'",
-				leaderGuid, initName);
+			g_logger().info("[BotEngine] PARTYHUNT: elected leader guid={} unavailable — demoting to initiator '{}'", leaderGuid, initName);
 			leaderBot = &bot;
 			leaderPlayer = player;
 		}
 	}
 
-	return formPartyWithLeader(*leaderBot, leaderPlayer, roster, bot.guid, forceScriptId,
-		bestEd, bestMs, bestRp);
+	return formPartyWithLeader(*leaderBot, leaderPlayer, roster, bot.guid, forceScriptId, bestEd, bestMs, bestRp);
 }
 
 // ROUND2 E: formation with an ALREADY-ELECTED leader and an ALREADY-RECRUITED roster.
@@ -1792,18 +2004,18 @@ bool BotEngine::tryStartPartyHunt(BotState& bot, int32_t forceScriptId) {
 // wire-then-reassign: by the time this runs, `leader` is the bot that will own the hunt script,
 // the hunt phase machine and the Canary party, and every other roster member is a support —
 // including the initiator, when it lost the election.
-bool BotEngine::formPartyWithLeader(BotState& leader, const std::shared_ptr<Player>& leaderPlayer,
-	const PartyRoster& roster, uint32_t initiatorGuid, int32_t forceScriptId,
-	size_t rosterBestEd, size_t rosterBestMs, size_t rosterBestRp) {
+bool BotEngine::formPartyWithLeader(BotState &leader, const std::shared_ptr<Player> &leaderPlayer, const PartyRoster &roster, uint32_t initiatorGuid, int32_t forceScriptId, size_t rosterBestEd, size_t rosterBestMs, size_t rosterBestRp) {
 	const int32_t leaderLevel = static_cast<int32_t>(leaderPlayer->getLevel());
 	const std::string leaderName = leaderPlayer->getName();
 
 	// Find eligible hunt scripts (prefer higher level scripts suitable for parties)
 	std::vector<const HuntScript*> eligible;
 	bool foundForced = false;
-	for (const auto& script : huntScripts_) {
+	for (const auto &script : huntScripts_) {
 		if (forceScriptId > 0) {
-			if (static_cast<int32_t>(script.id) != forceScriptId) continue;
+			if (static_cast<int32_t>(script.id) != forceScriptId) {
+				continue;
+			}
 			foundForced = true;
 
 			// Force-clear: abort whatever bot currently holds this reservation
@@ -1811,9 +2023,8 @@ bool BotEngine::formPartyWithLeader(BotState& leader, const std::shared_ptr<Play
 				uint32_t holderGuid = activeHunts_[script.id];
 				auto holderIt = guidToIndex_.find(holderGuid);
 				if (holderIt != guidToIndex_.end()) {
-					auto& holderBot = bots_[holderIt->second];
-					g_logger().info("[BotEngine] PARTYHUNT: Force-clearing script {} from '{}' (guid={})",
-						script.id, holderBot.getPlayer() ? holderBot.getPlayer()->getName() : "?", holderGuid);
+					auto &holderBot = bots_[holderIt->second];
+					g_logger().info("[BotEngine] PARTYHUNT: Force-clearing script {} from '{}' (guid={})", script.id, holderBot.getPlayer() ? holderBot.getPlayer()->getName() : "?", holderGuid);
 					abortHunt(holderBot, "force-cleared by partyhunt command");
 					holderBot.state = BotAIState::IDLE;
 					holderBot.hasWalkTarget = false;
@@ -1827,16 +2038,17 @@ bool BotEngine::formPartyWithLeader(BotState& leader, const std::shared_ptr<Play
 				} else {
 					// Bot not found — just clear the reservation directly
 					activeHunts_.erase(script.id);
-					if (!script.spawnGroup.empty()) activeSpawnGroups_.erase(script.spawnGroup);
+					if (!script.spawnGroup.empty()) {
+						activeSpawnGroups_.erase(script.spawnGroup);
+					}
 				}
 			} else if (!script.spawnGroup.empty() && activeSpawnGroups_.count(script.spawnGroup)) {
 				// Spawn group held by a different script — find and abort that bot
 				uint32_t holderGuid = activeSpawnGroups_[script.spawnGroup];
 				auto holderIt = guidToIndex_.find(holderGuid);
 				if (holderIt != guidToIndex_.end()) {
-					auto& holderBot = bots_[holderIt->second];
-					g_logger().info("[BotEngine] PARTYHUNT: Force-clearing spawnGroup '{}' from '{}' (guid={})",
-						script.spawnGroup, holderBot.getPlayer() ? holderBot.getPlayer()->getName() : "?", holderGuid);
+					auto &holderBot = bots_[holderIt->second];
+					g_logger().info("[BotEngine] PARTYHUNT: Force-clearing spawnGroup '{}' from '{}' (guid={})", script.spawnGroup, holderBot.getPlayer() ? holderBot.getPlayer()->getName() : "?", holderGuid);
 					abortHunt(holderBot, "force-cleared by partyhunt command");
 					holderBot.state = BotAIState::IDLE;
 					holderBot.hasWalkTarget = false;
@@ -1851,36 +2063,53 @@ bool BotEngine::formPartyWithLeader(BotState& leader, const std::shared_ptr<Play
 				}
 			}
 		} else {
-			if (!script.enabled) continue;
-			if (script.patrolWaypoints.empty()) continue;
+			if (!script.enabled) {
+				continue;
+			}
+			if (script.patrolWaypoints.empty()) {
+				continue;
+			}
 			// Hunts only. A party hunt is a repeating spawn-camp activity; a quest is a
 			// linear one-shot walkthrough, and a traveling script has no spawn at all.
 			// This loop had no category filter, so a party EK could be handed a quest and
 			// then "finish" it after a single pass.
-			if (script.scriptCategory != "hunt") continue;
+			if (script.scriptCategory != "hunt") {
+				continue;
+			}
 			// Empty targetNames is allowed — bot attacks all monsters during PATROLLING.
 			// ROUND2 E: the spawn-level tolerance depends on WHO leads. x3 was calibrated for an EK
 			// tank with full support; a mage-led party has no tank at all, so it gets x1.5.
 			const PartyLevelTolerance tol = partyLevelToleranceFor(getBaseVocation(leader.vocationId));
 			int32_t effectiveLevel = leaderLevel * tol.num / tol.den;
-			if (script.levelMin > 0 && effectiveLevel < static_cast<int32_t>(script.levelMin)) continue;
-			if (script.levelMax > 0 && leaderLevel > static_cast<int32_t>(script.levelMax)) continue;
-			if (activeHunts_.count(script.id)) continue;
-			if (!script.spawnGroup.empty() && activeSpawnGroups_.count(script.spawnGroup)) continue;
-			if (isScriptPlayerClaimed(script.id, script.spawnGroup)) continue; // player spawn-claim
-			if (isScriptHuntRepelled(script)) continue; // hunt-flagged player nearby
+			if (script.levelMin > 0 && effectiveLevel < static_cast<int32_t>(script.levelMin)) {
+				continue;
+			}
+			if (script.levelMax > 0 && leaderLevel > static_cast<int32_t>(script.levelMax)) {
+				continue;
+			}
+			if (activeHunts_.count(script.id)) {
+				continue;
+			}
+			if (!script.spawnGroup.empty() && activeSpawnGroups_.count(script.spawnGroup)) {
+				continue;
+			}
+			if (isScriptPlayerClaimed(script.id, script.spawnGroup)) {
+				continue; // player spawn-claim
+			}
+			if (isScriptHuntRepelled(script)) {
+				continue; // hunt-flagged player nearby
+			}
 		}
 		eligible.push_back(&script);
 	}
 
 	if (eligible.empty()) {
-		g_logger().info("[BotEngine] PARTYHUNT-FAIL: '{}' no eligible scripts (forced={} found={} activeHunts={} activeSpawnGroups={})",
-			leaderName, forceScriptId, foundForced, activeHunts_.size(), activeSpawnGroups_.size());
+		g_logger().info("[BotEngine] PARTYHUNT-FAIL: '{}' no eligible scripts (forced={} found={} activeHunts={} activeSpawnGroups={})", leaderName, forceScriptId, foundForced, activeHunts_.size(), activeSpawnGroups_.size());
 		return false;
 	}
 
 	// Shuffle eligible scripts (irrelevant when forced, but harmless)
-	auto rng = std::mt19937(std::random_device{}());
+	auto rng = std::mt19937(std::random_device {}());
 	std::shuffle(eligible.begin(), eligible.end(), rng);
 	size_t bestEdCount = rosterBestEd, bestMsCount = rosterBestMs, bestRpCount = rosterBestRp;
 
@@ -1935,9 +2164,15 @@ bool BotEngine::formPartyWithLeader(BotState& leader, const std::shared_ptr<Play
 
 		std::vector<uint32_t> members;
 		members.push_back(leader.guid);
-		if (edGuid) members.push_back(edGuid);
-		if (msGuid) members.push_back(msGuid);
-		if (rpGuid) members.push_back(rpGuid);
+		if (edGuid) {
+			members.push_back(edGuid);
+		}
+		if (msGuid) {
+			members.push_back(msGuid);
+		}
+		if (rpGuid) {
+			members.push_back(rpGuid);
+		}
 		s_partyHuntMembers[partyHuntId] = members;
 
 		// Create Canary Party with EK as leader
@@ -1954,7 +2189,9 @@ bool BotEngine::formPartyWithLeader(BotState& leader, const std::shared_ptr<Play
 			if (!party) {
 				// Cleanup
 				activeHunts_.erase(script->id);
-				if (!script->spawnGroup.empty()) activeSpawnGroups_.erase(script->spawnGroup);
+				if (!script->spawnGroup.empty()) {
+					activeSpawnGroups_.erase(script->spawnGroup);
+				}
 				s_partyHuntLeaderGuid.erase(partyHuntId);
 				s_partyHuntScript.erase(partyHuntId);
 				s_partyHuntDeathCount.erase(partyHuntId);
@@ -1997,8 +2234,10 @@ bool BotEngine::formPartyWithLeader(BotState& leader, const std::shared_ptr<Play
 		// Activate and join support bots
 		auto setupSupport = [&](uint32_t guid, uint8_t role) {
 			auto it = guidToIndex_.find(guid);
-			if (it == guidToIndex_.end()) return;
-			auto& supportBot = bots_[it->second];
+			if (it == guidToIndex_.end()) {
+				return;
+			}
+			auto &supportBot = bots_[it->second];
 
 			bool wasInactive = !supportBot.active;
 			bool wasHibernated = supportBot.hibernated;
@@ -2014,7 +2253,7 @@ bool BotEngine::formPartyWithLeader(BotState& leader, const std::shared_ptr<Play
 				// may re-claim, but we'll overwrite below anyway.
 				if (supportBot.huntScriptId > 0) {
 					activeHunts_.erase(supportBot.huntScriptId);
-					for (const auto& hs : huntScripts_) {
+					for (const auto &hs : huntScripts_) {
 						if (hs.id == supportBot.huntScriptId && !hs.spawnGroup.empty()) {
 							activeSpawnGroups_.erase(hs.spawnGroup);
 							break;
@@ -2042,7 +2281,7 @@ bool BotEngine::formPartyWithLeader(BotState& leader, const std::shared_ptr<Play
 				// Release any active hunt
 				if (supportBot.huntScriptId > 0) {
 					activeHunts_.erase(supportBot.huntScriptId);
-					for (const auto& hs : huntScripts_) {
+					for (const auto &hs : huntScripts_) {
 						if (hs.id == supportBot.huntScriptId && !hs.spawnGroup.empty()) {
 							activeSpawnGroups_.erase(hs.spawnGroup);
 							break;
@@ -2060,7 +2299,7 @@ bool BotEngine::formPartyWithLeader(BotState& leader, const std::shared_ptr<Play
 			// Reset HP/mana + clear any hunt re-set by restoreSingleBotState
 			if (supportBot.huntScriptId > 0) {
 				activeHunts_.erase(supportBot.huntScriptId);
-				for (const auto& hs : huntScripts_) {
+				for (const auto &hs : huntScripts_) {
 					if (hs.id == supportBot.huntScriptId && !hs.spawnGroup.empty()) {
 						activeSpawnGroups_.erase(hs.spawnGroup);
 						break;
@@ -2140,7 +2379,7 @@ bool BotEngine::formPartyWithLeader(BotState& leader, const std::shared_ptr<Play
 				// Do NOT join the Canary party yet. An all-bot party whose members are still
 				// IDLE and walking matches sweepStaleCanaryParties staleness predicate, so an
 				// early join would be reclaimed mid-assembly. The join happens at ARRIVED.
-				supportBot.activatedAt = 0;   // never let the 60s fallback teleport it
+				supportBot.activatedAt = 0; // never let the 60s fallback teleport it
 				supportBot.dwellUntil = 0;
 				RvMember m;
 				m.guid = guid;
@@ -2152,24 +2391,27 @@ bool BotEngine::formPartyWithLeader(BotState& leader, const std::shared_ptr<Play
 				beginAssemblyApproach(supportBot, s_partyAssembly[botLedAssemblyId], m);
 				s_partyAssembly[botLedAssemblyId].members.push_back(m);
 				s_rvMember[guid] = botLedAssemblyId;
-				g_logger().info("[BotEngine] [PARTYRV] assembly #{} kind=bot leader='{}' member='{}' entry={}",
-					botLedAssemblyId, leader.name, supportBot.name,
-					m.phase == RvPhase::TRAVELLING ? "TRAVELLING" : "WALKING_IN");
+				g_logger().info("[BotEngine] [PARTYRV] assembly #{} kind=bot leader='{}' member='{}' entry={}", botLedAssemblyId, leader.name, supportBot.name, m.phase == RvPhase::TRAVELLING ? "TRAVELLING" : "WALKING_IN");
 			} else {
 				// Add to Canary Party
 				party->invitePlayer(supportPlayer);
 				party->joinParty(supportPlayer);
 			}
 
-			castLog(supportBot, fmt::format("PARTY_HUNT: Joined as {} (party={}, leader={})",
-				role == PARTY_ROLE_HEALER ? "HEALER" :
-				role == PARTY_ROLE_DPS_MAGE ? "DPS_MAGE" : "DPS_RANGED",
-				partyHuntId, leaderPlayer->getName()));
+			castLog(supportBot, fmt::format("PARTY_HUNT: Joined as {} (party={}, leader={})", role == PARTY_ROLE_HEALER ? "HEALER" : role == PARTY_ROLE_DPS_MAGE ? "DPS_MAGE"
+			                                                                                                                                                     : "DPS_RANGED",
+			                                partyHuntId, leaderPlayer->getName()));
 		};
 
-		if (edGuid) setupSupport(edGuid, PARTY_ROLE_HEALER);
-		if (msGuid) setupSupport(msGuid, PARTY_ROLE_DPS_MAGE);
-		if (rpGuid) setupSupport(rpGuid, PARTY_ROLE_DPS_RANGED);
+		if (edGuid) {
+			setupSupport(edGuid, PARTY_ROLE_HEALER);
+		}
+		if (msGuid) {
+			setupSupport(msGuid, PARTY_ROLE_DPS_MAGE);
+		}
+		if (rpGuid) {
+			setupSupport(rpGuid, PARTY_ROLE_DPS_RANGED);
+		}
 
 		if (botLedAssembly && s_partyAssembly.count(botLedAssemblyId) > 0
 		    && !s_partyAssembly[botLedAssemblyId].members.empty()) {
@@ -2180,11 +2422,12 @@ bool BotEngine::formPartyWithLeader(BotState& leader, const std::shared_ptr<Play
 			leader.state = BotAIState::IDLE;
 			leader.dwellUntil = 0;
 			leader.activatedAt = 0;
-			g_logger().info("[BotEngine] [PARTYRV] assembly #{} kind=bot leader='{}' HOLDING for {} member(s)",
-				botLedAssemblyId, leader.name, s_partyAssembly[botLedAssemblyId].members.size());
+			g_logger().info("[BotEngine] [PARTYRV] assembly #{} kind=bot leader='{}' HOLDING for {} member(s)", botLedAssemblyId, leader.name, s_partyAssembly[botLedAssemblyId].members.size());
 		} else {
 			// No assembly (disabled, or every member failed to enrol) — today's instant behaviour.
-			if (botLedAssembly) s_partyAssembly.erase(botLedAssemblyId);
+			if (botLedAssembly) {
+				s_partyAssembly.erase(botLedAssemblyId);
+			}
 
 			// Enable shared experience
 			party->setSharedExperience(leaderPlayer, true);
@@ -2204,7 +2447,9 @@ bool BotEngine::formPartyWithLeader(BotState& leader, const std::shared_ptr<Play
 			if (mIt != guidToIndex_.end()) {
 				auto mPlayer = bots_[mIt->second].getPlayer();
 				if (mPlayer) {
-					if (!memberNames.empty()) memberNames += ", ";
+					if (!memberNames.empty()) {
+						memberNames += ", ";
+					}
 					memberNames += mPlayer->getName();
 					memberNames += "(";
 					uint8_t role = bots_[mIt->second].partyRole;
@@ -2212,31 +2457,29 @@ bool BotEngine::formPartyWithLeader(BotState& leader, const std::shared_ptr<Play
 					// "leader/anchor" and can be held by any vocation, so the old role->"EK" mapping
 					// would print a druid leader as "EK" and poison every acceptance review.
 					const uint8_t mVoc = getBaseVocation(bots_[mIt->second].vocationId);
-					memberNames += mVoc == 4 ? "EK" : mVoc == 2 ? "ED" : mVoc == 1 ? "MS" : "RP";
-					if (role == PARTY_ROLE_TANK) memberNames += "*"; // * = leader
+					memberNames += mVoc == 4 ? "EK" : mVoc == 2 ? "ED"
+						: mVoc == 1                             ? "MS"
+																: "RP";
+					if (role == PARTY_ROLE_TANK) {
+						memberNames += "*"; // * = leader
+					}
 					memberNames += ")";
 				}
 			}
 		}
 
-		g_logger().info("[BotEngine] PARTY_HUNT #{} formed: '{}' [{}] — {} members: {} (leader={} voc={} elected={}, initiator guid={})",
-			partyHuntId, script->name, script->id, members.size(), memberNames,
-			leaderName, getBaseVocation(leader.vocationId),
-			leader.guid == initiatorGuid ? "INITIATOR" : (getBaseVocation(leader.vocationId) == 4 ? "EK" : "RP"),
-			initiatorGuid);
-		castLog(leader, fmt::format("PARTY_HUNT: Formed! script='{}' members=[{}] hunt={}min",
-			script->name, memberNames, (leader.huntEndTime - leader.huntStartTime) / 60000));
+		g_logger().info("[BotEngine] PARTY_HUNT #{} formed: '{}' [{}] — {} members: {} (leader={} voc={} elected={}, initiator guid={})", partyHuntId, script->name, script->id, members.size(), memberNames, leaderName, getBaseVocation(leader.vocationId), leader.guid == initiatorGuid ? "INITIATOR" : (getBaseVocation(leader.vocationId) == 4 ? "EK" : "RP"), initiatorGuid);
+		castLog(leader, fmt::format("PARTY_HUNT: Formed! script='{}' members=[{}] hunt={}min", script->name, memberNames, (leader.huntEndTime - leader.huntStartTime) / 60000));
 
 		return true;
 	}
 
-	g_logger().info("[BotEngine] PARTYHUNT-FAIL: '{}' lv{} no supports across {} scripts (best ed={}, ms={}, rp={})",
-		leaderName, leaderLevel, eligible.size(), bestEdCount, bestMsCount, bestRpCount);
+	g_logger().info("[BotEngine] PARTYHUNT-FAIL: '{}' lv{} no supports across {} scripts (best ed={}, ms={}, rp={})", leaderName, leaderLevel, eligible.size(), bestEdCount, bestMsCount, bestRpCount);
 	return false; // couldn't form party for any script
 }
 
 // --- Party Dissolution ---
-void BotEngine::dissolvePartyHunt(uint32_t partyHuntId, const std::string& reason) {
+void BotEngine::dissolvePartyHunt(uint32_t partyHuntId, const std::string &reason) {
 	// BOT_PARTY_INVITE_RENDEZVOUS: drop any assembly record for this party FIRST and
 	// unconditionally, exactly as the trail state is dropped below. This runs before the
 	// members-map guard on purpose — a dissolve path that returns early must not be able to
@@ -2244,7 +2487,9 @@ void BotEngine::dissolvePartyHunt(uint32_t partyHuntId, const std::string& reaso
 	// assemblyActiveForPartyHunt() true forever and permanently disarm the trap-#4 guards.
 	for (auto it = s_partyAssembly.begin(); it != s_partyAssembly.end();) {
 		if (it->second.kind == RvKind::BOT_LED_HUNT && it->second.partyHuntId == partyHuntId) {
-			for (const auto& m : it->second.members) s_rvMember.erase(m.guid);
+			for (const auto &m : it->second.members) {
+				s_rvMember.erase(m.guid);
+			}
 			it = s_partyAssembly.erase(it);
 		} else {
 			++it;
@@ -2252,7 +2497,9 @@ void BotEngine::dissolvePartyHunt(uint32_t partyHuntId, const std::string& reaso
 	}
 
 	auto membersIt = s_partyHuntMembers.find(partyHuntId);
-	if (membersIt == s_partyHuntMembers.end()) return;
+	if (membersIt == s_partyHuntMembers.end()) {
+		return;
+	}
 
 	auto members = membersIt->second; // copy — we'll modify the map
 
@@ -2269,7 +2516,9 @@ void BotEngine::dissolvePartyHunt(uint32_t partyHuntId, const std::string& reaso
 		// BOT_LURE_KITE: every member, leader included. A support never passes through
 		// exitPartyHuntMode on this path, so this is its only hygiene point.
 		clearLureKiteState(guid);
-		if (guid == leaderGuid) continue; // handle leader separately
+		if (guid == leaderGuid) {
+			continue; // handle leader separately
+		}
 		// BOT_PARTY_CAP (ratchet insurance): erase BEFORE the guidToIndex_ guard. A guid missing
 		// from the index would otherwise strand its entry forever, and s_botToPartyHunt.size() is
 		// now the cap numerator — a permanent stale entry would slowly block ALL party formation.
@@ -2277,8 +2526,10 @@ void BotEngine::dissolvePartyHunt(uint32_t partyHuntId, const std::string& reaso
 		s_botToPartyHunt.erase(guid);
 
 		auto it = guidToIndex_.find(guid);
-		if (it == guidToIndex_.end()) continue;
-		auto& supportBot = bots_[it->second];
+		if (it == guidToIndex_.end()) {
+			continue;
+		}
+		auto &supportBot = bots_[it->second];
 
 		castLog(supportBot, fmt::format("PARTY_HUNT: Dissolved ({})", reason));
 
@@ -2305,7 +2556,7 @@ void BotEngine::dissolvePartyHunt(uint32_t partyHuntId, const std::string& reaso
 	if (leaderGuid) {
 		auto it = guidToIndex_.find(leaderGuid);
 		if (it != guidToIndex_.end()) {
-			auto& leaderBot = bots_[it->second];
+			auto &leaderBot = bots_[it->second];
 			auto leaderPlayer = leaderBot.getPlayer();
 
 			castLog(leaderBot, fmt::format("PARTY_HUNT: Dissolved ({})", reason));
@@ -2343,9 +2594,11 @@ void BotEngine::dissolvePartyHunt(uint32_t partyHuntId, const std::string& reaso
 	s_partyHuntKillCount.erase(partyHuntId);
 }
 
-void BotEngine::exitPartyHuntMode(BotState& bot) {
+void BotEngine::exitPartyHuntMode(BotState &bot) {
 	uint32_t partyHuntId = bot.partyHuntId;
-	if (partyHuntId == 0) return;
+	if (partyHuntId == 0) {
+		return;
+	}
 
 	// BOT_LURE_KITE: a party hunt arms the lure unconditionally (botLurePartyAlways),
 	// so leaving one can demote a bot from "always lures" to "not eligible". The
@@ -2359,7 +2612,7 @@ void BotEngine::exitPartyHuntMode(BotState& bot) {
 		// Support bot leaving — remove from member list, clean up
 		auto membersIt = s_partyHuntMembers.find(partyHuntId);
 		if (membersIt != s_partyHuntMembers.end()) {
-			auto& members = membersIt->second;
+			auto &members = membersIt->second;
 			members.erase(std::remove(members.begin(), members.end(), bot.guid), members.end());
 		}
 
@@ -2374,9 +2627,11 @@ void BotEngine::exitPartyHuntMode(BotState& bot) {
 }
 
 // --- Support Bot Main Loop ---
-void BotEngine::doPartyHunt(BotState& bot) {
+void BotEngine::doPartyHunt(BotState &bot) {
 	auto player = bot.getPlayer();
-	if (!player) return;
+	if (!player) {
+		return;
+	}
 
 	// 1. Validate party hunt session
 	auto phIt = s_botToPartyHunt.find(bot.guid);
@@ -2431,12 +2686,10 @@ void BotEngine::doPartyHunt(BotState& bot) {
 	// Guard: skip if the party was just formed in the last 5 seconds — hibernated EKs
 	// can carry stale huntPhase from their virtualSim hunt. The reset in tryStartPartyHunt
 	// covers most paths; this is a belt-and-suspenders safety net.
-	if (!assembling && leaderBot->state == BotAIState::HUNTING &&
-		(leaderBot->huntPhase == HuntPhase::LEAVING || leaderBot->huntPhase == HuntPhase::RESUPPLYING)) {
+	if (!assembling && leaderBot->state == BotAIState::HUNTING && (leaderBot->huntPhase == HuntPhase::LEAVING || leaderBot->huntPhase == HuntPhase::RESUPPLYING)) {
 		int64_t partyAge = OTSYS_TIME() - leaderBot->huntStartTime;
 		if (partyAge < 5000) {
-			g_logger().warn("[BotEngine] PARTYHUNT-STALE: party #{} fresh ({}ms) but leader phase={} — resetting to PREPARING instead of dissolving",
-				partyHuntId, partyAge, static_cast<int>(leaderBot->huntPhase));
+			g_logger().warn("[BotEngine] PARTYHUNT-STALE: party #{} fresh ({}ms) but leader phase={} — resetting to PREPARING instead of dissolving", partyHuntId, partyAge, static_cast<int>(leaderBot->huntPhase));
 			leaderBot->huntPhase = HuntPhase::PREPARING;
 			// BOT_LURE_KITE: one of the 16 direct huntPhase assignments that bypass
 			// beginHuntPhase. The per-tick gate would disarm the lure anyway (phase is no
@@ -2481,12 +2734,16 @@ void BotEngine::doPartyHunt(BotState& bot) {
 }
 
 // --- ED Healer Role ---
-void BotEngine::doPartyHuntHealer(BotState& bot, BotState* leaderBot) {
+void BotEngine::doPartyHuntHealer(BotState &bot, BotState* leaderBot) {
 	auto player = bot.getPlayer();
-	if (!player || !leaderBot) return;
+	if (!player || !leaderBot) {
+		return;
+	}
 
 	auto leaderPlayer = leaderBot->getPlayer();
-	if (!leaderPlayer) return;
+	if (!leaderPlayer) {
+		return;
+	}
 
 	auto party = player->getParty();
 
@@ -2494,12 +2751,13 @@ void BotEngine::doPartyHuntHealer(BotState& bot, BotState* leaderBot) {
 	// So we can do BOTH healing and attacking in the same tick!
 
 	// === HEALING (support group cooldown) ===
-	const auto& sioSpell = g_spells().getInstantSpell("exura sio");
+	const auto &sioSpell = g_spells().getInstantSpell("exura sio");
 	bool healGroupReady = sioSpell && !player->hasCondition(CONDITION_SPELLGROUPCOOLDOWN, sioSpell->getGroup());
 
 	if (healGroupReady) {
 		int32_t selfHpPct = player->getMaxHealth() > 0
-			? (player->getHealth() * 100 / player->getMaxHealth()) : 100;
+			? (player->getHealth() * 100 / player->getMaxHealth())
+			: 100;
 
 		// Priority 1: Self-critical heal (< 60% HP) — survival first + mana shield
 		if (selfHpPct < PARTY_HUNT_HEALER_SELF_THRESHOLD) {
@@ -2510,7 +2768,8 @@ void BotEngine::doPartyHuntHealer(BotState& bot, BotState* leaderBot) {
 		} else {
 			// Priority 2: Heal EK if below threshold
 			int32_t ekHpPct = leaderPlayer->getMaxHealth() > 0
-				? (leaderPlayer->getHealth() * 100 / leaderPlayer->getMaxHealth()) : 100;
+				? (leaderPlayer->getHealth() * 100 / leaderPlayer->getMaxHealth())
+				: 100;
 
 			if (ekHpPct < PARTY_HUNT_HEALER_HP_THRESHOLD) {
 				// EK is critically low — activate mana shield for self-protection
@@ -2529,11 +2788,10 @@ void BotEngine::doPartyHuntHealer(BotState& bot, BotState* leaderBot) {
 					auto leaderPos = leaderPlayer->getPosition();
 					if (leaderPos.z == bot.currentPos.z) {
 						std::string words = "exura sio \"" + leaderPlayer->getName() + "\"";
-						auto result = g_spells().playerSaySpell(player, words);
+						auto result = g_spells().playerSaySpell(player, words, asLowerCaseString(words));
 						if (result == TALKACTION_BREAK) {
 							player->saySpell(TALKTYPE_SAY, words, false);
-							castLog(bot, fmt::format("PARTY_HUNT: exura sio \"{}\" (hp={}%)",
-								leaderPlayer->getName(), ekHpPct));
+							castLog(bot, fmt::format("PARTY_HUNT: exura sio \"{}\" (hp={}%)", leaderPlayer->getName(), ekHpPct));
 						}
 					}
 				}
@@ -2546,28 +2804,42 @@ void BotEngine::doPartyHuntHealer(BotState& bot, BotState* leaderBot) {
 				};
 				std::vector<HealTarget> needsHealing;
 
-				auto checkMember = [&](const std::shared_ptr<Player>& member, int32_t prio) {
-					if (!member || member->getID() == player->getID()) return;
-					if (member->getHealth() <= 0 || member->isRemoved()) return;
+				auto checkMember = [&](const std::shared_ptr<Player> &member, int32_t prio) {
+					if (!member || member->getID() == player->getID()) {
+						return;
+					}
+					if (member->getHealth() <= 0 || member->isRemoved()) {
+						return;
+					}
 					auto mpos = member->getPosition();
-					if (mpos.z != bot.currentPos.z) return;
+					if (mpos.z != bot.currentPos.z) {
+						return;
+					}
 					int32_t dist = std::max(
 						std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(mpos.x)),
-						std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(mpos.y)));
-					if (dist > 7) return;
+						std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(mpos.y))
+					);
+					if (dist > 7) {
+						return;
+					}
 					int32_t hpPct = member->getMaxHealth() > 0
-						? (member->getHealth() * 100 / member->getMaxHealth()) : 100;
+						? (member->getHealth() * 100 / member->getMaxHealth())
+						: 100;
 					if (hpPct < 70) {
-						needsHealing.push_back({member, hpPct, prio});
+						needsHealing.push_back({ member, hpPct, prio });
 					}
 				};
 
 				// Check all members
-				for (const auto& member : party->getMembers()) {
-					if (!member) continue;
+				for (const auto &member : party->getMembers()) {
+					if (!member) {
+						continue;
+					}
 					uint8_t memberBaseVoc = 0;
 					auto voc = member->getVocation();
-					if (voc) memberBaseVoc = voc->getBaseId();
+					if (voc) {
+						memberBaseVoc = voc->getBaseId();
+					}
 					int32_t prio = (memberBaseVoc == 4) ? 0 : 1; // Knights first
 					checkMember(member, prio);
 				}
@@ -2575,42 +2847,43 @@ void BotEngine::doPartyHuntHealer(BotState& bot, BotState* leaderBot) {
 				if (partyLeader && partyLeader->getID() != player->getID()) {
 					uint8_t leaderBaseVoc = 0;
 					auto voc = partyLeader->getVocation();
-					if (voc) leaderBaseVoc = voc->getBaseId();
+					if (voc) {
+						leaderBaseVoc = voc->getBaseId();
+					}
 					checkMember(partyLeader, leaderBaseVoc == 4 ? 0 : 1);
 				}
 
 				if (!needsHealing.empty()) {
 					// Mass heal if 2+ members need healing
 					if (needsHealing.size() >= 2 && player->getLevel() >= 36) {
-						const auto& masResSpell = g_spells().getInstantSpell("exura gran mas res");
+						const auto &masResSpell = g_spells().getInstantSpell("exura gran mas res");
 						if (masResSpell
-							&& !player->hasCondition(CONDITION_SPELLCOOLDOWN, masResSpell->getSpellId())
-							&& player->getMana() >= 150) {
+						    && !player->hasCondition(CONDITION_SPELLCOOLDOWN, masResSpell->getSpellId())
+						    && player->getMana() >= 150) {
 
 							std::string words = "exura gran mas res";
-							auto result = g_spells().playerSaySpell(player, words);
+							auto result = g_spells().playerSaySpell(player, words, asLowerCaseString(words));
 							if (result == TALKACTION_BREAK) {
 								player->saySpell(TALKTYPE_SAY, "exura gran mas res", false);
-								castLog(bot, fmt::format("PARTY_HUNT: exura gran mas res ({} low)",
-									needsHealing.size()));
+								castLog(bot, fmt::format("PARTY_HUNT: exura gran mas res ({} low)", needsHealing.size()));
 							}
 						}
 					} else {
 						// Single target heal
-						std::sort(needsHealing.begin(), needsHealing.end(),
-							[](const auto& a, const auto& b) {
-								if (a.priority != b.priority) return a.priority < b.priority;
-								return a.hpPct < b.hpPct;
-							});
+						std::sort(needsHealing.begin(), needsHealing.end(), [](const auto &a, const auto &b) {
+							if (a.priority != b.priority) {
+								return a.priority < b.priority;
+							}
+							return a.hpPct < b.hpPct;
+						});
 
 						if (!player->hasCondition(CONDITION_SPELLCOOLDOWN, sioSpell->getSpellId())) {
-							auto& target = needsHealing[0];
+							auto &target = needsHealing[0];
 							std::string words = "exura sio \"" + target.player->getName() + "\"";
-							auto result = g_spells().playerSaySpell(player, words);
+							auto result = g_spells().playerSaySpell(player, words, asLowerCaseString(words));
 							if (result == TALKACTION_BREAK) {
 								player->saySpell(TALKTYPE_SAY, words, false);
-								castLog(bot, fmt::format("PARTY_HUNT: exura sio \"{}\" (hp={}%)",
-									target.player->getName(), target.hpPct));
+								castLog(bot, fmt::format("PARTY_HUNT: exura sio \"{}\" (hp={}%)", target.player->getName(), target.hpPct));
 							}
 						}
 					}
@@ -2629,10 +2902,13 @@ void BotEngine::doPartyHuntHealer(BotState& bot, BotState* leaderBot) {
 			auto ekPos = leaderPlayer->getPosition();
 			int32_t ekDistToTarget = std::max(
 				std::abs(static_cast<int32_t>(ekPos.x) - static_cast<int32_t>(tpos.x)),
-				std::abs(static_cast<int32_t>(ekPos.y) - static_cast<int32_t>(tpos.y)));
+				std::abs(static_cast<int32_t>(ekPos.y) - static_cast<int32_t>(tpos.y))
+			);
 			// Same reasoning as the DPS roles: a kiting PLAYER is never reached by the melee EK,
 			// so gating on it would silence the healer's offence for the whole fight.
-			if (ekDistToTarget > 2 && !leaderTarget->getPlayer()) return; // EK not engaged — healing still runs
+			if (ekDistToTarget > 2 && !leaderTarget->getPlayer()) {
+				return; // EK not engaged — healing still runs
+			}
 
 			// Try AoE reposition first (finds best position + spell)
 			if (!tryPartyAoeReposition(bot, leaderBot)) {
@@ -2651,12 +2927,16 @@ void BotEngine::doPartyHuntHealer(BotState& bot, BotState* leaderBot) {
 }
 
 // --- MS DPS Mage Role ---
-void BotEngine::doPartyHuntDpsMage(BotState& bot, BotState* leaderBot) {
+void BotEngine::doPartyHuntDpsMage(BotState &bot, BotState* leaderBot) {
 	auto player = bot.getPlayer();
-	if (!player || !leaderBot) return;
+	if (!player || !leaderBot) {
+		return;
+	}
 
 	auto leaderPlayer = leaderBot->getPlayer();
-	if (!leaderPlayer) return;
+	if (!leaderPlayer) {
+		return;
+	}
 
 	// EK engagement gate: don't attack until EK is within melee range of its target
 	auto leaderTarget = leaderPlayer->getAttackedCreature();
@@ -2665,18 +2945,23 @@ void BotEngine::doPartyHuntDpsMage(BotState& bot, BotState* leaderBot) {
 		auto ekPos = leaderPlayer->getPosition();
 		int32_t ekDistToTarget = std::max(
 			std::abs(static_cast<int32_t>(ekPos.x) - static_cast<int32_t>(tpos.x)),
-			std::abs(static_cast<int32_t>(ekPos.y) - static_cast<int32_t>(tpos.y)));
+			std::abs(static_cast<int32_t>(ekPos.y) - static_cast<int32_t>(tpos.y))
+		);
 		// The EK-engagement gate exists so supports do not open before the melee tank has
 		// closed on a MONSTER. Against a kiting PLAYER the EK rarely gets within 2, which would
 		// leave the whole party silent for the entire fight. Autonomous leaders only ever target
 		// monsters (scanAndAttackMonster), so skipping the gate for a player target cannot
 		// change autonomous party-hunt behaviour.
-		if (ekDistToTarget > 2 && !leaderTarget->getPlayer()) return; // EK hasn't engaged yet — wait
+		if (ekDistToTarget > 2 && !leaderTarget->getPlayer()) {
+			return; // EK hasn't engaged yet — wait
+		}
 
 		if (tpos.z == bot.currentPos.z) {
 			// Try AoE reposition first (best position + spell for maximum damage)
 			// tryPartyAoeReposition has its own walking check (returns false if walking)
-			if (tryPartyAoeReposition(bot, leaderBot)) return;
+			if (tryPartyAoeReposition(bot, leaderBot)) {
+				return;
+			}
 
 			// Fallback: mirror EK's target with single-target/AoE from current position
 			if (player->getAttackedCreature() != leaderTarget) {
@@ -2692,12 +2977,16 @@ void BotEngine::doPartyHuntDpsMage(BotState& bot, BotState* leaderBot) {
 }
 
 // --- RP DPS Ranged Role ---
-void BotEngine::doPartyHuntDpsRanged(BotState& bot, BotState* leaderBot) {
+void BotEngine::doPartyHuntDpsRanged(BotState &bot, BotState* leaderBot) {
 	auto player = bot.getPlayer();
-	if (!player || !leaderBot) return;
+	if (!player || !leaderBot) {
+		return;
+	}
 
 	auto leaderPlayer = leaderBot->getPlayer();
-	if (!leaderPlayer) return;
+	if (!leaderPlayer) {
+		return;
+	}
 
 	// EK engagement gate: don't attack until EK is within melee range of its target
 	auto leaderTarget = leaderPlayer->getAttackedCreature();
@@ -2706,17 +2995,22 @@ void BotEngine::doPartyHuntDpsRanged(BotState& bot, BotState* leaderBot) {
 		auto ekPos = leaderPlayer->getPosition();
 		int32_t ekDistToTarget = std::max(
 			std::abs(static_cast<int32_t>(ekPos.x) - static_cast<int32_t>(tpos.x)),
-			std::abs(static_cast<int32_t>(ekPos.y) - static_cast<int32_t>(tpos.y)));
+			std::abs(static_cast<int32_t>(ekPos.y) - static_cast<int32_t>(tpos.y))
+		);
 		// The EK-engagement gate exists so supports do not open before the melee tank has
 		// closed on a MONSTER. Against a kiting PLAYER the EK rarely gets within 2, which would
 		// leave the whole party silent for the entire fight. Autonomous leaders only ever target
 		// monsters (scanAndAttackMonster), so skipping the gate for a player target cannot
 		// change autonomous party-hunt behaviour.
-		if (ekDistToTarget > 2 && !leaderTarget->getPlayer()) return; // EK hasn't engaged yet — wait
+		if (ekDistToTarget > 2 && !leaderTarget->getPlayer()) {
+			return; // EK hasn't engaged yet — wait
+		}
 
 		if (tpos.z == bot.currentPos.z) {
 			// Try AoE reposition (RP has holy mass AoE)
-			if (tryPartyAoeReposition(bot, leaderBot)) return;
+			if (tryPartyAoeReposition(bot, leaderBot)) {
+				return;
+			}
 
 			// Fallback: attack EK's target from range
 			if (player->getAttackedCreature() != leaderTarget) {
@@ -2734,9 +3028,11 @@ void BotEngine::doPartyHuntDpsRanged(BotState& bot, BotState* leaderBot) {
 // --- AoE Repositioning Algorithm ---
 // Evaluates nearby tiles to find optimal position for AoE spells
 // Returns true if AoE was cast or bot is repositioning to cast
-bool BotEngine::tryPartyAoeReposition(BotState& bot, BotState* leaderBot) {
+bool BotEngine::tryPartyAoeReposition(BotState &bot, BotState* leaderBot) {
 	auto player = bot.getPlayer();
-	if (!player || !leaderBot) return false;
+	if (!player || !leaderBot) {
+		return false;
+	}
 
 	// Don't evaluate AoE right after z-change (grace period)
 	auto zGraceIt = s_lastZChangeTime.find(bot.guid);
@@ -2745,32 +3041,43 @@ bool BotEngine::tryPartyAoeReposition(BotState& bot, BotState* leaderBot) {
 	}
 
 	auto leaderPlayer = leaderBot->getPlayer();
-	if (!leaderPlayer) return false;
+	if (!leaderPlayer) {
+		return false;
+	}
 
 	auto leaderPos = leaderPlayer->getPosition();
-	if (leaderPos.z != bot.currentPos.z) return false;
+	if (leaderPos.z != bot.currentPos.z) {
+		return false;
+	}
 
 	uint8_t baseVoc = getBaseVocation(bot.vocationId);
-	const auto& aoeSpells = resolvedAoeSpells_[baseVoc];
-	if (aoeSpells.empty()) return false;
+	const auto &aoeSpells = resolvedAoeSpells_[baseVoc];
+	if (aoeSpells.empty()) {
+		return false;
+	}
 
 	int32_t level = player->getLevel();
 	int32_t mlevel = player->getMagicLevel();
 	int32_t keepDist = getPartyHuntKeepDistance(bot, leaderBot);
 
 	// Scan monsters near EK (the cluster center)
-	auto spectators = Spectators().find<Monster>(leaderPos, false,
-		MONSTER_SCAN_RADIUS + 3, MONSTER_SCAN_RADIUS + 3, MONSTER_SCAN_RADIUS + 3, MONSTER_SCAN_RADIUS + 3);
+	auto spectators = Spectators().find<Monster>(leaderPos, false, MONSTER_SCAN_RADIUS + 3, MONSTER_SCAN_RADIUS + 3, MONSTER_SCAN_RADIUS + 3, MONSTER_SCAN_RADIUS + 3);
 
 	std::vector<std::shared_ptr<Creature>> nearbyMonsters;
-	for (const auto& spec : spectators) {
-		if (spec->isRemoved() || spec->getHealth() <= 0) continue;
+	for (const auto &spec : spectators) {
+		if (spec->isRemoved() || spec->getHealth() <= 0) {
+			continue;
+		}
 		auto cpos = spec->getPosition();
-		if (cpos.z != leaderPos.z) continue;
+		if (cpos.z != leaderPos.z) {
+			continue;
+		}
 		nearbyMonsters.push_back(spec);
 	}
 
-	if (nearbyMonsters.size() < 2) return false; // not enough targets for AoE
+	if (nearbyMonsters.size() < 2) {
+		return false; // not enough targets for AoE
+	}
 
 	// Generate candidate tiles: current pos + adjacent + tiles on keepDistance arc
 	struct CandidateTile {
@@ -2781,62 +3088,84 @@ bool BotEngine::tryPartyAoeReposition(BotState& bot, BotState* leaderBot) {
 	};
 	std::vector<CandidateTile> candidates;
 
-	auto evaluateTile = [&](const Position& tilePos) -> CandidateTile {
+	auto evaluateTile = [&](const Position &tilePos) -> CandidateTile {
 		CandidateTile result;
 		result.pos = tilePos;
 
 		// Skip tiles on different z than leader (monsters are on leader's z)
-		if (tilePos.z != leaderPos.z) return result;
+		if (tilePos.z != leaderPos.z) {
+			return result;
+		}
 
 		// Safety checks
 		auto tile = g_game().map.getTile(tilePos);
-		if (!tile || tile->hasFlag(TILESTATE_BLOCKPATH) || tile->hasFlag(TILESTATE_FLOORCHANGE)) return result;
+		if (!tile || tile->hasFlag(TILESTATE_BLOCKPATH) || tile->hasFlag(TILESTATE_FLOORCHANGE)) {
+			return result;
+		}
 
 		// Check keep-distance from all monsters (avoid being too close)
 		int32_t nearestMonsterDist = 999;
-		for (const auto& mon : nearbyMonsters) {
+		for (const auto &mon : nearbyMonsters) {
 			auto mpos = mon->getPosition();
 			int32_t d = std::max(
 				std::abs(static_cast<int32_t>(tilePos.x) - static_cast<int32_t>(mpos.x)),
-				std::abs(static_cast<int32_t>(tilePos.y) - static_cast<int32_t>(mpos.y)));
+				std::abs(static_cast<int32_t>(tilePos.y) - static_cast<int32_t>(mpos.y))
+			);
 			nearestMonsterDist = std::min(nearestMonsterDist, d);
 		}
 
 		// Skip tiles where we'd be too close to monsters (relaxed by 1 tile for AoE positioning)
 		int32_t aoeMinDist = std::max(0, keepDist - 1);
-		if (nearestMonsterDist < aoeMinDist && keepDist > 0) return result;
+		if (nearestMonsterDist < aoeMinDist && keepDist > 0) {
+			return result;
+		}
 
 		// P4/P5: keep the AoE/wave/beam reposition tile on the leader's screen (axis-aware viewport
 		// leash |dx|<=7,|dy|<=5) AND with a clear shot to the EK (no wall between — P5). The wave/beam
 		// scoring itself is untouched — supports still pick the optimal N-sqm-from-the-monster tile for
 		// their spell, just never off-screen or walled off from the leader.
-		if (!withinLeaderShot(tilePos, leaderPos)) return result;
+		if (!withinLeaderShot(tilePos, leaderPos)) {
+			return result;
+		}
 
 		// Check creatures blocking (don't step on occupied tiles)
 		auto topCreature = tile->getTopCreature();
-		if (topCreature && topCreature->getID() != player->getID()) return result;
+		if (topCreature && topCreature->getID() != player->getID()) {
+			return result;
+		}
 
 		// Evaluate each AoE spell from this position
-		for (const auto& spell : aoeSpells) {
-			if (static_cast<int32_t>(spell.level) > level) continue;
-			if (spell.level > 0 && spell.level < 10 && level >= 10) continue;
+		for (const auto &spell : aoeSpells) {
+			if (static_cast<int32_t>(spell.level) > level) {
+				continue;
+			}
+			if (spell.level > 0 && spell.level < 10 && level >= 10) {
+				continue;
+			}
 
-			if (player->hasCondition(CONDITION_SPELLCOOLDOWN, spell.spellId)) continue;
-			if (player->hasCondition(CONDITION_SPELLGROUPCOOLDOWN, spell.group)) continue;
-			if (spell.secondaryGroup != SPELLGROUP_NONE &&
-				player->hasCondition(CONDITION_SPELLGROUPCOOLDOWN, spell.secondaryGroup)) continue;
+			if (player->hasCondition(CONDITION_SPELLCOOLDOWN, spell.spellId)) {
+				continue;
+			}
+			if (player->hasCondition(CONDITION_SPELLGROUPCOOLDOWN, spell.group)) {
+				continue;
+			}
+			if (spell.secondaryGroup != SPELLGROUP_NONE && player->hasCondition(CONDITION_SPELLGROUPCOOLDOWN, spell.secondaryGroup)) {
+				continue;
+			}
 
 			// For directional spells: find best direction
 			if (spell.aoeAreaType == AoeAreaType::WAVE4 || spell.aoeAreaType == AoeAreaType::SQUAREWAVE5
-				|| spell.aoeAreaType == AoeAreaType::BEAM5) {
+			    || spell.aoeAreaType == AoeAreaType::BEAM5) {
 				for (uint8_t d = 0; d <= DIRECTION_WEST; d++) {
 					auto dir = static_cast<Direction>(d);
 					double weighted = 0;
 					int32_t count = 0;
 					auto combatType = spell.combatType;
 
-					for (const auto& mon : nearbyMonsters) {
-						if (mon->getPosition().z != tilePos.z) continue;
+					for (const auto &mon : nearbyMonsters) {
+						if (mon->getPosition().z != tilePos.z) {
+							continue;
+						}
 						if (spellHits(tilePos, mon->getPosition(), spell, dir)) {
 							if (g_game().map.isSightClear(tilePos, mon->getPosition(), true)) {
 								count++;
@@ -2865,8 +3194,10 @@ bool BotEngine::tryPartyAoeReposition(BotState& bot, BotState* leaderBot) {
 				int32_t count = 0;
 				auto combatType = spell.combatType;
 
-				for (const auto& mon : nearbyMonsters) {
-					if (mon->getPosition().z != tilePos.z) continue;
+				for (const auto &mon : nearbyMonsters) {
+					if (mon->getPosition().z != tilePos.z) {
+						continue;
+					}
 					if (spellHits(tilePos, mon->getPosition(), spell, DIRECTION_NORTH)) {
 						if (g_game().map.isSightClear(tilePos, mon->getPosition(), true)) {
 							count++;
@@ -2912,8 +3243,8 @@ bool BotEngine::tryPartyAoeReposition(BotState& bot, BotState* leaderBot) {
 	candidates.push_back(currentTile);
 
 	// Evaluate 8 adjacent tiles
-	static const int32_t dx8[] = {-1, 0, 1, -1, 1, -1, 0, 1};
-	static const int32_t dy8[] = {-1, -1, -1, 0, 0, 1, 1, 1};
+	static const int32_t dx8[] = { -1, 0, 1, -1, 1, -1, 0, 1 };
+	static const int32_t dy8[] = { -1, -1, -1, 0, 0, 1, 1, 1 };
 	for (int i = 0; i < 8; i++) {
 		Position adj(bot.currentPos.x + dx8[i], bot.currentPos.y + dy8[i], bot.currentPos.z);
 		candidates.push_back(evaluateTile(adj));
@@ -2924,20 +3255,45 @@ bool BotEngine::tryPartyAoeReposition(BotState& bot, BotState* leaderBot) {
 		for (int angle = 0; angle < 8; angle++) {
 			int32_t ox = 0, oy = 0;
 			switch (angle) {
-				case 0: ox = 0;         oy = -keepDist; break; // N
-				case 1: ox = keepDist;  oy = -keepDist; break; // NE
-				case 2: ox = keepDist;  oy = 0;         break; // E
-				case 3: ox = keepDist;  oy = keepDist;  break; // SE
-				case 4: ox = 0;         oy = keepDist;  break; // S
-				case 5: ox = -keepDist; oy = keepDist;  break; // SW
-				case 6: ox = -keepDist; oy = 0;         break; // W
-				case 7: ox = -keepDist; oy = -keepDist; break; // NW
+				case 0:
+					ox = 0;
+					oy = -keepDist;
+					break; // N
+				case 1:
+					ox = keepDist;
+					oy = -keepDist;
+					break; // NE
+				case 2:
+					ox = keepDist;
+					oy = 0;
+					break; // E
+				case 3:
+					ox = keepDist;
+					oy = keepDist;
+					break; // SE
+				case 4:
+					ox = 0;
+					oy = keepDist;
+					break; // S
+				case 5:
+					ox = -keepDist;
+					oy = keepDist;
+					break; // SW
+				case 6:
+					ox = -keepDist;
+					oy = 0;
+					break; // W
+				case 7:
+					ox = -keepDist;
+					oy = -keepDist;
+					break; // NW
 			}
 			Position arcPos(leaderPos.x + ox, leaderPos.y + oy, leaderPos.z);
 			// Only if within reasonable walking distance
 			int32_t walkDist = std::max(
 				std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(arcPos.x)),
-				std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(arcPos.y)));
+				std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(arcPos.y))
+			);
 			if (walkDist <= PARTY_HUNT_AOE_EVAL_RADIUS) {
 				candidates.push_back(evaluateTile(arcPos));
 			}
@@ -2947,23 +3303,23 @@ bool BotEngine::tryPartyAoeReposition(BotState& bot, BotState* leaderBot) {
 	// Add candidate tiles along the line from bot toward monster centroid
 	if (!nearbyMonsters.empty()) {
 		int64_t sumX = 0, sumY = 0;
-		for (const auto& mon : nearbyMonsters) {
+		for (const auto &mon : nearbyMonsters) {
 			sumX += mon->getPosition().x;
 			sumY += mon->getPosition().y;
 		}
 		Position centroid(
 			static_cast<uint16_t>(sumX / static_cast<int64_t>(nearbyMonsters.size())),
 			static_cast<uint16_t>(sumY / static_cast<int64_t>(nearbyMonsters.size())),
-			leaderPos.z);
+			leaderPos.z
+		);
 		for (int step = 1; step <= 4; step++) {
-			int32_t ix = static_cast<int32_t>(bot.currentPos.x) +
-				(static_cast<int32_t>(centroid.x) - static_cast<int32_t>(bot.currentPos.x)) * step / 5;
-			int32_t iy = static_cast<int32_t>(bot.currentPos.y) +
-				(static_cast<int32_t>(centroid.y) - static_cast<int32_t>(bot.currentPos.y)) * step / 5;
+			int32_t ix = static_cast<int32_t>(bot.currentPos.x) + (static_cast<int32_t>(centroid.x) - static_cast<int32_t>(bot.currentPos.x)) * step / 5;
+			int32_t iy = static_cast<int32_t>(bot.currentPos.y) + (static_cast<int32_t>(centroid.y) - static_cast<int32_t>(bot.currentPos.y)) * step / 5;
 			Position stepPos(static_cast<uint16_t>(ix), static_cast<uint16_t>(iy), leaderPos.z);
 			int32_t walkDist = std::max(
 				std::abs(static_cast<int32_t>(bot.currentPos.x) - ix),
-				std::abs(static_cast<int32_t>(bot.currentPos.y) - iy));
+				std::abs(static_cast<int32_t>(bot.currentPos.y) - iy)
+			);
 			if (walkDist <= PARTY_HUNT_AOE_EVAL_RADIUS) {
 				candidates.push_back(evaluateTile(stepPos));
 			}
@@ -2973,7 +3329,7 @@ bool BotEngine::tryPartyAoeReposition(BotState& bot, BotState* leaderBot) {
 	// Current tile can't land an AoE — find the best reachable candidate tile that can, and move to it.
 	// (The cast-in-place case already returned above before these candidates were even evaluated.)
 	CandidateTile* best = nullptr;
-	for (auto& c : candidates) {
+	for (auto &c : candidates) {
 		if (c.bestSpell && c.bestScore > 0) {
 			if (!best || c.bestScore > best->bestScore) {
 				best = &c;
@@ -2981,7 +3337,9 @@ bool BotEngine::tryPartyAoeReposition(BotState& bot, BotState* leaderBot) {
 		}
 	}
 
-	if (!best || !best->bestSpell) return false;
+	if (!best || !best->bestSpell) {
+		return false;
+	}
 
 	// Best is the current tile (shouldn't happen — current couldn't cast above) — cast anyway.
 	if (best->pos.x == bot.currentPos.x && best->pos.y == bot.currentPos.y) {
@@ -3006,9 +3364,8 @@ bool BotEngine::tryPartyAoeReposition(BotState& bot, BotState* leaderBot) {
 
 	std::vector<Direction> dirList;
 	if (g_game().map.getPathMatching(player, best->pos, dirList, FrozenPathingConditionCall(best->pos), fpp)) {
-		botStartAutoWalk(bot, player,dirList);
-		castLog(bot, fmt::format("PARTY_HUNT: Repositioning for AoE ({},{},{}) score={:.0f}",
-			best->pos.x, best->pos.y, best->pos.z, best->bestScore));
+		botStartAutoWalk(bot, player, dirList);
+		castLog(bot, fmt::format("PARTY_HUNT: Repositioning for AoE ({},{},{}) score={:.0f}", best->pos.x, best->pos.y, best->pos.z, best->bestScore));
 		return true;
 	}
 
@@ -3023,13 +3380,17 @@ bool BotEngine::tryPartyAoeReposition(BotState& bot, BotState* leaderBot) {
 
 // --- Party Member Spread: prevent support bots from stacking on the same tile ---
 // Returns true if the bot stepped aside (caller should return).
-bool BotEngine::tryPartyMemberSpread(BotState& bot, const Position& leaderPos, int32_t keepDist) {
+bool BotEngine::tryPartyMemberSpread(BotState &bot, const Position &leaderPos, int32_t keepDist) {
 	auto player = bot.getPlayer();
-	if (!player || !player->listWalkDir.empty()) return false; // already walking
+	if (!player || !player->listWalkDir.empty()) {
+		return false; // already walking
+	}
 
 	// Cooldown to prevent oscillation
 	auto cdIt = s_spreadCooldown.find(bot.guid);
-	if (cdIt != s_spreadCooldown.end() && OTSYS_TIME() < cdIt->second) return false;
+	if (cdIt != s_spreadCooldown.end() && OTSYS_TIME() < cdIt->second) {
+		return false;
+	}
 
 	// Resolve the party member guid list. Autonomous hunts use s_partyHuntMembers[partyHuntId];
 	// human-led parties (partyHuntId==0) fall back to the Canary Party's bot members (P7).
@@ -3039,32 +3400,46 @@ bool BotEngine::tryPartyMemberSpread(BotState& bot, const Position& leaderPos, i
 	if (membersIt != s_partyHuntMembers.end()) {
 		memberGuids = &membersIt->second;
 	} else if (auto party = player->getParty()) {
-		for (const auto& m : party->getMembers()) {
-			if (m && m->isBotPlayer()) humanPartyGuids.push_back(m->getGUID());
+		for (const auto &m : party->getMembers()) {
+			if (m && m->isBotPlayer()) {
+				humanPartyGuids.push_back(m->getGUID());
+			}
 		}
 		memberGuids = &humanPartyGuids;
 	}
-	if (!memberGuids || memberGuids->empty()) return false;
+	if (!memberGuids || memberGuids->empty()) {
+		return false;
+	}
 
 	// Check if another party member is on the same tile
 	bool hasOverlap = false;
 	uint32_t overlapGuid = 0;
 	for (uint32_t memberGuid : *memberGuids) {
-		if (memberGuid == bot.guid) continue;
+		if (memberGuid == bot.guid) {
+			continue;
+		}
 		auto idx = guidToIndex_.find(memberGuid);
-		if (idx == guidToIndex_.end()) continue;
-		auto& other = bots_[idx->second];
-		if (!other.active) continue;
+		if (idx == guidToIndex_.end()) {
+			continue;
+		}
+		auto &other = bots_[idx->second];
+		if (!other.active) {
+			continue;
+		}
 		if (other.currentPos == bot.currentPos) {
 			hasOverlap = true;
 			overlapGuid = memberGuid;
 			break;
 		}
 	}
-	if (!hasOverlap) return false;
+	if (!hasOverlap) {
+		return false;
+	}
 
 	// Only the higher-guid bot spreads to prevent oscillation (both bots spreading simultaneously)
-	if (bot.guid < overlapGuid) return false;
+	if (bot.guid < overlapGuid) {
+		return false;
+	}
 
 	// Try 8 directions, prefer tiles that maintain keepDistance + LOS to leader
 	int32_t attackRange = static_cast<int32_t>(getAttackRange(getBaseVocation(bot.vocationId)));
@@ -3081,32 +3456,49 @@ bool BotEngine::tryPartyMemberSpread(BotState& bot, const Position& leaderPos, i
 	for (auto dir : dirs) {
 		Position candidatePos = getNextPosition(dir, bot.currentPos);
 		auto tile = g_game().map.getTile(candidatePos);
-		if (!tile || tile->hasFlag(TILESTATE_BLOCKPATH) || tile->hasFlag(TILESTATE_BLOCKSOLID)) continue;
-		if (tile->getCreatureCount() > 0) continue; // don't step onto occupied tiles
+		if (!tile || tile->hasFlag(TILESTATE_BLOCKPATH) || tile->hasFlag(TILESTATE_BLOCKSOLID)) {
+			continue;
+		}
+		if (tile->getCreatureCount() > 0) {
+			continue; // don't step onto occupied tiles
+		}
 
 		int32_t distToLeader = std::max(
 			std::abs(static_cast<int32_t>(candidatePos.x) - static_cast<int32_t>(leaderPos.x)),
-			std::abs(static_cast<int32_t>(candidatePos.y) - static_cast<int32_t>(leaderPos.y)));
+			std::abs(static_cast<int32_t>(candidatePos.y) - static_cast<int32_t>(leaderPos.y))
+		);
 
 		bool hasLOS = g_game().map.isSightClear(candidatePos, leaderPos, true);
 
 		int32_t score = 0;
-		if (hasLOS) score += 10;
-		if (distToLeader <= safeMax) score += 5;
-		if (distToLeader >= (keepDist > 0 ? keepDist : 1)) score += 3;
+		if (hasLOS) {
+			score += 10;
+		}
+		if (distToLeader <= safeMax) {
+			score += 5;
+		}
+		if (distToLeader >= (keepDist > 0 ? keepDist : 1)) {
+			score += 3;
+		}
 
 		// Check tile isn't occupied by another party member
 		bool otherPartyOnTile = false;
 		for (uint32_t memberGuid : *memberGuids) {
-			if (memberGuid == bot.guid) continue;
+			if (memberGuid == bot.guid) {
+				continue;
+			}
 			auto idx = guidToIndex_.find(memberGuid);
-			if (idx == guidToIndex_.end()) continue;
+			if (idx == guidToIndex_.end()) {
+				continue;
+			}
 			if (bots_[idx->second].currentPos == candidatePos) {
 				otherPartyOnTile = true;
 				break;
 			}
 		}
-		if (otherPartyOnTile) continue;
+		if (otherPartyOnTile) {
+			continue;
+		}
 
 		if (score > bestScore) {
 			bestScore = score;
@@ -3115,7 +3507,7 @@ bool BotEngine::tryPartyMemberSpread(BotState& bot, const Position& leaderPos, i
 	}
 
 	if (bestDir != DIRECTION_NONE) {
-		botStartAutoWalk(bot, player,{bestDir});
+		botStartAutoWalk(bot, player, { bestDir });
 		s_spreadCooldown[bot.guid] = OTSYS_TIME() + 2000LL; // 2s cooldown before trying again
 		// Also suppress approach so we don't immediately path back to the same tile
 		s_approachCooldown[bot.guid] = OTSYS_TIME() + 3000LL;
@@ -3154,7 +3546,7 @@ void BotEngine::recordLeaderTrails(int64_t nowMs) {
 			continue;
 		}
 
-		auto& trail = s_leaderTrail[leaderGuid];
+		auto &trail = s_leaderTrail[leaderGuid];
 		const Position cur = leader->getPosition();
 		if (trail.lastRecordMs == 0) {
 			// First sample: establish the origin, record nothing yet.
@@ -3176,7 +3568,7 @@ void BotEngine::recordLeaderTrails(int64_t nowMs) {
 		// under a live cursor mid-walk (pruning has the same rule below).
 		if (nowMs - trail.lastRecordMs > trailCfg_.maxAgeMs && !trail.nodes.empty()) {
 			bool cursorAlive = false;
-			for (const auto& [fGuid, cursor] : s_followerCursor) {
+			for (const auto &[fGuid, cursor] : s_followerCursor) {
 				if (cursor.leaderGuid == leaderGuid) {
 					cursorAlive = true;
 					break;
@@ -3193,7 +3585,8 @@ void BotEngine::recordLeaderTrails(int64_t nowMs) {
 
 		const int32_t d = std::max(
 			std::abs(static_cast<int32_t>(cur.x) - static_cast<int32_t>(trail.lastPos.x)),
-			std::abs(static_cast<int32_t>(cur.y) - static_cast<int32_t>(trail.lastPos.y)));
+			std::abs(static_cast<int32_t>(cur.y) - static_cast<int32_t>(trail.lastPos.y))
+		);
 		const int32_t dz = std::abs(static_cast<int32_t>(cur.z) - static_cast<int32_t>(trail.lastPos.z));
 
 		TrailNode node;
@@ -3218,7 +3611,7 @@ void BotEngine::recordLeaderTrails(int64_t nowMs) {
 		const size_t cap = static_cast<size_t>(std::max<int32_t>(trailCfg_.maxNodes, 8));
 		if (trail.nodes.size() > cap) {
 			uint32_t lowestLiveSeq = UINT32_MAX;
-			for (const auto& [fGuid, cursor] : s_followerCursor) {
+			for (const auto &[fGuid, cursor] : s_followerCursor) {
 				if (cursor.leaderGuid == leaderGuid && cursor.seq < lowestLiveSeq) {
 					lowestLiveSeq = cursor.seq;
 				}
@@ -3246,10 +3639,11 @@ void BotEngine::emitPtrailSummaryIfDue(int64_t nowMs) {
 	s_ptrail.lastEmitMs = nowMs;
 
 	const bool anyCount = (s_ptrail.legs | s_ptrail.zhopOk | s_ptrail.zhopFail | s_ptrail.jumpTele
-		| s_ptrail.watchdogTele | s_ptrail.partyTele | s_ptrail.formationTele | s_ptrail.respawnTele) != 0;
+	                       | s_ptrail.watchdogTele | s_ptrail.partyTele | s_ptrail.formationTele | s_ptrail.respawnTele)
+		!= 0;
 
 	bool awakeParty = false;
-	for (const auto& [guid, cid] : s_partyLeaderId) { // human-led party members + party-hunt supports
+	for (const auto &[guid, cid] : s_partyLeaderId) { // human-led party members + party-hunt supports
 		auto idxIt = guidToIndex_.find(guid);
 		if (idxIt != guidToIndex_.end() && bots_[idxIt->second].active) {
 			awakeParty = true;
@@ -3257,7 +3651,7 @@ void BotEngine::emitPtrailSummaryIfDue(int64_t nowMs) {
 		}
 	}
 	if (!awakeParty) {
-		for (const auto& [phId, members] : s_partyHuntMembers) {
+		for (const auto &[phId, members] : s_partyHuntMembers) {
 			for (uint32_t guid : members) {
 				auto idxIt = guidToIndex_.find(guid);
 				if (idxIt != guidToIndex_.end() && bots_[idxIt->second].active) {
@@ -3275,7 +3669,7 @@ void BotEngine::emitPtrailSummaryIfDue(int64_t nowMs) {
 	}
 
 	size_t trailNodes = 0;
-	for (const auto& [guid, trail] : s_leaderTrail) {
+	for (const auto &[guid, trail] : s_leaderTrail) {
 		trailNodes += trail.nodes.size();
 	}
 
@@ -3283,19 +3677,19 @@ void BotEngine::emitPtrailSummaryIfDue(int64_t nowMs) {
 	// random PK all stand down at >=5%), so party PvP assist is visible in the same terms even
 	// though it deliberately does not consult the cap itself.
 	uint32_t skulledBots = 0;
-	for (const auto& b : bots_) {
-		if (!b.active) continue;
-		if (auto bp = b.getPlayer(); bp && bp->getSkull() >= SKULL_WHITE) skulledBots++;
+	for (const auto &b : bots_) {
+		if (!b.active) {
+			continue;
+		}
+		if (auto bp = b.getPlayer(); bp && bp->getSkull() >= SKULL_WHITE) {
+			skulledBots++;
+		}
 	}
 
 	g_logger().info("[PTRAIL] parties={} legs={} zhopOk={} zhopFail={} jumpTele={} watchdogTele={} "
-		"partyTele={} formTele={} respawnTele={} zhopAband={} nodes={} cursors={} partyBound={}/{} capRefused={} "
-		"pvpAssist={} skulled={} staged={} (per 60s)",
-		s_partyHuntMembers.size(), s_ptrail.legs, s_ptrail.zhopOk, s_ptrail.zhopFail,
-		s_ptrail.jumpTele, s_ptrail.watchdogTele, s_ptrail.partyTele, s_ptrail.formationTele,
-		s_ptrail.respawnTele, s_ptrail.zhopAbandoned, trailNodes, s_followerCursor.size(),
-		s_botToPartyHunt.size(), countActiveBots(), s_partyCapRefusals,
-		s_prv.pvpAssistEngagements, skulledBots, s_prv.asmStaged);
+	                "partyTele={} formTele={} respawnTele={} zhopAband={} nodes={} cursors={} partyBound={}/{} capRefused={} "
+	                "pvpAssist={} skulled={} staged={} (per 60s)",
+	                s_partyHuntMembers.size(), s_ptrail.legs, s_ptrail.zhopOk, s_ptrail.zhopFail, s_ptrail.jumpTele, s_ptrail.watchdogTele, s_ptrail.partyTele, s_ptrail.formationTele, s_ptrail.respawnTele, s_ptrail.zhopAbandoned, trailNodes, s_followerCursor.size(), s_botToPartyHunt.size(), countActiveBots(), s_partyCapRefusals, s_prv.pvpAssistEngagements, skulledBots, s_prv.asmStaged);
 
 	const int64_t keepEmitMs = s_ptrail.lastEmitMs;
 	s_ptrail = PtrailCounters {};
@@ -3304,9 +3698,8 @@ void BotEngine::emitPtrailSummaryIfDue(int64_t nowMs) {
 	s_prv.asmStaged = 0;
 }
 
-static inline int32_t trailCheb(const Position& a, const Position& b) {
-	return std::max(std::abs(static_cast<int32_t>(a.x) - static_cast<int32_t>(b.x)),
-		std::abs(static_cast<int32_t>(a.y) - static_cast<int32_t>(b.y)));
+static inline int32_t trailCheb(const Position &a, const Position &b) {
+	return std::max(std::abs(static_cast<int32_t>(a.x) - static_cast<int32_t>(b.x)), std::abs(static_cast<int32_t>(a.y) - static_cast<int32_t>(b.y)));
 }
 
 // Kind resolution, best source first (plan 3.6):
@@ -3320,19 +3713,19 @@ static inline int32_t trailCheb(const Position& a, const Position& b) {
 //      stepped ONTO first (portal.pos == P), ladder/sewer/shovel fire USE from distance 1, and
 //      stairs/holes relocate the leader as part of the move so the stair tile is never sampled.
 //  (c) nothing — portalResolved stays false; the executor seeds a synthetic INFERRED hop.
-void BotEngine::resolveTrailZHopPortal(uint32_t leaderGuid, TrailNode& node) {
-	const Position& P = node.prePos;
-	const Position& L = node.postPos;
+void BotEngine::resolveTrailZHopPortal(uint32_t leaderGuid, TrailNode &node) {
+	const Position &P = node.prePos;
+	const Position &L = node.postPos;
 	const bool goesDown = L.z > P.z;
 
 	// (a) curated waypoint type from the leader's active hunt script (bot leaders only —
 	// a human leaderGuid simply misses guidToIndex_ and falls through to the graph).
 	auto leaderIdx = guidToIndex_.find(leaderGuid);
 	if (leaderIdx != guidToIndex_.end()) {
-		const BotState& leaderBot = bots_[leaderIdx->second];
+		const BotState &leaderBot = bots_[leaderIdx->second];
 		if (leaderBot.huntScriptId > 0) {
 			const HuntScript* script = nullptr;
-			for (const auto& s : huntScripts_) {
+			for (const auto &s : huntScripts_) {
 				if (s.id == leaderBot.huntScriptId) {
 					script = &s;
 					break;
@@ -3345,7 +3738,7 @@ void BotEngine::resolveTrailZHopPortal(uint32_t leaderGuid, TrailNode& node) {
 				const Waypoint* bestWp = nullptr;
 				int32_t bestD = INT32_MAX;
 				for (const auto* wps : lists) {
-					for (const auto& wp : *wps) {
+					for (const auto &wp : *wps) {
 						if (!isFloorChangeType(wp.type)) {
 							continue;
 						}
@@ -3395,7 +3788,7 @@ void BotEngine::resolveTrailZHopPortal(uint32_t leaderGuid, TrailNode& node) {
 		int32_t bestScore = INT32_MAX;
 		int32_t bestKindRank = INT32_MAX;
 		uint32_t bestIdx = 0;
-		zGraph_.forEachOnFloorNear(P.z, P, 3, [&](uint32_t idx, const botnav::ZPortal& p) {
+		zGraph_.forEachOnFloorNear(P.z, P, 3, [&](uint32_t idx, const botnav::ZPortal &p) {
 			if (p.goesDown != goesDown) {
 				return;
 			}
@@ -3414,8 +3807,8 @@ void BotEngine::resolveTrailZHopPortal(uint32_t leaderGuid, TrailNode& node) {
 			const int32_t score = posDist + landDist;
 			const int32_t kindRank = static_cast<int32_t>(p.kind); // deterministic tie-break
 			if (score < bestScore
-				|| (score == bestScore
-					&& (kindRank < bestKindRank || (kindRank == bestKindRank && idx < bestIdx)))) {
+			    || (score == bestScore
+			        && (kindRank < bestKindRank || (kindRank == bestKindRank && idx < bestIdx)))) {
 				bestScore = score;
 				bestKindRank = kindRank;
 				bestIdx = idx;
@@ -3435,7 +3828,7 @@ void BotEngine::resolveTrailZHopPortal(uint32_t leaderGuid, TrailNode& node) {
 // machine: seed s_plannedFc with the captured (or synthetic) portal, call startFloorChange,
 // and read the outcome on re-entry — processBot early-returns into handleFloorChange for the
 // entire session, so this function is never called mid-session.
-TrailZHopResult BotEngine::executeTrailZHop(BotState& bot, const TrailNode& node, uint32_t leaderGuid) {
+TrailZHopResult BotEngine::executeTrailZHop(BotState &bot, const TrailNode &node, uint32_t leaderGuid) {
 	auto player = bot.getPlayer();
 	if (!player) {
 		return TrailZHopResult::GIVE_UP;
@@ -3473,7 +3866,7 @@ TrailZHopResult BotEngine::executeTrailZHop(BotState& bot, const TrailNode& node
 		// fall through: stage another attempt
 	}
 
-	const Position& pre = node.prePos; // "P"
+	const Position &pre = node.prePos; // "P"
 	if (pre.z != bot.currentPos.z) {
 		s_followerZHopSession.erase(bot.guid);
 		return TrailZHopResult::GIVE_UP; // wrong floor to stage from (drifted / bad anchor)
@@ -3501,7 +3894,7 @@ TrailZHopResult BotEngine::executeTrailZHop(BotState& bot, const TrailNode& node
 	// exclusivity. All that remains is a per-follower cosmetic stagger so N followers eligible on the
 	// same tick do not issue startFloorChange in that same tick.
 	{
-		auto& cur = s_followerCursor[bot.guid];
+		auto &cur = s_followerCursor[bot.guid];
 		if (cur.zhopStartAfterMs == 0) {
 			cur.zhopStartAfterMs = nowMs + 120 + static_cast<int64_t>(botNavSeed(bot.guid) % 280);
 		}
@@ -3517,7 +3910,7 @@ TrailZHopResult BotEngine::executeTrailZHop(BotState& bot, const TrailNode& node
 		return TrailZHopResult::GIVE_UP;
 	}
 
-	auto& ses = s_followerZHopSession[bot.guid];
+	auto &ses = s_followerZHopSession[bot.guid];
 	if (ses.nodeSeq != node.seq) {
 		ses = FollowerZHopSession {};
 		ses.leaderGuid = leaderGuid;
@@ -3563,11 +3956,7 @@ TrailZHopResult BotEngine::executeTrailZHop(BotState& bot, const TrailNode& node
 		return ses.attempts >= ZHOP_MAX_SESSION_ATTEMPTS ? TrailZHopResult::GIVE_UP
 														 : TrailZHopResult::APPROACHING;
 	}
-	castLog(bot, fmt::format("TRAIL: ZHOP attempt {}/{} via {} ({},{},{}) -> ({},{},{})",
-		ses.attempts, ZHOP_MAX_SESSION_ATTEMPTS,
-		node.portalResolved ? botnav::zPortalKindName(node.portal.kind) : "inferred",
-		portalPos.x, portalPos.y, portalPos.z,
-		node.postPos.x, node.postPos.y, node.postPos.z));
+	castLog(bot, fmt::format("TRAIL: ZHOP attempt {}/{} via {} ({},{},{}) -> ({},{},{})", ses.attempts, ZHOP_MAX_SESSION_ATTEMPTS, node.portalResolved ? botnav::zPortalKindName(node.portal.kind) : "inferred", portalPos.x, portalPos.y, portalPos.z, node.postPos.x, node.postPos.y, node.postPos.z));
 	return TrailZHopResult::IN_PROGRESS;
 }
 
@@ -3577,7 +3966,7 @@ TrailZHopResult BotEngine::executeTrailZHop(BotState& bot, const TrailNode& node
 // hunt-time expiry, scanAndAttackMonster, kill lingering — so the EK keeps fighting, casting
 // exeta res and holding the lure; it just stops walking away. One [PARTYWAIT] journal line
 // per hold start / end (resume or expiry).
-bool BotEngine::partyLeaderShouldHoldForStragglers(BotState& bot) {
+bool BotEngine::partyLeaderShouldHoldForStragglers(BotState &bot) {
 	if (!trailCfg_.enable) {
 		return false; // kill switch: today's behavior
 	}
@@ -3599,7 +3988,7 @@ bool BotEngine::partyLeaderShouldHoldForStragglers(BotState& bot) {
 		if (idxIt == guidToIndex_.end()) {
 			continue;
 		}
-		const BotState& member = bots_[idxIt->second];
+		const BotState &member = bots_[idxIt->second];
 		if (!member.active || member.state != BotAIState::PARTY) {
 			continue; // only AWAKE followers can straggle; virtual members ride the simulation
 		}
@@ -3622,8 +4011,7 @@ bool BotEngine::partyLeaderShouldHoldForStragglers(BotState& bot) {
 	if (!straggler) {
 		if (holdIt != s_partyWaitStartMs.end()) {
 			if (holdIt->second != INT64_MIN) {
-				g_logger().info("[PARTYWAIT] party #{} leader '{}' resumes — stragglers caught up",
-					bot.partyHuntId, bot.name);
+				g_logger().info("[PARTYWAIT] party #{} leader '{}' resumes — stragglers caught up", bot.partyHuntId, bot.name);
 			}
 			s_partyWaitStartMs.erase(holdIt); // re-arm for the next episode
 		}
@@ -3631,16 +4019,14 @@ bool BotEngine::partyLeaderShouldHoldForStragglers(BotState& bot) {
 	}
 	if (holdIt == s_partyWaitStartMs.end()) {
 		s_partyWaitStartMs[bot.guid] = nowMs;
-		g_logger().info("[PARTYWAIT] party #{} leader '{}' holding for stragglers (>{} tiles or z-diff, max {}ms)",
-			bot.partyHuntId, bot.name, trailCfg_.waitDist, trailCfg_.waitMaxMs);
+		g_logger().info("[PARTYWAIT] party #{} leader '{}' holding for stragglers (>{} tiles or z-diff, max {}ms)", bot.partyHuntId, bot.name, trailCfg_.waitDist, trailCfg_.waitMaxMs);
 		return true;
 	}
 	if (holdIt->second == INT64_MIN) {
 		return false; // this episode's budget already expired — advance until they catch up
 	}
 	if (nowMs - holdIt->second >= trailCfg_.waitMaxMs) {
-		g_logger().info("[PARTYWAIT] party #{} leader '{}' hold expired after {}ms — advancing anyway",
-			bot.partyHuntId, bot.name, trailCfg_.waitMaxMs);
+		g_logger().info("[PARTYWAIT] party #{} leader '{}' hold expired after {}ms — advancing anyway", bot.partyHuntId, bot.name, trailCfg_.waitMaxMs);
 		holdIt->second = INT64_MIN; // expired marker: don't instantly re-arm, don't re-log
 		return false;
 	}
@@ -3650,7 +4036,7 @@ bool BotEngine::partyLeaderShouldHoldForStragglers(BotState& bot) {
 // The only behavioral change point (plan 3.4). Returns true = "I moved / am moving this tick"
 // (the caller returns and its teleport is skipped); false = "give up, use the old teleport".
 // Every false return drops the cursor — returning false IS the decision to fall back.
-bool BotEngine::tryFollowLeaderTrail(BotState& bot, const std::shared_ptr<Player>& leader) {
+bool BotEngine::tryFollowLeaderTrail(BotState &bot, const std::shared_ptr<Player> &leader) {
 	if (!trailCfg_.enable) {
 		return false; // kill switch: bit-identical to today's teleports
 	}
@@ -3702,7 +4088,7 @@ bool BotEngine::tryFollowLeaderTrail(BotState& bot, const std::shared_ptr<Player
 	if (trailIt == s_leaderTrail.end() || trailIt->second.nodes.empty()) {
 		return giveUp(false); // no recorded route (fresh demand / just reloaded) — teleport
 	}
-	auto& trail = trailIt->second;
+	auto &trail = trailIt->second;
 
 	// O(1) node lookup: seqs are contiguous because pruning only ever pops the front.
 	auto nodeBySeq = [&](uint32_t seq) -> const TrailNode* {
@@ -3747,7 +4133,7 @@ bool BotEngine::tryFollowLeaderTrail(BotState& bot, const std::shared_ptr<Player
 		fresh.lastDist = INT32_MAX;
 		curIt = s_followerCursor.emplace(bot.guid, fresh).first;
 	}
-	FollowerCursor& cursor = curIt->second;
+	FollowerCursor &cursor = curIt->second;
 
 	// 6. Watchdogs — checked before dispatch so a stuck leg can never run forever.
 	//
@@ -3760,7 +4146,7 @@ bool BotEngine::tryFollowLeaderTrail(BotState& bot, const std::shared_ptr<Player
 	// members leave one at a time in the order they reach the boat.
 	{
 		bool jumpAhead = false;
-		for (const auto& n : trail.nodes) {
+		for (const auto &n : trail.nodes) {
 			if (n.seq >= cursor.seq && n.kind == TrailNodeKind::JUMP) {
 				jumpAhead = true;
 				break;
@@ -3913,9 +4299,11 @@ bool BotEngine::tryFollowLeaderTrail(BotState& bot, const std::shared_ptr<Player
 }
 
 // --- Follow Party Hunt Leader with Smart Positioning ---
-void BotEngine::followPartyHuntLeader(BotState& bot, const std::shared_ptr<Player>& leader, BotState* leaderBot) {
+void BotEngine::followPartyHuntLeader(BotState &bot, const std::shared_ptr<Player> &leader, BotState* leaderBot) {
 	auto player = bot.getPlayer();
-	if (!player || !leader) return;
+	if (!player || !leader) {
+		return;
+	}
 
 	// P8 walk-fight guard (consume-once): if the role fn queued a walk this tick (AoE reposition),
 	// skip the cohesion-walk logic below so we don't stomp it. The teleport/stair-follow safety nets
@@ -3925,7 +4313,8 @@ void BotEngine::followPartyHuntLeader(BotState& bot, const std::shared_ptr<Playe
 	auto leaderPos = leader->getPosition();
 	int32_t leaderDist = std::max(
 		std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(leaderPos.x)),
-		std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(leaderPos.y)));
+		std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(leaderPos.y))
+	);
 
 	int32_t keepDist = getPartyHuntKeepDistance(bot, leaderBot);
 
@@ -3933,7 +4322,7 @@ void BotEngine::followPartyHuntLeader(BotState& bot, const std::shared_ptr<Playe
 	// Registered on EVERY run — not just while separated — so the breadcrumb trail already
 	// exists by the time a separation happens.
 	if (trailCfg_.enable) {
-		auto& want = s_trailWanted[leader->getGUID()];
+		auto &want = s_trailWanted[leader->getGUID()];
 		want.botGuid = bot.guid;
 		want.creatureId = leader->getID();
 		want.expiresMs = OTSYS_TIME() + TRAIL_WANT_TTL_MS;
@@ -3951,10 +4340,8 @@ void BotEngine::followPartyHuntLeader(BotState& bot, const std::shared_ptr<Playe
 		if (myTile && myTile->hasFlag(TILESTATE_FLOORCHANGE | TILESTATE_TELEPORT)) {
 			if (s_partyFollowOnFcLogged.insert(bot.guid).second) {
 				g_logger().warn("[BotEngine] PARTY_HUNT R7: support '{}' on FLOORCHANGE/TELEPORT "
-					"tile ({},{},{}) — may block EK descent; leader='{}' at ({},{},{}) dist={} sameParty={}",
-					player->getName(), bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
-					leader->getName(), leaderPos.x, leaderPos.y, leaderPos.z, leaderDist,
-					(player->getParty() && leader->getParty() == player->getParty()) ? "yes" : "no");
+				                "tile ({},{},{}) — may block EK descent; leader='{}' at ({},{},{}) dist={} sameParty={}",
+				                player->getName(), bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, leader->getName(), leaderPos.x, leaderPos.y, leaderPos.z, leaderDist, (player->getParty() && leader->getParty() == player->getParty()) ? "yes" : "no");
 			}
 		} else {
 			s_partyFollowOnFcLogged.erase(bot.guid);
@@ -3980,7 +4367,9 @@ void BotEngine::followPartyHuntLeader(BotState& bot, const std::shared_ptr<Playe
 	const uint8_t lastKnownLeaderZ = (lastLZIt != s_followerLastLeaderZ.end()) ? lastLZIt->second : leaderPos.z;
 	const bool leaderChangedZ = (leaderPos.z != lastKnownLeaderZ);
 	s_followerLastLeaderZ[bot.guid] = leaderPos.z;
-	if (leaderChangedZ) s_followerLeaderZStamp[bot.guid] = nowMs;
+	if (leaderChangedZ) {
+		s_followerLeaderZStamp[bot.guid] = nowMs;
+	}
 	auto lzsIt = s_followerLeaderZStamp.find(bot.guid);
 	const bool leaderHoppingRecently = (lzsIt != s_followerLeaderZStamp.end())
 		&& (nowMs - lzsIt->second < PARTY_FOLLOW_Z_HOP_WINDOW_MS);
@@ -4002,7 +4391,9 @@ void BotEngine::followPartyHuntLeader(BotState& bot, const std::shared_ptr<Playe
 		bool cooldownOk = (nowMs >= cdUntil) || (newFloorSinceTele && leaderChangedZ);
 		if (cooldownOk && cdIt != s_partyFollowTeleportCooldown.end()) {
 			const int64_t lastTele = cdUntil - PARTY_FOLLOW_TELE_COOLDOWN_MS; // hard-min gap even on bypass
-			if (nowMs - lastTele < PARTY_FOLLOW_TELE_MIN_GAP_MS) cooldownOk = false;
+			if (nowMs - lastTele < PARTY_FOLLOW_TELE_MIN_GAP_MS) {
+				cooldownOk = false;
+			}
 		}
 
 		// TRAIL: try WALKING the leader's recorded route first. true = moving this tick — the
@@ -4036,28 +4427,33 @@ void BotEngine::followPartyHuntLeader(BotState& bot, const std::shared_ptr<Playe
 			bot.currentPos = placeAt;
 			bot.lastPos = placeAt;
 			s_lastZChangeTime[bot.guid] = nowMs; // reuse existing z-change grace (AoE suppression, etc.)
-			if (!player->listWalkDir.empty()) { player->listWalkDir.clear(); player->stopEventWalk(); }
+			if (!player->listWalkDir.empty()) {
+				player->listWalkDir.clear();
+				player->stopEventWalk();
+			}
 			player->setFollowCreature(nullptr);
 			s_partyFollowTeleportCooldown[bot.guid] = nowMs + PARTY_FOLLOW_TELE_COOLDOWN_MS;
 			s_followerLastTeleLeaderZ[bot.guid] = leaderPos.z;
 			// If the leader already moved to another floor, keep the timer running (new episode).
 			const int32_t newDist = std::max(
 				std::abs(static_cast<int32_t>(placeAt.x) - static_cast<int32_t>(leaderPos.x)),
-				std::abs(static_cast<int32_t>(placeAt.y) - static_cast<int32_t>(leaderPos.y)));
+				std::abs(static_cast<int32_t>(placeAt.y) - static_cast<int32_t>(leaderPos.y))
+			);
 			if (placeAt.z == leaderPos.z && newDist <= PARTY_HUNT_SUPPORT_FOLLOW_DIST) {
 				s_followerSeparatedSince.erase(bot.guid);
 			}
 			s_ptrail.partyTele++; // [PTRAIL] baseline: separation teleport
-			castLog(bot, fmt::format("PARTY_HUNT: Teleported to leader ({}{}) at ({},{},{}) sepAge={}ms",
-				diffZ ? "z-change" : "stuck-far", wasBypass ? ",cd-bypass" : "",
-				placeAt.x, placeAt.y, placeAt.z, sepElapsed));
+			castLog(bot, fmt::format("PARTY_HUNT: Teleported to leader ({}{}) at ({},{},{}) sepAge={}ms", diffZ ? "z-change" : "stuck-far", wasBypass ? ",cd-bypass" : "", placeAt.x, placeAt.y, placeAt.z, sepElapsed));
 			return;
 		}
 
 		// Separated but settle not reached: for a z-difference HOLD (don't walk to a wrong-floor,
 		// path-less target). For same-z stuck-far, fall through to the leashed walk/approach below.
 		if (diffZ) {
-			if (!player->listWalkDir.empty()) { player->listWalkDir.clear(); player->stopEventWalk(); }
+			if (!player->listWalkDir.empty()) {
+				player->listWalkDir.clear();
+				player->stopEventWalk();
+			}
 			player->setFollowCreature(nullptr);
 			return;
 		}
@@ -4097,15 +4493,16 @@ void BotEngine::followPartyHuntLeader(BotState& bot, const std::shared_ptr<Playe
 		s_followerLastTeleLeaderZ[bot.guid] = leaderPos.z;
 		s_followerSeparatedSince.erase(bot.guid);
 		s_ptrail.partyTele++; // [PTRAIL] baseline: same-floor hard-net teleport
-		castLog(bot, fmt::format("PARTY_HUNT: Teleported to leader (dist={}) at ({},{},{})",
-			leaderDist, placeAt.x, placeAt.y, placeAt.z));
+		castLog(bot, fmt::format("PARTY_HUNT: Teleported to leader (dist={}) at ({},{},{})", leaderDist, placeAt.x, placeAt.y, placeAt.z));
 		return;
 	}
 
 	// P8: role fn already queued a walk this tick (AoE reposition) — the teleport/stair-follow safety
 	// nets above have run; skip all cohesion WALK logic (YIELD/retreat/approach/spread/follow) so we
 	// don't override the role fn's move. Prevents the role-fn-vs-cohesion walk fight (oscillation).
-	if (roleWalked) return;
+	if (roleWalked) {
+		return;
+	}
 
 	// === YIELD: If EK is close and we're in its path, step aside ===
 	if (leaderDist <= 2 && !leader->listWalkDir.empty() && player->listWalkDir.empty()) {
@@ -4131,7 +4528,7 @@ void BotEngine::followPartyHuntLeader(BotState& bot, const std::shared_ptr<Playe
 				Position yieldPos = getNextPosition(yieldDir, bot.currentPos);
 				auto yieldTile = g_game().map.getTile(yieldPos);
 				if (yieldTile && !yieldTile->hasFlag(TILESTATE_BLOCKPATH) && yieldTile->getCreatureCount() == 0) {
-					botStartAutoWalk(bot, player,{yieldDir});
+					botStartAutoWalk(bot, player, { yieldDir });
 					castLog(bot, "PARTY_HUNT: Yielding to EK path");
 					return;
 				}
@@ -4151,18 +4548,23 @@ void BotEngine::followPartyHuntLeader(BotState& bot, const std::shared_ptr<Playe
 			auto a3cd = s_retreatUntil.find(bot.guid);
 			if ((a3cd == s_retreatUntil.end() || OTSYS_TIME() >= a3cd->second) && player->listWalkDir.empty()) {
 				bool hasAggro = false;
-				auto aggroSpecs = Spectators().find<Monster>(bot.currentPos, false,
-					MONSTER_SCAN_RADIUS_X, MONSTER_SCAN_RADIUS_X, MONSTER_SCAN_RADIUS_Y, MONSTER_SCAN_RADIUS_Y);
-				for (const auto& s : aggroSpecs) {
+				auto aggroSpecs = Spectators().find<Monster>(bot.currentPos, false, MONSTER_SCAN_RADIUS_X, MONSTER_SCAN_RADIUS_X, MONSTER_SCAN_RADIUS_Y, MONSTER_SCAN_RADIUS_Y);
+				for (const auto &s : aggroSpecs) {
 					auto m = s->getMonster();
-					if (!m || s->isRemoved() || s->getHealth() <= 0) continue;
+					if (!m || s->isRemoved() || s->getHealth() <= 0) {
+						continue;
+					}
 					auto mt = m->getAttackedCreature();
-					if (mt && mt->getID() == player->getID()) { hasAggro = true; break; }
+					if (mt && mt->getID() == player->getID()) {
+						hasAggro = true;
+						break;
+					}
 				}
 				if (hasAggro) {
 					const int32_t myEkDist = std::max(
 						std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(leaderPos.x)),
-						std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(leaderPos.y)));
+						std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(leaderPos.y))
+					);
 					if (myEkDist <= 1) {
 						// Already next to the EK — hold so exeta res can grab the monster (don't ping-pong).
 						s_retreatUntil[bot.guid] = OTSYS_TIME() + 1500LL;
@@ -4174,25 +4576,38 @@ void BotEngine::followPartyHuntLeader(BotState& bot, const std::shared_ptr<Playe
 					bool foundAdj = false;
 					int32_t bestAdjDist = 999;
 					for (int i = 0; i < 8; i++) {
-						Position ap(static_cast<uint16_t>(leaderPos.x + adx[i]),
-							static_cast<uint16_t>(leaderPos.y + ady[i]), leaderPos.z);
+						Position ap(static_cast<uint16_t>(leaderPos.x + adx[i]), static_cast<uint16_t>(leaderPos.y + ady[i]), leaderPos.z);
 						auto tile = g_game().map.getTile(ap);
-						if (!tile) continue;
-						if (tile->hasFlag(TILESTATE_BLOCKPATH | TILESTATE_FLOORCHANGE | TILESTATE_TELEPORT)) continue;
-						if (auto cs = tile->getCreatures(); cs && !cs->empty()) continue;
+						if (!tile) {
+							continue;
+						}
+						if (tile->hasFlag(TILESTATE_BLOCKPATH | TILESTATE_FLOORCHANGE | TILESTATE_TELEPORT)) {
+							continue;
+						}
+						if (auto cs = tile->getCreatures(); cs && !cs->empty()) {
+							continue;
+						}
 						int32_t d = std::max(
 							std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(ap.x)),
-							std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(ap.y)));
-						if (d < bestAdjDist) { bestAdjDist = d; bestAdj = ap; foundAdj = true; }
+							std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(ap.y))
+						);
+						if (d < bestAdjDist) {
+							bestAdjDist = d;
+							bestAdj = ap;
+							foundAdj = true;
+						}
 					}
 					if (foundAdj) {
 						FindPathParams fpp;
-						fpp.fullPathSearch = true; fpp.clearSight = true; fpp.allowDiagonal = true;
-						fpp.keepDistance = false; fpp.maxSearchDist = PATH_MAX_DIST;
-						fpp.minTargetDist = 0; fpp.maxTargetDist = 0;
+						fpp.fullPathSearch = true;
+						fpp.clearSight = true;
+						fpp.allowDiagonal = true;
+						fpp.keepDistance = false;
+						fpp.maxSearchDist = PATH_MAX_DIST;
+						fpp.minTargetDist = 0;
+						fpp.maxTargetDist = 0;
 						std::vector<Direction> dirList;
-						if (g_game().map.getPathMatching(player, bestAdj, dirList,
-								FrozenPathingConditionCall(bestAdj), fpp) && !dirList.empty()) {
+						if (g_game().map.getPathMatching(player, bestAdj, dirList, FrozenPathingConditionCall(bestAdj), fpp) && !dirList.empty()) {
 							botStartAutoWalk(bot, player, dirList);
 							s_retreatUntil[bot.guid] = OTSYS_TIME() + static_cast<int64_t>(dirList.size()) * 300LL + 600LL;
 							castLog(bot, "PARTY_HUNT: [A3] consolidating next to EK (aggro dump)");
@@ -4233,22 +4648,27 @@ void BotEngine::followPartyHuntLeader(BotState& bot, const std::shared_ptr<Playe
 			slot = desiredFormationSlot(bot.guid, bot.currentPos, leaderPos, keepDist, false, bot.partyHuntId);
 			slotDist = std::max(
 				std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(slot.x)),
-				std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(slot.y)));
+				std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(slot.y))
+			);
 		}
 
 		// Also check if we can see at least one monster near the EK
 		// (if we can see the EK but not any monsters, we're around a corner / outside a door)
 		bool hasLOStoAnyMonster = false;
 		if (hasLOStoLeader && leaderDist <= safeMax) {
-			auto monsterSpecs = Spectators().find<Monster>(leaderPos, false,
-				MONSTER_SCAN_RADIUS_X, MONSTER_SCAN_RADIUS_X, MONSTER_SCAN_RADIUS_Y, MONSTER_SCAN_RADIUS_Y);
-			for (const auto& spec : monsterSpecs) {
-				if (spec->isRemoved() || spec->getHealth() <= 0) continue;
+			auto monsterSpecs = Spectators().find<Monster>(leaderPos, false, MONSTER_SCAN_RADIUS_X, MONSTER_SCAN_RADIUS_X, MONSTER_SCAN_RADIUS_Y, MONSTER_SCAN_RADIUS_Y);
+			for (const auto &spec : monsterSpecs) {
+				if (spec->isRemoved() || spec->getHealth() <= 0) {
+					continue;
+				}
 				auto mpos = spec->getPosition();
-				if (mpos.z != bot.currentPos.z) continue;
+				if (mpos.z != bot.currentPos.z) {
+					continue;
+				}
 				int32_t monDist = std::max(
 					std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(mpos.x)),
-					std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(mpos.y)));
+					std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(mpos.y))
+				);
 				if (monDist <= attackRange && g_game().map.isSightClear(bot.currentPos, mpos, true)) {
 					hasLOStoAnyMonster = true;
 					break;
@@ -4320,28 +4740,20 @@ void BotEngine::followPartyHuntLeader(BotState& bot, const std::shared_ptr<Playe
 			}
 
 			std::vector<Direction> dirList;
-			bool pathFound = g_game().map.getPathMatching(player, approachDest, dirList,
-					FrozenPathingConditionCall(approachDest), fpp);
+			bool pathFound = g_game().map.getPathMatching(player, approachDest, dirList, FrozenPathingConditionCall(approachDest), fpp);
 			if (!pathFound) {
 				// Fallback without clearSight
 				fpp.clearSight = false;
 				dirList.clear();
-				pathFound = g_game().map.getPathMatching(player, approachDest, dirList,
-						FrozenPathingConditionCall(approachDest), fpp);
+				pathFound = g_game().map.getPathMatching(player, approachDest, dirList, FrozenPathingConditionCall(approachDest), fpp);
 			}
 
 			if (pathFound && !dirList.empty()) {
-				botStartAutoWalk(bot, player,dirList);
+				botStartAutoWalk(bot, player, dirList);
 				// Cooldown = walk time + 1 tick buffer (don't re-pathfind while walking)
 				int64_t walkTime = static_cast<int64_t>(dirList.size()) * 300LL + 300LL;
 				s_approachCooldown[bot.guid] = OTSYS_TIME() + walkTime;
-				castLog(bot, fmt::format("PARTY_HUNT: Approaching {} ({},{},{}) dist={} steps={}",
-					approachingTarget ? "target for LOS" : "EK",
-					approachDest.x, approachDest.y, approachDest.z,
-					approachingTarget ? static_cast<int32_t>(std::max(
-						std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(approachDest.x)),
-						std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(approachDest.y)))) : leaderDist,
-					dirList.size()));
+				castLog(bot, fmt::format("PARTY_HUNT: Approaching {} ({},{},{}) dist={} steps={}", approachingTarget ? "target for LOS" : "EK", approachDest.x, approachDest.y, approachDest.z, approachingTarget ? static_cast<int32_t>(std::max(std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(approachDest.x)), std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(approachDest.y)))) : leaderDist, dirList.size()));
 			} else {
 				// No path found — cooldown 2 seconds before retrying
 				s_approachCooldown[bot.guid] = OTSYS_TIME() + 2000LL;
@@ -4353,7 +4765,9 @@ void BotEngine::followPartyHuntLeader(BotState& bot, const std::shared_ptr<Playe
 		s_approachCooldown.erase(bot.guid);
 
 		// Spread if stacked on another party member
-		if (tryPartyMemberSpread(bot, leaderPos, keepDist)) return;
+		if (tryPartyMemberSpread(bot, leaderPos, keepDist)) {
+			return;
+		}
 
 		// AoE reposition handles optimal tile from here
 		return;
@@ -4367,7 +4781,8 @@ void BotEngine::followPartyHuntLeader(BotState& bot, const std::shared_ptr<Playe
 		const Position slot = desiredFormationSlot(bot.guid, bot.currentPos, leaderPos, keepDist, false, bot.partyHuntId);
 		const int32_t slotDist = std::max(
 			std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(slot.x)),
-			std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(slot.y)));
+			std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(slot.y))
+		);
 
 		if (slotDist <= 1) {
 			// At our slot — hold position; only nudge apart if stacked on another member.
@@ -4377,8 +4792,12 @@ void BotEngine::followPartyHuntLeader(BotState& bot, const std::shared_ptr<Playe
 
 		if (!player->listWalkDir.empty()) {
 			// Already walking toward the slot — let it finish unless we're way off.
-			if (slotDist > PARTY_LEASH_DIST) { player->listWalkDir.clear(); player->stopEventWalk(); }
-			else return;
+			if (slotDist > PARTY_LEASH_DIST) {
+				player->listWalkDir.clear();
+				player->stopEventWalk();
+			} else {
+				return;
+			}
 		}
 
 		FindPathParams fpp;
@@ -4405,7 +4824,6 @@ void BotEngine::followPartyHuntLeader(BotState& bot, const std::shared_ptr<Playe
 	}
 }
 
-
 // ============================================================================
 // BOT_PARTY_LEAK_FIX — the Canary Party must not outlive the AWAKE party
 // ============================================================================
@@ -4421,14 +4839,22 @@ void BotEngine::followPartyHuntLeader(BotState& bot, const std::shared_ptr<Playe
 // leader-hibernate cascade (while the leader's Player is still reachable from the engine).
 void BotEngine::dematerializeCanaryParty(uint32_t partyHuntId, const char* reason) {
 	auto leaderIt = s_partyHuntLeaderGuid.find(partyHuntId);
-	if (leaderIt == s_partyHuntLeaderGuid.end()) return;
+	if (leaderIt == s_partyHuntLeaderGuid.end()) {
+		return;
+	}
 	auto lIt = guidToIndex_.find(leaderIt->second);
-	if (lIt == guidToIndex_.end()) return;
+	if (lIt == guidToIndex_.end()) {
+		return;
+	}
 
 	auto leaderPlayer = resolveBotPlayer(leaderIt->second);
-	if (!leaderPlayer) return;
+	if (!leaderPlayer) {
+		return;
+	}
 	auto party = leaderPlayer->getParty();
-	if (!party) return;
+	if (!party) {
+		return;
+	}
 
 	// Only disband a party we actually lead. If some other player leads it, we are a member —
 	// leave instead, so a human-led party is never torn down by a bot's hibernation.
@@ -4438,8 +4864,7 @@ void BotEngine::dematerializeCanaryParty(uint32_t partyHuntId, const char* reaso
 		party->leaveParty(leaderPlayer, true);
 	}
 	s_partyLeak.dematerialized++;
-	g_logger().info("[BotEngine] PARTY_LEAK: dematerialized Canary party for #{} ({})",
-		partyHuntId, reason);
+	g_logger().info("[BotEngine] PARTY_LEAK: dematerialized Canary party for #{} ({})", partyHuntId, reason);
 }
 
 // A bot's Player is reachable either live (playerRef) or, while hibernated, through the
@@ -4461,21 +4886,31 @@ std::shared_ptr<Player> BotEngine::resolveBotPlayer(uint32_t guid) {
 // Safe to call for any bot: it refuses to touch a party that contains a real player.
 bool BotEngine::reclaimStaleCanaryParty(uint32_t guid, const char* site) {
 	auto player = resolveBotPlayer(guid);
-	if (!player) return false;
+	if (!player) {
+		return false;
+	}
 	auto party = player->getParty();
-	if (!party) return false;
+	if (!party) {
+		return false;
+	}
 
 	// NEVER touch a party any real player is part of. A human-led party can transiently have a BOT
 	// as its Canary leader — Party::leaveParty auto-passes leadership to memberList.front() when
 	// the human leaves, and doPartyFollow only re-passes it on its next tick — so "the leader is a
 	// bot" is not sufficient. Check leader + members + invitees for any non-bot.
-	auto isReal = [](const std::shared_ptr<Player>& p) { return p && !p->isBotPlayer(); };
-	if (isReal(party->getLeader())) return false;
-	for (const auto& m : party->getMembers()) {
-		if (isReal(m)) return false;
+	auto isReal = [](const std::shared_ptr<Player> &p) { return p && !p->isBotPlayer(); };
+	if (isReal(party->getLeader())) {
+		return false;
 	}
-	for (const auto& i : party->getInvitees()) {
-		if (isReal(i)) return false;
+	for (const auto &m : party->getMembers()) {
+		if (isReal(m)) {
+			return false;
+		}
+	}
+	for (const auto &i : party->getInvitees()) {
+		if (isReal(i)) {
+			return false;
+		}
 	}
 
 	if (party->getLeader() == player) {
@@ -4493,8 +4928,7 @@ bool BotEngine::reclaimStaleCanaryParty(uint32_t guid, const char* site) {
 		s_partyLeak.orphanCleared++;
 	}
 	s_partyLeak.reclaimed++;
-	g_logger().info("[BotEngine] PARTY_LEAK: reclaimed stale party from '{}' at {}",
-		player->getName(), site);
+	g_logger().info("[BotEngine] PARTY_LEAK: reclaimed stale party from '{}' at {}", player->getName(), site);
 	return true;
 }
 
@@ -4502,33 +4936,47 @@ bool BotEngine::reclaimStaleCanaryParty(uint32_t guid, const char* site) {
 // stops NEW leaks; this clears the ones already in the world and any path not yet enumerated.
 void BotEngine::sweepStaleCanaryParties() {
 	const int64_t nowMs = OTSYS_TIME();
-	if (nowMs - s_partyLeak.lastSweepMs < PARTY_LEAK_SWEEP_MS) return;
+	if (nowMs - s_partyLeak.lastSweepMs < PARTY_LEAK_SWEEP_MS) {
+		return;
+	}
 	s_partyLeak.lastSweepMs = nowMs;
 
 	uint32_t cleared = 0;
-	for (auto& bot : bots_) {
-		if (!bot.active) continue;
+	for (auto &bot : bots_) {
+		if (!bot.active) {
+			continue;
+		}
 		// Engine still owns a party for this bot -> not stale.
-		if (bot.partyHuntId != 0 || s_botToPartyHunt.count(bot.guid) > 0) continue;
+		if (bot.partyHuntId != 0 || s_botToPartyHunt.count(bot.guid) > 0) {
+			continue;
+		}
 		// PARTY state is the authoritative "this bot is following someone" marker. s_partyLeaderId
 		// is NOT: live formation sets it for party-hunt supports too, and the virtual dissolve
 		// never erased it, so a stale entry there would hide a genuine leak forever.
-		if (bot.state == BotAIState::PARTY) continue;
+		if (bot.state == BotAIState::PARTY) {
+			continue;
+		}
 		// BOT_PARTY_INVITE_RENDEZVOUS: an assembling member is state-IDLE with no partyHuntId, so
 		// it matches this predicate exactly. Human-led assemblies are safe by construction
 		// (reclaimStaleCanaryParty refuses any party containing a real player), but the all-bot
 		// `invitebot` test party has no such shield and would be reclaimed mid-test.
-		if (s_rvMember.count(bot.guid) > 0) continue;
-		if (auto ka = s_inviteDebugKeepAlive.find(bot.guid); ka != s_inviteDebugKeepAlive.end()) {
-			if (nowMs < ka->second) continue;   // TTL still valid — leave the test party alone
-			s_inviteDebugKeepAlive.erase(ka);   // expired, fall through and clean it up
+		if (s_rvMember.count(bot.guid) > 0) {
+			continue;
 		}
-		if (reclaimStaleCanaryParty(bot.guid, "sweep")) cleared++;
+		if (auto ka = s_inviteDebugKeepAlive.find(bot.guid); ka != s_inviteDebugKeepAlive.end()) {
+			if (nowMs < ka->second) {
+				continue; // TTL still valid — leave the test party alone
+			}
+			s_inviteDebugKeepAlive.erase(ka); // expired, fall through and clean it up
+		}
+		if (reclaimStaleCanaryParty(bot.guid, "sweep")) {
+			cleared++;
+		}
 	}
 	if (cleared > 0) {
 		g_logger().info("[BotEngine] [PARTY_LEAK] sweep reclaimed {} stale party membership(s) "
-			"(total: dematerialized={} reclaimed={} orphanCleared={})",
-			cleared, s_partyLeak.dematerialized, s_partyLeak.reclaimed, s_partyLeak.orphanCleared);
+		                "(total: dematerialized={} reclaimed={} orphanCleared={})",
+		                cleared, s_partyLeak.dematerialized, s_partyLeak.reclaimed, s_partyLeak.orphanCleared);
 	}
 }
 
@@ -4562,12 +5010,12 @@ bool BotEngine::partyCapAllows(uint32_t prospectiveMembers, const char* path) {
 	// Rate-limited per path: at saturation every reroll would otherwise log.
 	static std::unordered_map<std::string, int64_t> s_lastCapLog;
 	const int64_t nowMs = OTSYS_TIME();
-	auto& last = s_lastCapLog[path];
+	auto &last = s_lastCapLog[path];
 	if (nowMs - last >= 60000) {
 		last = nowMs;
 		g_logger().info("[BotEngine] [PARTYCAP] refused: partyBound={} +{} > cap={} "
-			"(loggedIn={} botPartyMaxPct={}) path={}",
-			partyBound, prospectiveMembers, capBots, loggedIn, pct, path);
+		                "(loggedIn={} botPartyMaxPct={}) path={}",
+		                partyBound, prospectiveMembers, capBots, loggedIn, pct, path);
 	}
 	s_partyCapRefusals++;
 	return false;

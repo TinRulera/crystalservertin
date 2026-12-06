@@ -20,7 +20,8 @@
 // Serializes bot queries on a dedicated worker using the CrystalServer connection pool.
 class BotDatabaseTasks {
 public:
-	explicit BotDatabaseTasks(Database &db) : db_(db) {}
+	explicit BotDatabaseTasks(Database &db) :
+		db_(db) { }
 	~BotDatabaseTasks() = default;
 
 	BotDatabaseTasks(const BotDatabaseTasks &) = delete;

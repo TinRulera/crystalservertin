@@ -79,14 +79,12 @@ function botStartup.onStartup()
 	-- Query all bot characters ordered by id ASC (= level ASC, since bots are seeded sorted by level).
 	-- We fetch all then stratify in Lua so any TARGET_ONLINE < total still covers the full
 	-- level/vocation range (otherwise LIMIT N would clip to the lowest-level slice).
-	local query = "SELECT `id`, `name` FROM `players` WHERE `account_id` = " .. BOT_CONFIG.BOT_ACCOUNT_ID
-		.. " AND `deletion` = 0 ORDER BY `id` ASC"
+	local query = "SELECT `id`, `name` FROM `players` WHERE `account_id` = " .. BOT_CONFIG.BOT_ACCOUNT_ID .. " AND `deletion` = 0 ORDER BY `id` ASC"
 
 	local resultId = db.storeQuery(query)
 
 	if not resultId then
-		logger.warn("[BotManager] No bot players found in database (account_id=" ..
-			BOT_CONFIG.BOT_ACCOUNT_ID .. ")")
+		logger.warn("[BotManager] No bot players found in database (account_id=" .. BOT_CONFIG.BOT_ACCOUNT_ID .. ")")
 		return true
 	end
 
@@ -116,8 +114,7 @@ function botStartup.onStartup()
 			end
 		end
 		if not found then
-			logger.warn("[BotManager] SINGLE_BOT_NAME '" .. BOT_CONFIG.SINGLE_BOT_NAME ..
-				"' not in DB; falling back to stratified pick")
+			logger.warn("[BotManager] SINGLE_BOT_NAME '" .. BOT_CONFIG.SINGLE_BOT_NAME .. "' not in DB; falling back to stratified pick")
 		end
 	end
 
@@ -137,28 +134,31 @@ function botStartup.onStartup()
 		if target > 1 and BOT_CONFIG.SINGLE_BOT_NAME and BOT_CONFIG.SINGLE_BOT_NAME ~= "" then
 			local already = false
 			for _, n in ipairs(botNames) do
-				if n == BOT_CONFIG.SINGLE_BOT_NAME then already = true; break end
+				if n == BOT_CONFIG.SINGLE_BOT_NAME then
+					already = true
+					break
+				end
 			end
 			if not already then
 				-- Verify the named bot exists in DB
 				local existsInDB = false
 				for _, n in ipairs(allBotNames) do
-					if n == BOT_CONFIG.SINGLE_BOT_NAME then existsInDB = true; break end
+					if n == BOT_CONFIG.SINGLE_BOT_NAME then
+						existsInDB = true
+						break
+					end
 				end
 				if existsInDB then
 					botNames[#botNames] = BOT_CONFIG.SINGLE_BOT_NAME
-					logger.info("[BotManager] Forced inclusion of '" .. BOT_CONFIG.SINGLE_BOT_NAME ..
-						"' replacing last stratified pick")
+					logger.info("[BotManager] Forced inclusion of '" .. BOT_CONFIG.SINGLE_BOT_NAME .. "' replacing last stratified pick")
 				else
-					logger.warn("[BotManager] SINGLE_BOT_NAME '" .. BOT_CONFIG.SINGLE_BOT_NAME ..
-						"' not in DB; using stratified pick as-is")
+					logger.warn("[BotManager] SINGLE_BOT_NAME '" .. BOT_CONFIG.SINGLE_BOT_NAME .. "' not in DB; using stratified pick as-is")
 				end
 			end
 		end
 	end
 
-	logger.info("[BotManager] Found " .. total .. " bots in database, loading "
-		.. #botNames .. " (stratified across level/vocation) as INACTIVE...")
+	logger.info("[BotManager] Found " .. total .. " bots in database, loading " .. #botNames .. " (stratified across level/vocation) as INACTIVE...")
 
 	-- Load bots with staggered timing to avoid startup spike (100ms per bot)
 	for i, name in ipairs(botNames) do
@@ -196,9 +196,7 @@ function botStartup.onStartup()
 					end
 					if #botGuids > 0 then
 						local guidList = table.concat(botGuids, ",")
-						db.botAsyncQuery(string.format(
-							"DELETE FROM `players_online` WHERE `player_id` IN (SELECT `id` FROM `players` WHERE `account_id` = 65000) AND `player_id` NOT IN (%s)",
-							guidList))
+						db.botAsyncQuery(string.format("DELETE FROM `players_online` WHERE `player_id` IN (SELECT `id` FROM `players` WHERE `account_id` = 65000) AND `player_id` NOT IN (%s)", guidList))
 						local valueRows = {}
 						for _, g in ipairs(botGuids) do
 							table.insert(valueRows, "(" .. g .. ")")
@@ -212,7 +210,7 @@ function botStartup.onStartup()
 					-- Set quest storages so bots can use wagons, shrines, levers, teleports
 					local botStorages = {
 						-- The New Frontier (Farmine access — full quest complete)
-						[Storage.Quest.U8_54.TheNewFrontier.Questline] = 29,  -- final state per freequests
+						[Storage.Quest.U8_54.TheNewFrontier.Questline] = 29, -- final state per freequests
 						[Storage.Quest.U8_54.TheNewFrontier.Mission01] = 3,
 						[Storage.Quest.U8_54.TheNewFrontier.Mission02[1]] = 4,
 						[Storage.Quest.U8_54.TheNewFrontier.Mission02.Beaver1] = 1,
@@ -233,7 +231,7 @@ function botStartup.onStartup()
 						[Storage.Quest.U8_54.TheNewFrontier.Mission09[1]] = 3,
 						[Storage.Quest.U8_54.TheNewFrontier.Mission10[1]] = 2,
 						[Storage.Quest.U8_54.TheNewFrontier.Mission10.MagicCarpetDoor] = 1,
-						[Storage.Quest.U8_54.TheNewFrontier.TomeofKnowledge] = 12,  -- all 10 tome rewards from Cael (Snake Teleport, Corruption Hole, Zao Palace, etc.)
+						[Storage.Quest.U8_54.TheNewFrontier.TomeofKnowledge] = 12, -- all 10 tome rewards from Cael (Snake Teleport, Corruption Hole, Zao Palace, etc.)
 						[Storage.Quest.U8_54.TheNewFrontier.ZaoPalaceDoors] = 1,
 						[Storage.Quest.U8_54.TheNewFrontier.SnakeHeadTeleport] = 1,
 						[Storage.Quest.U8_54.TheNewFrontier.CorruptionHole] = 1,
@@ -280,7 +278,7 @@ function botStartup.onStartup()
 						[Storage.Quest.U11_40.ThreatenedDreams.Mission01[1]] = 16,
 						-- In Service of Yalahar (all 6 city gates: Alchemist/Trade/Arena/Cemetery/Sunken/Factory — quest shown complete)
 						[Storage.Quest.U8_4.InServiceOfYalahar.TheWayToYalahar] = 1,
-						[Storage.Quest.U8_4.InServiceOfYalahar.Questline] = 51,  -- >= 45 unlocks all gate mechanisms
+						[Storage.Quest.U8_4.InServiceOfYalahar.Questline] = 51, -- >= 45 unlocks all gate mechanisms
 						[Storage.Quest.U8_4.InServiceOfYalahar.Mission01] = 6,
 						[Storage.Quest.U8_4.InServiceOfYalahar.Mission02] = 8,
 						[Storage.Quest.U8_4.InServiceOfYalahar.Mission03] = 6,
@@ -347,13 +345,13 @@ function botStartup.onStartup()
 						[Storage.Quest.U11_02.ForgottenKnowledge.LastLoreKilled] = 1,
 						-- The Secret Library (full questline complete — Asura Palace mirror, Lotus/Eye Key chests, library teleport)
 						[Storage.Quest.U11_80.TheSecretLibrary.Questlog] = 1,
-						[Storage.Quest.U11_80.TheSecretLibrary.LibraryPermission] = 7,  -- 7 = quest done, unlocks library teleport at (32177,31925,7)
-						[Storage.Quest.U11_80.TheSecretLibrary.Asuras.Questline] = 7,   -- max value (mission complete)
-						[Storage.Quest.U11_80.TheSecretLibrary.Asuras.FlammingOrchid] = 1,  -- required for Asura Palace mirror (aid 4910)
+						[Storage.Quest.U11_80.TheSecretLibrary.LibraryPermission] = 7, -- 7 = quest done, unlocks library teleport at (32177,31925,7)
+						[Storage.Quest.U11_80.TheSecretLibrary.Asuras.Questline] = 7, -- max value (mission complete)
+						[Storage.Quest.U11_80.TheSecretLibrary.Asuras.FlammingOrchid] = 1, -- required for Asura Palace mirror (aid 4910)
 						[Storage.Quest.U11_80.TheSecretLibrary.Asuras.SkeletonNotes] = 1,
 						[Storage.Quest.U11_80.TheSecretLibrary.Asuras.StrandHair] = 1,
-						[Storage.Quest.U11_80.TheSecretLibrary.Asuras.LotusKey] = 1,     -- chest collected flag (key item: 28476)
-						[Storage.Quest.U11_80.TheSecretLibrary.Asuras.EyeKey] = 1,       -- chest collected flag (key item: 28477)
+						[Storage.Quest.U11_80.TheSecretLibrary.Asuras.LotusKey] = 1, -- chest collected flag (key item: 28476)
+						[Storage.Quest.U11_80.TheSecretLibrary.Asuras.EyeKey] = 1, -- chest collected flag (key item: 28477)
 						[Storage.Quest.U11_80.TheSecretLibrary.Asuras.ScribbledNotes] = 1,
 						[Storage.Quest.U11_80.TheSecretLibrary.Asuras.EbonyPiece] = 1,
 						[Storage.Quest.U11_80.TheSecretLibrary.Asuras.PeacockBallad] = 1,
@@ -406,7 +404,7 @@ function botStartup.onStartup()
 						[Storage.Quest.U10_70.LionsRock.InnerSanctum.HyenaSign] = 1,
 						[Storage.Quest.U10_70.LionsRock.InnerSanctum.Message] = 1,
 						-- Wagon Ticket (Kazordoon ore wagons — year 2099)
-						[Storage.WagonTicket] = 2147483647,  -- max INT32 (~year 2038)
+						[Storage.WagonTicket] = 2147483647, -- max INT32 (~year 2038)
 					}
 					local storageCount = 0
 					for guid, player in pairs(BotPlayers) do
@@ -421,9 +419,7 @@ function botStartup.onStartup()
 
 					-- Check for persisted state restore (500ms after last bot is registered)
 					addEvent(function()
-						local cfgResult = db.storeQuery(
-							"SELECT `config_value` FROM `bot_startup_config` WHERE `config_key` = 'should_restore_states'"
-						)
+						local cfgResult = db.storeQuery("SELECT `config_value` FROM `bot_startup_config` WHERE `config_key` = 'should_restore_states'")
 						if cfgResult then
 							local val = Result.getString(cfgResult, "config_value")
 							Result.free(cfgResult)
@@ -470,43 +466,39 @@ function botManager.onThink(interval)
 	-- for the full round-trip incl. databaseLock convoy behind worker-thread DB
 	-- bursts (measured 376ms and 643ms tonight via DB_SYNC_SLOW). Command
 	-- processing becomes eventually-consistent within the same 10s window.
-	db.botAsyncStoreQuery(
-		"SELECT `id`, `bot_name`, `command` FROM `bot_commands` WHERE `processed` = 0 ORDER BY `id` ASC LIMIT 10",
-		function(cmdResult)
-	if cmdResult then
-		repeat
-			local cmdId = Result.getNumber(cmdResult, "id")
-			local botName = Result.getString(cmdResult, "bot_name")
-			local cmd = Result.getString(cmdResult, "command")
+	db.botAsyncStoreQuery("SELECT `id`, `bot_name`, `command` FROM `bot_commands` WHERE `processed` = 0 ORDER BY `id` ASC LIMIT 10", function(cmdResult)
+		if cmdResult then
+			repeat
+				local cmdId = Result.getNumber(cmdResult, "id")
+				local botName = Result.getString(cmdResult, "bot_name")
+				local cmd = Result.getString(cmdResult, "command")
 
-			local resultText
-			-- Global reload: parse `reload [debug,N | debug off]`
-			-- _global / reload              → plain hot-reload, preserve current active set
-			-- _global / reload debug,1      → hot-reload + activate 1 bot with debug stream
-			-- _global / reload debug off    → hot-reload + activate all bots, clear debug
-			local low = cmd:lower()
-			if botName == "_global" and (low == "reload" or low:match("^reload%s")) then
-				local opts = { source = "queue" }
-				-- Parse from `cmd` (original case), NOT `low` — bot names must survive.
-				local dbgSpec, dbgNames = BotSystem.parseDebugSpec(cmd)
-				if dbgSpec then
-					opts.debugCount = dbgSpec
-					opts.debugBotNames = dbgNames
+				local resultText
+				-- Global reload: parse `reload [debug,N | debug off]`
+				-- _global / reload              → plain hot-reload, preserve current active set
+				-- _global / reload debug,1      → hot-reload + activate 1 bot with debug stream
+				-- _global / reload debug off    → hot-reload + activate all bots, clear debug
+				local low = cmd:lower()
+				if botName == "_global" and (low == "reload" or low:match("^reload%s")) then
+					local opts = { source = "queue" }
+					-- Parse from `cmd` (original case), NOT `low` — bot names must survive.
+					local dbgSpec, dbgNames = BotSystem.parseDebugSpec(cmd)
+					if dbgSpec then
+						opts.debugCount = dbgSpec
+						opts.debugBotNames = dbgNames
+					end
+					local rv = BotSystem.executeReload(opts)
+					resultText = (rv and rv.message) or "reload returned nil"
+				else
+					resultText = Game.botCommand(botName, cmd) or ""
+					logger.info("[BotManager] Command '" .. cmd .. "' for '" .. botName .. "': " .. resultText)
 				end
-				local rv = BotSystem.executeReload(opts)
-				resultText = (rv and rv.message) or "reload returned nil"
-			else
-				resultText = Game.botCommand(botName, cmd) or ""
-				logger.info("[BotManager] Command '" .. cmd .. "' for '" .. botName .. "': " .. resultText)
-			end
 
-			-- Persist result + timestamp (mark processed in same statement)
-			db.botAsyncQuery(string.format(
-				"UPDATE `bot_commands` SET `processed` = 1, `result` = %s, `executed_at` = %d WHERE `id` = %d",
-				db.escapeString(resultText:sub(1, BOT_CMD_RESULT_MAX)), os.time(), cmdId))
-		until not Result.next(cmdResult)
-		Result.free(cmdResult)
-	end
+				-- Persist result + timestamp (mark processed in same statement)
+				db.botAsyncQuery(string.format("UPDATE `bot_commands` SET `processed` = 1, `result` = %s, `executed_at` = %d WHERE `id` = %d", db.escapeString(resultText:sub(1, BOT_CMD_RESULT_MAX)), os.time(), cmdId))
+			until not Result.next(cmdResult)
+			Result.free(cmdResult)
+		end
 	end)
 
 	return true
@@ -525,11 +517,7 @@ function botShutdown.onShutdown()
 	end
 	logger.info("[BotManager] Server shutting down — saving bot states...")
 	Game.botSaveStates()
-	db.query(
-		"INSERT INTO `bot_startup_config` (`config_key`, `config_value`) "
-		.. "VALUES ('should_restore_states', '1') "
-		.. "ON DUPLICATE KEY UPDATE `config_value` = '1'"
-	)
+	db.query("INSERT INTO `bot_startup_config` (`config_key`, `config_value`) " .. "VALUES ('should_restore_states', '1') " .. "ON DUPLICATE KEY UPDATE `config_value` = '1'")
 	logger.info("[BotManager] Bot states saved. Restore flag set for next boot.")
 	return true
 end

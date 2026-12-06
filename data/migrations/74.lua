@@ -41,6 +41,8 @@ function onUpdateDatabase()
 		[[CREATE TABLE IF NOT EXISTS `bot_test_commands` (`id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, `command` VARCHAR(255) NOT NULL, `executed` TINYINT(1) NOT NULL DEFAULT 0, `executed_at` BIGINT UNSIGNED NULL, KEY `idx_pending` (`executed`,`id`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4]],
 	}
 	for _, statement in ipairs(statements) do
-		if not db.query(statement) then error("Could not create bot auxiliary table") end
+		if not db.query(statement) then
+			error("Could not create bot auxiliary table")
+		end
 	end
 end

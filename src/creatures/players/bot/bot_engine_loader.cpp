@@ -9,22 +9,30 @@
 #include "lib/logging/logger.hpp"
 
 #ifdef _WIN32
-#include <windows.h>
+	#include <windows.h>
 namespace {
-constexpr int RTLD_NOW = 0;
-constexpr int RTLD_LOCAL = 0;
-void* dlopen(const char* path, int) { return reinterpret_cast<void*>(LoadLibraryA(path)); }
-void* dlsym(void* handle, const char* name) { return reinterpret_cast<void*>(GetProcAddress(reinterpret_cast<HMODULE>(handle), name)); }
-int dlclose(void* handle) { return FreeLibrary(reinterpret_cast<HMODULE>(handle)) ? 0 : -1; }
-std::string dlerror() { return std::to_string(GetLastError()); }
+	constexpr int RTLD_NOW = 0;
+	constexpr int RTLD_LOCAL = 0;
+	void* dlopen(const char* path, int) {
+		return reinterpret_cast<void*>(LoadLibraryA(path));
+	}
+	void* dlsym(void* handle, const char* name) {
+		return reinterpret_cast<void*>(GetProcAddress(reinterpret_cast<HMODULE>(handle), name));
+	}
+	int dlclose(void* handle) {
+		return FreeLibrary(reinterpret_cast<HMODULE>(handle)) ? 0 : -1;
+	}
+	std::string dlerror() {
+		return std::to_string(GetLastError());
+	}
 }
 #else
-#include <dlfcn.h>
+	#include <dlfcn.h>
 #endif
 #include <filesystem>
 #include <chrono>
 
-BotEngineLoader& BotEngineLoader::getInstance() {
+BotEngineLoader &BotEngineLoader::getInstance() {
 	static BotEngineLoader instance;
 	return instance;
 }
@@ -33,7 +41,7 @@ BotEngineLoader::~BotEngineLoader() {
 	unload();
 }
 
-bool BotEngineLoader::load(const std::string& soPath) {
+bool BotEngineLoader::load(const std::string &soPath) {
 	if (isLoaded()) {
 		return true;
 	}
@@ -140,7 +148,7 @@ bool BotEngineLoader::reload() {
 	return ok;
 }
 
-IBotEngine& BotEngineLoader::getEngine() {
+IBotEngine &BotEngineLoader::getEngine() {
 	return *engine_;
 }
 
@@ -169,6 +177,6 @@ void BotEngineLoader::unload() {
 }
 
 // Global accessor — this is what g_botEngine() resolves to
-IBotEngine& getBotEngineInstance() {
+IBotEngine &getBotEngineInstance() {
 	return BotEngineLoader::getInstance().getEngine();
 }

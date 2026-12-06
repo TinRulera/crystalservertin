@@ -53,41 +53,50 @@
 // winning kind's tile as well. Read-filtered on expiresAt, so an exit path that somehow misses
 // endShrineVisit costs a TTL rather than a permanently consumed tile.
 
-bool BotEngine::isShrineTileClaimed(const Position& tile, uint32_t byGuid) const {
+bool BotEngine::isShrineTileClaimed(const Position &tile, uint32_t byGuid) const {
 	auto it = s_shrineTileClaims.find(botTileKey(tile));
-	if (it == s_shrineTileClaims.end()) return false;
-	if (it->second.guid == byGuid) return false;
+	if (it == s_shrineTileClaims.end()) {
+		return false;
+	}
+	if (it->second.guid == byGuid) {
+		return false;
+	}
 	return it->second.expiresAt > OTSYS_TIME();
 }
 
 // How many bots currently hold a stand tile at THIS shrine. Counts live claims only, and excludes
 // the asking bot so a re-pick by the same bot is not blocked by its own claim.
-uint32_t BotEngine::shrineOccupantCount(const Position& shrine, uint32_t excludeGuid) const {
+uint32_t BotEngine::shrineOccupantCount(const Position &shrine, uint32_t excludeGuid) const {
 	const int64_t now = OTSYS_TIME();
 	uint32_t n = 0;
-	for (const auto& [guid, run] : s_shrineRuns) {
-		if (guid == excludeGuid) continue;
-		if (run.shrine != shrine) continue;
+	for (const auto &[guid, run] : s_shrineRuns) {
+		if (guid == excludeGuid) {
+			continue;
+		}
+		if (run.shrine != shrine) {
+			continue;
+		}
 		auto it = s_shrineTileClaims.find(botTileKey(run.stand));
-		if (it != s_shrineTileClaims.end() && it->second.expiresAt <= now) continue;
+		if (it != s_shrineTileClaims.end() && it->second.expiresAt <= now) {
+			continue;
+		}
 		n++;
 	}
 	return n;
 }
 
-void BotEngine::claimShrineSpot(uint32_t guid, uint8_t kind, const ShrineSpot& spot) {
-	s_shrineTileClaims[botTileKey(spot.stand)] =
-		ShrineClaim { guid, kind, OTSYS_TIME() + SHRINE_CLAIM_MS };
+void BotEngine::claimShrineSpot(uint32_t guid, uint8_t kind, const ShrineSpot &spot) {
+	s_shrineTileClaims[botTileKey(spot.stand)] = ShrineClaim { guid, kind, OTSYS_TIME() + SHRINE_CLAIM_MS };
 }
 
 void BotEngine::releaseShrineClaim(uint32_t guid, uint8_t kind) {
-	std::erase_if(s_shrineTileClaims, [&](const auto& kv) {
+	std::erase_if(s_shrineTileClaims, [&](const auto &kv) {
 		return kv.second.guid == guid && kv.second.kind == kind;
 	});
 }
 
 void BotEngine::releaseShrineClaims(uint32_t guid) {
-	std::erase_if(s_shrineTileClaims, [&](const auto& kv) { return kv.second.guid == guid; });
+	std::erase_if(s_shrineTileClaims, [&](const auto &kv) { return kv.second.guid == guid; });
 }
 
 // ---------------------------------------------------------------------------
@@ -103,7 +112,7 @@ void BotEngine::releaseShrineClaims(uint32_t guid) {
 // Feyrist — which have no shrine within 140-206 tiles — and Carlin, whose only near reward shrine
 // sits two floors below its anchors, would re-run a ~5.8k-tile scan on every reroll that passed
 // the gate, forever.
-const ShrineMemo& BotEngine::shrineMemoForTown(uint32_t townId) {
+const ShrineMemo &BotEngine::shrineMemoForTown(uint32_t townId) {
 	auto it = s_shrineMemo.find(townId);
 	if (it != s_shrineMemo.end() && it->second.scanned) {
 		return it->second;
@@ -113,13 +122,17 @@ const ShrineMemo& BotEngine::shrineMemoForTown(uint32_t townId) {
 	ShrineMemo memo;
 	memo.scanned = true;
 
-	const auto& allPOIs = getCityPOIs();
+	const auto &allPOIs = getCityPOIs();
 	auto poiIt = allPOIs.find(townId);
 	if (poiIt != allPOIs.end()) {
-		for (const auto& poi : poiIt->second) {
-			if (poi.type != POIType::DEPOT && poi.type != POIType::TEMPLE) continue;
+		for (const auto &poi : poiIt->second) {
+			if (poi.type != POIType::DEPOT && poi.type != POIType::TEMPLE) {
+				continue;
+			}
 			ShrineScanResult res;
-			if (!findNearbyShrines(poi.pos, SHRINE_SCAN_RADIUS, res)) continue;
+			if (!findNearbyShrines(poi.pos, SHRINE_SCAN_RADIUS, res)) {
+				continue;
+			}
 			for (int32_t k = 0; k < 2; k++) {
 				// First anchor to find a kind wins it. The anchors are a few tiles apart and both
 				// scans rank by the same penalised distance, so there is nothing to gain from
@@ -130,17 +143,13 @@ const ShrineMemo& BotEngine::shrineMemoForTown(uint32_t townId) {
 					memo.found[k] = true;
 				}
 			}
-			if (memo.found[0] && memo.found[1]) break;
+			if (memo.found[0] && memo.found[1]) {
+				break;
+			}
 		}
 	}
 
-	g_logger().info("[SHRINE_SCAN] town={} reward={} imbuing={} in {} ms",
-		townId,
-		memo.found[0] ? fmt::format("({},{},{})", memo.spot[0].shrine.x, memo.spot[0].shrine.y,
-			memo.spot[0].shrine.z) : "none",
-		memo.found[1] ? fmt::format("({},{},{})", memo.spot[1].shrine.x, memo.spot[1].shrine.y,
-			memo.spot[1].shrine.z) : "none",
-		botMonoMs() - t0);
+	g_logger().info("[SHRINE_SCAN] town={} reward={} imbuing={} in {} ms", townId, memo.found[0] ? fmt::format("({},{},{})", memo.spot[0].shrine.x, memo.spot[0].shrine.y, memo.spot[0].shrine.z) : "none", memo.found[1] ? fmt::format("({},{},{})", memo.spot[1].shrine.x, memo.spot[1].shrine.y, memo.spot[1].shrine.z) : "none", botMonoMs() - t0);
 
 	return s_shrineMemo[townId] = memo;
 }
@@ -151,23 +160,20 @@ const ShrineMemo& BotEngine::shrineMemoForTown(uint32_t townId) {
 // standing TWO tiles from a shrine was sent 21 tiles across Thais to the temple one, because the
 // shrine it was next to sits 22 tiles from the town anchor and therefore outside the memo's
 // radius. The requirement was always "the closest".
-void BotEngine::findLocalShrines(const BotState& bot, ShrineScanResult& out) const {
+void BotEngine::findLocalShrines(const BotState &bot, ShrineScanResult &out) const {
 	// Timed for the same reason as houseShrineStands: this is new per-gated-reroll work inside the
 	// per-bot tick, and "is it the P1 scan?" should be answerable from the journal rather than
 	// argued from dispatcher cycle lines.
 	const int64_t t0 = botMonoMs();
 	findNearbyShrines(bot.currentPos, SHRINE_LOCAL_RADIUS, out);
 	if (const int64_t dt = botMonoMs() - t0; dt > 20) {
-		g_logger().warn("[SHRINE_P1SCAN_SLOW] guid={} at=({},{},{}) radius={} {}ms",
-		                bot.guid, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z,
-		                SHRINE_LOCAL_RADIUS, dt);
+		g_logger().warn("[SHRINE_P1SCAN_SLOW] guid={} at=({},{},{}) radius={} {}ms", bot.guid, bot.currentPos.x, bot.currentPos.y, bot.currentPos.z, SHRINE_LOCAL_RADIUS, dt);
 	}
 }
 
 // Candidate for the POI roll. Commits NOTHING — claiming is selectNextPOI's job, so a candidate
 // that loses the weighted roll leaves nothing behind. Same discipline as pickHouseVisit.
-bool BotEngine::selectShrineSpot(const BotState& bot, uint8_t kind,
-                                 const ShrineScanResult& local, ShrineSpot& out) {
+bool BotEngine::selectShrineSpot(const BotState &bot, uint8_t kind, const ShrineScanResult &local, ShrineSpot &out) {
 	ShrineSpot spot;
 
 	if (local.found[kind - 1]) {
@@ -184,9 +190,13 @@ bool BotEngine::selectShrineSpot(const BotState& bot, uint8_t kind,
 		// home town said 15. There is deliberately NO home-town fallback either — a bot in Bounac
 		// must be told "no shrine here", never handed another town's answer.
 		const uint32_t townId = findNearestTown(bot.currentPos);
-		if (townId == 0) return false;
-		const ShrineMemo& memo = shrineMemoForTown(townId);
-		if (!memo.found[kind - 1]) return false;
+		if (townId == 0) {
+			return false;
+		}
+		const ShrineMemo &memo = shrineMemoForTown(townId);
+		if (!memo.found[kind - 1]) {
+			return false;
+		}
 		spot = memo.spot[kind - 1];
 	}
 
@@ -194,30 +204,39 @@ bool BotEngine::selectShrineSpot(const BotState& bot, uint8_t kind,
 	// inserts the POI name into visitedPOIs and self-suppresses for a generation, but the 240s
 	// stale-target teardown does NOT touch visitedPOIs, so without this a shrine that paths
 	// plausibly and never completes would be re-picked by the same bot indefinitely.
-	if (isShrineBlacklisted(bot.guid, spot.shrine)) return false;
+	if (isShrineBlacklisted(bot.guid, spot.shrine)) {
+		return false;
+	}
 
 	// The shrine is within ~15 of a town anchor, but the BOT can be arbitrarily far from that
 	// anchor while findNearestTown still returns the town. Without this the only bound on the walk
 	// is the 240s stale teardown — a self-limiting four-minute failure loop.
 	const int32_t cheb = std::max(
 		std::abs(static_cast<int32_t>(spot.stand.x) - static_cast<int32_t>(bot.currentPos.x)),
-		std::abs(static_cast<int32_t>(spot.stand.y) - static_cast<int32_t>(bot.currentPos.y)));
-	if (cheb > SHRINE_OFFER_MAX_CHEB) return false;
+		std::abs(static_cast<int32_t>(spot.stand.y) - static_cast<int32_t>(bot.currentPos.y))
+	);
+	if (cheb > SHRINE_OFFER_MAX_CHEB) {
+		return false;
+	}
 
 	if (shrineOccupantCount(spot.shrine, bot.guid)
-	        >= static_cast<uint32_t>(std::max(1, livenessCfg_.shrineMaxOccupants))) {
+	    >= static_cast<uint32_t>(std::max(1, livenessCfg_.shrineMaxOccupants))) {
 		return false;
 	}
 
 	// The memo holds furniture position only; walkability and occupancy are point-in-time facts
 	// and are re-checked live on every selection.
 	auto standTile = g_game().map.getTile(spot.stand);
-	if (!standTile || !standTile->getGround()) return false;
-	if (standTile->hasFlag(TILESTATE_BLOCKSOLID) || standTile->hasFlag(TILESTATE_FLOORCHANGE)
-	        || standTile->hasFlag(TILESTATE_TELEPORT)) {
+	if (!standTile || !standTile->getGround()) {
 		return false;
 	}
-	if (standTile->getTopCreature()) return false;
+	if (standTile->hasFlag(TILESTATE_BLOCKSOLID) || standTile->hasFlag(TILESTATE_FLOORCHANGE)
+	    || standTile->hasFlag(TILESTATE_TELEPORT)) {
+		return false;
+	}
+	if (standTile->getTopCreature()) {
+		return false;
+	}
 
 	out = spot;
 	return true;
@@ -231,12 +250,12 @@ bool BotEngine::selectShrineSpot(const BotState& bot, uint8_t kind,
 // still on its way, so the walk continues, and the settle deadline is armed on first contact with
 // the stand tile's neighbourhood rather than at walk start (the walk itself is already bounded by
 // the planner's own 240s stale-target budget).
-bool BotEngine::tryShrineArrival(BotState& bot) {
+bool BotEngine::tryShrineArrival(BotState &bot) {
 	auto it = s_shrineRuns.find(bot.guid);
 	if (it == s_shrineRuns.end() || it->second.phase != ShrinePhase::APPROACH) {
 		return false;
 	}
-	auto& run = it->second;
+	auto &run = it->second;
 
 	const bool onTile = bot.currentPos == run.stand;
 	if (!onTile) {
@@ -245,7 +264,8 @@ bool BotEngine::tryShrineArrival(BotState& bot) {
 		// lets the walk continue.
 		const int32_t cheb = std::max(
 			std::abs(static_cast<int32_t>(bot.currentPos.x) - static_cast<int32_t>(run.stand.x)),
-			std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(run.stand.y)));
+			std::abs(static_cast<int32_t>(bot.currentPos.y) - static_cast<int32_t>(run.stand.y))
+		);
 		if (run.settleUntil == 0 && cheb <= 3 && bot.currentPos.z == run.stand.z) {
 			run.settleUntil = OTSYS_TIME()
 				+ std::max(1, livenessCfg_.shrineSettleSec) * 1000LL;
@@ -275,10 +295,12 @@ bool BotEngine::tryShrineArrival(BotState& bot) {
 	return true;
 }
 
-void BotEngine::startShrineVisit(BotState& bot) {
+void BotEngine::startShrineVisit(BotState &bot) {
 	auto it = s_shrineRuns.find(bot.guid);
-	if (it == s_shrineRuns.end()) return;
-	auto& run = it->second;
+	if (it == s_shrineRuns.end()) {
+		return;
+	}
+	auto &run = it->second;
 	auto player = bot.getPlayer();
 
 	const int32_t lo = std::max(5, livenessCfg_.shrineIdleMinSec);
@@ -301,20 +323,21 @@ void BotEngine::startShrineVisit(BotState& bot) {
 	if (player) {
 		g_game().internalCreatureTurn(player, shrineFacingDir(run.stand, run.shrine));
 	}
-	castLog(bot, fmt::format("SHRINE: standing at the {} shrine for {}s",
-		run.kind == SHRINE_KIND_REWARD ? "reward" : "imbuing", secs));
-	g_logger().info("[SHRINE_VISIT_ARRIVE] guid={} kind={} shrine=({},{},{}) idle={}s",
-		bot.guid, run.kind == SHRINE_KIND_REWARD ? "reward" : "imbuing",
-		run.shrine.x, run.shrine.y, run.shrine.z, secs);
+	castLog(bot, fmt::format("SHRINE: standing at the {} shrine for {}s", run.kind == SHRINE_KIND_REWARD ? "reward" : "imbuing", secs));
+	g_logger().info("[SHRINE_VISIT_ARRIVE] guid={} kind={} shrine=({},{},{}) idle={}s", bot.guid, run.kind == SHRINE_KIND_REWARD ? "reward" : "imbuing", run.shrine.x, run.shrine.y, run.shrine.z, secs);
 }
 
 // true = consumed the tick. Called from doDwelling's early slot beside tickFishingRun and
 // tickHouseVisit, ahead of the unconditional early-returns below them.
-bool BotEngine::tickShrineVisit(BotState& bot) {
+bool BotEngine::tickShrineVisit(BotState &bot) {
 	auto it = s_shrineRuns.find(bot.guid);
-	if (it == s_shrineRuns.end()) return false;
-	auto& run = it->second;
-	if (run.phase != ShrinePhase::IDLE) return false; // APPROACH is a planner walk, not a dwell
+	if (it == s_shrineRuns.end()) {
+		return false;
+	}
+	auto &run = it->second;
+	if (run.phase != ShrinePhase::IDLE) {
+		return false; // APPROACH is a planner walk, not a dwell
+	}
 
 	const int64_t now = OTSYS_TIME();
 
@@ -341,7 +364,7 @@ bool BotEngine::tickShrineVisit(BotState& bot) {
 			// Mostly look back at the shrine; occasionally glance elsewhere. A bot frozen on one
 			// facing for four minutes reads as furniture itself.
 			static const Direction kDirs[4] = { DIRECTION_NORTH, DIRECTION_EAST,
-				DIRECTION_SOUTH, DIRECTION_WEST };
+				                                DIRECTION_SOUTH, DIRECTION_WEST };
 			const Direction dir = (uniform_random(1, 100) <= 70)
 				? shrineFacingDir(run.stand, run.shrine)
 				: kDirs[uniform_random(0, 3)];
@@ -354,7 +377,9 @@ bool BotEngine::tickShrineVisit(BotState& bot) {
 // Idempotent — every teardown site calls it unconditionally.
 void BotEngine::endShrineVisit(uint32_t guid, const char* reason) {
 	auto it = s_shrineRuns.find(guid);
-	if (it == s_shrineRuns.end()) return;
+	if (it == s_shrineRuns.end()) {
+		return;
+	}
 	const uint8_t kind = it->second.kind;
 	const Position shrine = it->second.shrine;
 	s_shrineRuns.erase(it);
@@ -364,15 +389,15 @@ void BotEngine::endShrineVisit(uint32_t guid, const char* reason) {
 	// Normalize the stretched dwellUntil back down. Nothing else would: virtualAdvanceDwelling is
 	// a pure timer, and bot_party.cpp's recruitment snapshot copies dwellUntil verbatim, so a
 	// value left at run.until + 5s would strand the bot for the rest of the window doing nothing.
-	for (auto& bot : bots_) {
-		if (bot.guid != guid) continue;
+	for (auto &bot : bots_) {
+		if (bot.guid != guid) {
+			continue;
+		}
 		bot.dwellUntil = OTSYS_TIME() + uniform_random(3, 8) * 1000LL;
 		break;
 	}
 
-	g_logger().info("[SHRINE_VISIT_END] guid={} kind={} shrine=({},{},{}) reason={}",
-		guid, kind == SHRINE_KIND_REWARD ? "reward" : "imbuing",
-		shrine.x, shrine.y, shrine.z, reason);
+	g_logger().info("[SHRINE_VISIT_END] guid={} kind={} shrine=({},{},{}) reason={}", guid, kind == SHRINE_KIND_REWARD ? "reward" : "imbuing", shrine.x, shrine.y, shrine.z, reason);
 }
 
 // ---------------------------------------------------------------------------
@@ -382,23 +407,29 @@ void BotEngine::endShrineVisit(uint32_t guid, const char* reason) {
 // `/cavebot <bot> shrine [reward|imbuing]` — force a visit now, bypassing botShrineVisitPct and
 // the TABLE B roll. Mirrors `/cavebot <bot> fish` and `/cavebot <bot> house`: the walk has no
 // currentPOI, which is exactly why tryShrineArrival is gated on the run instead.
-std::string BotEngine::forceShrineVisit(BotState& bot, const std::string& arg) {
+std::string BotEngine::forceShrineVisit(BotState &bot, const std::string &arg) {
 	std::string which = arg;
 	std::transform(which.begin(), which.end(), which.begin(), ::tolower);
 
 	uint8_t kind = 0;
-	if (which.empty() || which == "reward") kind = SHRINE_KIND_REWARD;
-	else if (which == "imbuing" || which == "imbue") kind = SHRINE_KIND_IMBUING;
-	else return "usage: shrine [reward|imbuing]";
+	if (which.empty() || which == "reward") {
+		kind = SHRINE_KIND_REWARD;
+	} else if (which == "imbuing" || which == "imbue") {
+		kind = SHRINE_KIND_IMBUING;
+	} else {
+		return "usage: shrine [reward|imbuing]";
+	}
 
-	if (bot.hibernated) return "bot is hibernated — wake it first";
+	if (bot.hibernated) {
+		return "bot is hibernated — wake it first";
+	}
 	// A stopped bot skips the whole AI state machine (`if (bot.aiPaused) continue;`), so it can
 	// never execute a walk. Reporting "walking to X" at it is a lie that costs an operator a real
 	// debugging session: it looks exactly like a targeting bug, because the target IS printed and
 	// the bot then stands still. Refuse instead.
 	if (bot.aiPaused) {
 		return "bot is STOPPED (aiPaused) — it cannot walk anywhere until `resume`. "
-		       "Run `/cavebot <bot> resume` first.";
+			   "Run `/cavebot <bot> resume` first.";
 	}
 
 	// A forced visit clears this bot's blacklist first: the operator asking for a specific shrine
@@ -423,10 +454,11 @@ std::string BotEngine::forceShrineVisit(BotState& bot, const std::string& arg) {
 	// Filled by either the boxed-in detection or a house refusal; appended to whatever this
 	// command ends up answering.
 	std::string blockedNote;
-	auto chebFromBot = [&](const Position& p) {
+	auto chebFromBot = [&](const Position &p) {
 		return std::max(
 			std::abs(static_cast<int32_t>(p.x) - static_cast<int32_t>(bot.currentPos.x)),
-			std::abs(static_cast<int32_t>(p.y) - static_cast<int32_t>(bot.currentPos.y)));
+			std::abs(static_cast<int32_t>(p.y) - static_cast<int32_t>(bot.currentPos.y))
+		);
 	};
 	if (localShrines.houseFound[kind - 1]) {
 		const int32_t houseDist = chebFromBot(localShrines.houseSpot[kind - 1].stand);
@@ -436,32 +468,28 @@ std::string BotEngine::forceShrineVisit(BotState& bot, const std::string& arg) {
 			&& chebFromBot(localShrines.spot[kind - 1].stand) <= houseDist;
 		if (!plainCloser) {
 			const uint32_t hid = localShrines.houseId[kind - 1];
-			const Position& sh = localShrines.houseSpot[kind - 1].shrine;
+			const Position &sh = localShrines.houseSpot[kind - 1].shrine;
 			// The EXPLICIT house id, never the mode-only form: `house shrine` searches the town
 			// for any qualifying house, which on another day is a different house than the one
 			// two tiles away. Delegating hands over claims and occupancy wholesale, so nothing is
 			// claimed here.
-			const std::string houseMsg = forceHouseVisit(bot, fmt::format("{} shrine {}", hid,
-				kind == SHRINE_KIND_REWARD ? "reward" : "imbuing"));
+			const std::string houseMsg = forceHouseVisit(bot, fmt::format("{} shrine {}", hid, kind == SHRINE_KIND_REWARD ? "reward" : "imbuing"));
 			// forceHouseVisit answers with "House visit:" only on success; anything else is a
 			// refusal (not bot-owned, at botHouseMaxOccupants, boxed in). Fall back to the nearest
 			// non-house shrine and SAY WHY, rather than erroring out on a command that has a
 			// perfectly good second answer.
 			if (houseMsg.rfind("House visit:", 0) == 0) {
 				return fmt::format("that {} shrine at ({},{},{}) is inside house {} — starting a "
-					"house visit instead, which owns the door and the claims. {}",
-					kind == SHRINE_KIND_REWARD ? "reward" : "imbuing",
-					sh.x, sh.y, sh.z, hid, houseMsg);
+				                   "house visit instead, which owns the door and the claims. {}",
+				                   kind == SHRINE_KIND_REWARD ? "reward" : "imbuing", sh.x, sh.y, sh.z, hid, houseMsg);
 			}
 			// Surface it in the RETURN value as well as castLog: castLog reaches cast viewers and
 			// verboseLog bots only, so an operator running this over the command queue saw a
 			// silent 30-tile walk to the temple with no hint that a nearer shrine had been tried
 			// and rejected.
 			blockedNote = fmt::format(" NOTE: there IS a {} shrine at ({},{},{}) in house {}, {} "
-				"tiles away, but it could not be used: {}",
-				kind == SHRINE_KIND_REWARD ? "reward" : "imbuing",
-				sh.x, sh.y, sh.z, hid, chebFromBot(localShrines.houseSpot[kind - 1].stand),
-				houseMsg);
+			                          "tiles away, but it could not be used: {}",
+			                          kind == SHRINE_KIND_REWARD ? "reward" : "imbuing", sh.x, sh.y, sh.z, hid, chebFromBot(localShrines.houseSpot[kind - 1].stand), houseMsg);
 			castLog(bot, fmt::format("SHRINE: house {} refused ({}), falling back", hid, houseMsg));
 		}
 	}
@@ -474,26 +502,25 @@ std::string BotEngine::forceShrineVisit(BotState& bot, const std::string& arg) {
 	// shrine the operator can SEE was never a candidate at all. Reporting only the first one names
 	// a shrine across the street while the one they are standing beside goes unexplained.
 	if (localShrines.blockedFound[kind - 1]) {
-		const Position& b = localShrines.blockedPos[kind - 1];
+		const Position &b = localShrines.blockedPos[kind - 1];
 		blockedNote += fmt::format(" NOTE: a {} shrine at ({},{},{}), {} tiles away, is BOXED IN — "
-			"all four of its cardinal tiles are blocked by wall or furniture, so no bot can stand "
-			"facing it.",
-			kind == SHRINE_KIND_REWARD ? "reward" : "imbuing", b.x, b.y, b.z, chebFromBot(b));
+		                           "all four of its cardinal tiles are blocked by wall or furniture, so no bot can stand "
+		                           "facing it.",
+		                           kind == SHRINE_KIND_REWARD ? "reward" : "imbuing", b.x, b.y, b.z, chebFromBot(b));
 	}
 
 	ShrineSpot spot;
 	if (!selectShrineSpot(bot, kind, localShrines, spot)) {
 		const uint32_t townId = findNearestTown(bot.currentPos);
-		const ShrineMemo& memo = shrineMemoForTown(townId);
+		const ShrineMemo &memo = shrineMemoForTown(townId);
 		return fmt::format("no {} shrine available (town={} scanned={} found={} — "
-			"try `/cavebot shrines` for the full picture).{}",
-			kind == SHRINE_KIND_REWARD ? "reward" : "imbuing", townId,
-			memo.scanned ? "yes" : "no", memo.found[kind - 1] ? "yes" : "no", blockedNote);
+		                   "try `/cavebot shrines` for the full picture).{}",
+		                   kind == SHRINE_KIND_REWARD ? "reward" : "imbuing", townId, memo.scanned ? "yes" : "no", memo.found[kind - 1] ? "yes" : "no", blockedNote);
 	}
 
 	claimShrineSpot(bot.guid, kind, spot);
 	s_shrineRuns[bot.guid] = ShrineRun { spot.shrine, spot.stand, kind,
-		ShrinePhase::APPROACH, 0, 0, 0 };
+		                                 ShrinePhase::APPROACH, 0, 0, 0 };
 
 	bot.walkTarget = spot.stand;
 	bot.hasWalkTarget = true;
@@ -506,34 +533,32 @@ std::string BotEngine::forceShrineVisit(BotState& bot, const std::string& arg) {
 	// open — the same reason the NPC/water/house targets take the scoped planner.
 	s_plannerWalk[bot.guid] = bot.walkTarget;
 
-	g_logger().info("[SHRINE_VISIT_START] guid={} kind={} shrine=({},{},{}) stand=({},{},{}) forced",
-		bot.guid, kind == SHRINE_KIND_REWARD ? "reward" : "imbuing",
-		spot.shrine.x, spot.shrine.y, spot.shrine.z, spot.stand.x, spot.stand.y, spot.stand.z);
+	g_logger().info("[SHRINE_VISIT_START] guid={} kind={} shrine=({},{},{}) stand=({},{},{}) forced", bot.guid, kind == SHRINE_KIND_REWARD ? "reward" : "imbuing", spot.shrine.x, spot.shrine.y, spot.shrine.z, spot.stand.x, spot.stand.y, spot.stand.z);
 
-	return fmt::format("walking to the {} shrine at ({},{},{}), standing on ({},{},{}) — dist {}{}",
-		kind == SHRINE_KIND_REWARD ? "reward" : "imbuing",
-		spot.shrine.x, spot.shrine.y, spot.shrine.z,
-		spot.stand.x, spot.stand.y, spot.stand.z,
-		std::max(std::abs(static_cast<int32_t>(spot.stand.x) - static_cast<int32_t>(bot.currentPos.x)),
-		         std::abs(static_cast<int32_t>(spot.stand.y) - static_cast<int32_t>(bot.currentPos.y))),
-		blockedNote);
+	return fmt::format("walking to the {} shrine at ({},{},{}), standing on ({},{},{}) — dist {}{}", kind == SHRINE_KIND_REWARD ? "reward" : "imbuing", spot.shrine.x, spot.shrine.y, spot.shrine.z, spot.stand.x, spot.stand.y, spot.stand.z, std::max(std::abs(static_cast<int32_t>(spot.stand.x) - static_cast<int32_t>(bot.currentPos.x)), std::abs(static_cast<int32_t>(spot.stand.y) - static_cast<int32_t>(bot.currentPos.y))), blockedNote);
 }
 
 // `/cavebot shrines [<townId>]` — FORCE-FILL every town's memo and dump it, so the whole picture
 // is one command rather than something that accretes as bots happen to visit towns. This is what
 // gets diffed against the offline OTBM scan.
-std::string BotEngine::describeShrines(const std::string& arg) {
+std::string BotEngine::describeShrines(const std::string &arg) {
 	std::string out = "Shrines (runtime scan, radius " + std::to_string(SHRINE_SCAN_RADIUS)
 		+ ", z+-1, both town anchors merged)\n";
 
 	uint32_t onlyTown = 0;
 	if (!arg.empty()) {
-		try { onlyTown = static_cast<uint32_t>(std::stoul(arg)); } catch (...) { onlyTown = 0; }
+		try {
+			onlyTown = static_cast<uint32_t>(std::stoul(arg));
+		} catch (...) {
+			onlyTown = 0;
+		}
 	}
 
 	std::vector<uint32_t> towns;
-	for (const auto& [townId, pois] : getCityPOIs()) {
-		if (onlyTown != 0 && townId != onlyTown) continue;
+	for (const auto &[townId, pois] : getCityPOIs()) {
+		if (onlyTown != 0 && townId != onlyTown) {
+			continue;
+		}
 		(void)pois;
 		towns.push_back(townId);
 	}
@@ -541,7 +566,7 @@ std::string BotEngine::describeShrines(const std::string& arg) {
 
 	uint32_t haveReward = 0, haveImbuing = 0;
 	for (uint32_t townId : towns) {
-		const ShrineMemo& memo = shrineMemoForTown(townId);
+		const ShrineMemo &memo = shrineMemoForTown(townId);
 		out += fmt::format("  town {:>3}: ", townId);
 		for (int32_t k = 0; k < 2; k++) {
 			const char* label = (k == 0) ? "reward" : "imbuing";
@@ -550,16 +575,13 @@ std::string BotEngine::describeShrines(const std::string& arg) {
 				continue;
 			}
 			(k == 0 ? haveReward : haveImbuing)++;
-			const auto& s = memo.spot[k];
+			const auto &s = memo.spot[k];
 			const uint32_t occ = shrineOccupantCount(s.shrine, 0);
-			out += fmt::format("{}=({},{},{})/stand({},{},{})/occ{}  ",
-				label, s.shrine.x, s.shrine.y, s.shrine.z,
-				s.stand.x, s.stand.y, s.stand.z, occ);
+			out += fmt::format("{}=({},{},{})/stand({},{},{})/occ{}  ", label, s.shrine.x, s.shrine.y, s.shrine.z, s.stand.x, s.stand.y, s.stand.z, occ);
 		}
 		out += "\n";
 	}
-	out += fmt::format("  -- {} towns: {} with a reward shrine, {} with an imbuing shrine.\n",
-		towns.size(), haveReward, haveImbuing);
+	out += fmt::format("  -- {} towns: {} with a reward shrine, {} with an imbuing shrine.\n", towns.size(), haveReward, haveImbuing);
 	out += fmt::format("  -- active visits: {}\n", s_shrineRuns.size());
 	return out;
 }

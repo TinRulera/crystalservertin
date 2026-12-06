@@ -130,10 +130,18 @@ public:
 
 	void castViewerLogin(const std::string &characterName);
 	void sendCastViewerInit();
-	size_t getKnownCreatureCount() const { return knownCreatureSet.size(); }
-	uint64_t getCastPacketsSent() const { return m_castPacketsSent; }
-	uint32_t getCastViewerNumber() const { return m_castViewerNumber; }
-	std::string getCastViewerName() const { return "Viewer-" + std::to_string(m_castViewerNumber); }
+	size_t getKnownCreatureCount() const {
+		return knownCreatureSet.size();
+	}
+	uint64_t getCastPacketsSent() const {
+		return m_castPacketsSent;
+	}
+	uint32_t getCastViewerNumber() const {
+		return m_castViewerNumber;
+	}
+	std::string getCastViewerName() const {
+		return "Viewer-" + std::to_string(m_castViewerNumber);
+	}
 
 private:
 	ProtocolGame_ptr getThis() {
