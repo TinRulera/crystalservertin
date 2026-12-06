@@ -69,6 +69,9 @@
 #include <numeric> // std::iota (PERF_INVESTIGATION_2026-05-24 Phase B union-find)
 #include <fstream>
 #include <regex>
+#ifdef _WIN32
+#include <windows.h> // GetThreadTimes for CPU-time telemetry
+#endif
 #include <chrono> // botMonoMs (JITTER FIX 2026-06-10)
 
 // JITTER FIX 2026-06-10: OTSYS_TIME() returns a value cached once per dispatcher
@@ -837,12 +840,23 @@ static inline uint64_t botMonoUs() {
 // would fold in the DB task pool, network threads and async workers, contaminating body_cpu with
 // unrelated work and destroying exactly the discrimination above.
 static inline uint64_t botThreadCpuUs() {
+#ifdef _WIN32
+	FILETIME creation {}, exit {}, kernel {}, user {};
+	if (!GetThreadTimes(GetCurrentThread(), &creation, &exit, &kernel, &user)) {
+		return 0;
+	}
+	auto toTicks = [](const FILETIME &ft) -> uint64_t {
+		return (static_cast<uint64_t>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
+	};
+	return (toTicks(kernel) + toTicks(user)) / 10ULL; // 100ns to microseconds
+#else
 	timespec ts {};
 	if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) != 0) {
 		return 0;
 	}
 	return static_cast<uint64_t>(ts.tv_sec) * 1000000ULL
 		+ static_cast<uint64_t>(ts.tv_nsec) / 1000ULL;
+#endif
 }
 
 // ---- Tick deadline for tier 3-5 work (operator priority order) ----
