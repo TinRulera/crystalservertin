@@ -9,18 +9,22 @@
 #include "lib/logging/logger.hpp"
 
 #ifdef _WIN32
+extern "C" IBotEngine* createBotEngine();
+extern "C" void destroyBotEngine(IBotEngine*);
 	#include <windows.h>
 namespace {
 	constexpr int RTLD_NOW = 0;
 	constexpr int RTLD_LOCAL = 0;
-	void* dlopen(const char* path, int) {
-		return reinterpret_cast<void*>(LoadLibraryA(path));
+	void* dlopen(const char*, int) {
+		return reinterpret_cast<void*>(1);
 	}
 	void* dlsym(void* handle, const char* name) {
-		return reinterpret_cast<void*>(GetProcAddress(reinterpret_cast<HMODULE>(handle), name));
+		if (std::string_view(name) == "createBotEngine") return reinterpret_cast<void*>(&createBotEngine);
+		if (std::string_view(name) == "destroyBotEngine") return reinterpret_cast<void*>(&destroyBotEngine);
+		return nullptr;
 	}
 	int dlclose(void* handle) {
-		return FreeLibrary(reinterpret_cast<HMODULE>(handle)) ? 0 : -1;
+		return 0;
 	}
 	std::string dlerror() {
 		return std::to_string(GetLastError());
@@ -30,6 +34,7 @@ namespace {
 	#include <dlfcn.h>
 #endif
 #include <filesystem>
+#include <string_view>
 #include <chrono>
 
 BotEngineLoader &BotEngineLoader::getInstance() {
@@ -75,11 +80,19 @@ bool BotEngineLoader::load(const std::string &soPath) {
 		return false;
 	}
 
+	#ifdef _WIN32
+	g_logger().info("[BotEngineLoader] Built-in Windows bot engine loaded successfully");
+#else
 	g_logger().info("[BotEngineLoader] Loaded {} successfully", soPath);
+#endif
 	return true;
 }
 
 bool BotEngineLoader::reload() {
+#ifdef _WIN32
+	unload();
+	return load(); // Restart engine state; binary updates require restarting the server.
+#else
 	if (soPath_.empty()) {
 		return load();
 	}
@@ -146,6 +159,7 @@ bool BotEngineLoader::reload() {
 		loadedCopyPath_.clear();
 	}
 	return ok;
+#endif
 }
 
 IBotEngine &BotEngineLoader::getEngine() {
