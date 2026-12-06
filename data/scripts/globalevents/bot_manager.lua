@@ -20,10 +20,12 @@ function botStartup.onStartup()
 		logger.warn("[BotManager] MASTER_DISABLE=true — bot startup skipped (lag-investigation Test 1)")
 		return true
 	end
-	logger.info("[BotManager] Starting bot system...")
+	local worldId = Game.getBotWorldId()
+	logger.info("[BotManager] Starting bot system for world " .. worldId)
 
 	-- Clear stale cast_broadcasters from previous run/crash
-	db.query("DELETE FROM `cast_broadcasters`")
+	-- CAST cleanup must be scoped by character ownership; never clear other worlds.
+	-- Leave stale broadcaster cleanup to the CAST lifecycle.
 
 	-- BOT_LIVENESS_PACK Phase C.1: visual-identity reroll. Every server restart
 	-- shuffles each bot's looktype + addons + colors + mount + mount colors.
@@ -49,7 +51,7 @@ function botStartup.onStartup()
 			) s ON p.id = s.player_id AND s.rn = 1
 			   SET p.looktype = FLOOR(s.value / 65536),
 			       p.lookaddons = FLOOR(RAND() * 4)
-			 WHERE p.account_id = ]] .. BOT_CONFIG.BOT_ACCOUNT_ID)
+			 WHERE p.account_id = ]] .. BOT_CONFIG.BOT_ACCOUNT_ID .. " AND p.world_id = " .. worldId)
 		-- 2. Randomize the four outfit-color bytes + four mount-color bytes (palette 0..132).
 		db.query([[
 			UPDATE players SET
@@ -61,14 +63,14 @@ function botStartup.onStartup()
 			  lookmountfeet = FLOOR(RAND() * 133),
 			  lookmounthead = FLOOR(RAND() * 133),
 			  lookmountlegs = FLOOR(RAND() * 133)
-			WHERE account_id = ]] .. BOT_CONFIG.BOT_ACCOUNT_ID)
+			WHERE account_id = ]] .. BOT_CONFIG.BOT_ACCOUNT_ID .. " AND world_id = " .. worldId)
 		-- 3. Pick a random mount id 1..235 as the current mount. mountChancePct (in
 		--    bot_engine.cpp activateBot) decides whether the bot is actually mounted.
 		db.query([[
 			UPDATE player_storage ps
 			INNER JOIN players p ON p.id = ps.player_id
 			   SET ps.value = FLOOR(1 + RAND() * 235)
-			 WHERE p.account_id = ]] .. BOT_CONFIG.BOT_ACCOUNT_ID .. [[
+			 WHERE p.account_id = ]] .. BOT_CONFIG.BOT_ACCOUNT_ID .. " AND p.world_id = " .. worldId .. [[
 			   AND ps.`key` = 10002011]])
 		logger.info("[BotManager] Visual identity reroll complete.")
 	end
@@ -88,13 +90,13 @@ function botStartup.onStartup()
 		logger.warn("[BotManager] No valid town temple found; bot startup skipped")
 		return true
 	end
-	local pending = db.storeQuery("SELECT id FROM players WHERE account_id = " .. BOT_CONFIG.BOT_ACCOUNT_ID .. " AND deletion=0 AND posx=0 AND posy=0 AND posz=0 ORDER BY id")
+	local pending = db.storeQuery("SELECT id FROM players WHERE account_id = " .. BOT_CONFIG.BOT_ACCOUNT_ID .. " AND world_id=" .. worldId .. " AND deletion=0 AND posx=0 AND posy=0 AND posz=0 ORDER BY id")
 	if pending then
 		local index = 0
 		repeat
 			local town = validTowns[index % #validTowns + 1]
 			local pos = town:getTemplePosition()
-			if not db.query(string.format("UPDATE players SET town_id=%d,posx=%d,posy=%d,posz=%d WHERE id=%d AND account_id=%d", town:getId(), pos.x, pos.y, pos.z, Result.getNumber(pending, "id"), BOT_CONFIG.BOT_ACCOUNT_ID)) then
+			if not db.query(string.format("UPDATE players SET town_id=%d,posx=%d,posy=%d,posz=%d WHERE id=%d AND account_id=%d AND world_id=%d", town:getId(), pos.x, pos.y, pos.z, Result.getNumber(pending, "id"), BOT_CONFIG.BOT_ACCOUNT_ID, worldId)) then
 				Result.free(pending)
 				logger.warn("[BotManager] Could not assign bot temple; startup skipped")
 				return true
@@ -110,7 +112,7 @@ function botStartup.onStartup()
 	-- Query all bot characters ordered by id ASC (= level ASC, since bots are seeded sorted by level).
 	-- We fetch all then stratify in Lua so any TARGET_ONLINE < total still covers the full
 	-- level/vocation range (otherwise LIMIT N would clip to the lowest-level slice).
-	local query = "SELECT `id`, `name` FROM `players` WHERE `account_id` = " .. BOT_CONFIG.BOT_ACCOUNT_ID .. " AND `deletion` = 0 ORDER BY `id` ASC"
+	local query = "SELECT `id`, `name` FROM `players` WHERE `account_id` = " .. BOT_CONFIG.BOT_ACCOUNT_ID .. " AND `world_id` = " .. worldId .. " AND `deletion` = 0 ORDER BY `id` ASC"
 
 	local resultId = db.storeQuery(query)
 
@@ -232,12 +234,12 @@ function botStartup.onStartup()
 					end
 					if #botGuids > 0 then
 						local guidList = table.concat(botGuids, ",")
-						db.botAsyncQuery(string.format("DELETE FROM `players_online` WHERE `player_id` IN (SELECT `id` FROM `players` WHERE `account_id` = 65000) AND `player_id` NOT IN (%s)", guidList))
+						db.botAsyncQuery(string.format("DELETE FROM `players_online` WHERE `world_id` = %d AND `player_id` IN (SELECT `id` FROM `players` WHERE `account_id` = %d AND `world_id` = %d) AND `player_id` NOT IN (%s)", worldId, BOT_CONFIG.BOT_ACCOUNT_ID, worldId, guidList))
 						local valueRows = {}
 						for _, g in ipairs(botGuids) do
-							table.insert(valueRows, "(" .. g .. ")")
+							table.insert(valueRows, "(" .. g .. "," .. worldId .. ")")
 						end
-						db.botAsyncQuery("INSERT IGNORE INTO `players_online` (`player_id`) VALUES " .. table.concat(valueRows, ","))
+						db.botAsyncQuery("INSERT INTO `players_online` (`player_id`, `world_id`) VALUES " .. table.concat(valueRows, ",") .. " ON DUPLICATE KEY UPDATE world_id=VALUES(world_id)")
 						logger.info("[BotManager] Synced " .. #botGuids .. " bot rows to players_online (async)")
 					end
 				end
