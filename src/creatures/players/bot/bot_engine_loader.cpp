@@ -79,8 +79,8 @@ bool BotEngineLoader::load(const std::string &soPath) {
 
 bool BotEngineLoader::reload() {
 #ifdef _WIN32
-	unload();
-	return load(); // Restart engine state; binary updates require restarting the server.
+	g_logger().warn("[BotEngineLoader] Hot-reload is unavailable on Windows; restart the server to apply changes");
+	return false;
 #else
 	if (soPath_.empty()) {
 		return load();
