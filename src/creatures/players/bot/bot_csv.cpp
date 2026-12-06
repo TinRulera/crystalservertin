@@ -55,7 +55,7 @@ std::string botCsvFormatTs(int64_t msEpoch) {
 	}
 	const time_t secs = static_cast<time_t>(msEpoch / 1000);
 	struct tm tmBuf { };
-	#ifdef _WIN32
+#ifdef _WIN32
 	localtime_s(&tmBuf, &secs);
 #else
 	localtime_r(&secs, &tmBuf);
@@ -422,7 +422,7 @@ bool botCsvAtomicWrite(const std::string &path, const std::string &content, std:
 	// 1. write + fsync the temp file (same tmp-then-rename idiom as the z-graph cache
 	//    writer at bot_zgraph.cpp:1757-1761, plus fsync of file AND directory).
 	{
-		#ifdef _WIN32
+#ifdef _WIN32
 		const int fd = ::_open(tmp.c_str(), _O_WRONLY | _O_CREAT | _O_TRUNC | _O_BINARY, _S_IREAD | _S_IWRITE);
 #else
 		const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
@@ -433,14 +433,14 @@ bool botCsvAtomicWrite(const std::string &path, const std::string &content, std:
 		}
 		size_t off = 0;
 		while (off < content.size()) {
-			#ifdef _WIN32
+#ifdef _WIN32
 			const int w = ::_write(fd, content.data() + off, static_cast<unsigned int>(std::min<size_t>(content.size() - off, 1U << 20)));
 #else
 			const ssize_t w = ::write(fd, content.data() + off, content.size() - off);
 #endif
 			if (w <= 0) {
 				errOut = fmt::format("write('{}') failed: {}", tmp, strerror(errno));
-				#ifdef _WIN32
+#ifdef _WIN32
 			::_close(fd);
 #else
 			::close(fd);
@@ -449,21 +449,21 @@ bool botCsvAtomicWrite(const std::string &path, const std::string &content, std:
 			}
 			off += static_cast<size_t>(w);
 		}
-		#ifdef _WIN32
+#ifdef _WIN32
 		const int syncResult = ::_commit(fd);
 #else
 		const int syncResult = ::fsync(fd);
 #endif
 		if (syncResult != 0) {
 			errOut = fmt::format("fsync('{}') failed: {}", tmp, strerror(errno));
-			#ifdef _WIN32
+#ifdef _WIN32
 			::_close(fd);
 #else
 			::close(fd);
 #endif
 			return false;
 		}
-		#ifdef _WIN32
+#ifdef _WIN32
 			::_close(fd);
 #else
 			::close(fd);
@@ -478,7 +478,7 @@ bool botCsvAtomicWrite(const std::string &path, const std::string &content, std:
 	}
 
 	// 3. atomic replace + directory fsync so the rename itself is durable
-	#ifdef _WIN32
+#ifdef _WIN32
 	if (!MoveFileExA(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
 		ec = std::error_code(static_cast<int>(GetLastError()), std::system_category());
 	}
