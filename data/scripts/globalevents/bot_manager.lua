@@ -73,7 +73,38 @@ function botStartup.onStartup()
 		logger.info("[BotManager] Visual identity reroll complete.")
 	end
 
-	-- Ensure staging tile exists for brand-new bots that have no prior loginPosition
+	-- Resolve new bot spawn positions against the loaded map, not upstream coordinates.
+	local towns = Game.getTowns()
+	local validTowns = {}
+	for _, town in pairs(towns) do
+		local pos = town:getTemplePosition()
+		local tile = Tile(pos)
+		if tile and tile:getGround() then
+			validTowns[#validTowns + 1] = town
+		end
+	end
+	table.sort(validTowns, function(a, b) return a:getId() < b:getId() end)
+	if #validTowns == 0 then
+		logger.warn("[BotManager] No valid town temple found; bot startup skipped")
+		return true
+	end
+	local pending = db.storeQuery("SELECT id FROM players WHERE account_id = " .. BOT_CONFIG.BOT_ACCOUNT_ID .. " AND deletion=0 AND posx=0 AND posy=0 AND posz=0 ORDER BY id")
+	if pending then
+		local index = 0
+		repeat
+			local town = validTowns[index % #validTowns + 1]
+			local pos = town:getTemplePosition()
+			if not db.query(string.format("UPDATE players SET town_id=%d,posx=%d,posy=%d,posz=%d WHERE id=%d AND account_id=%d", town:getId(), pos.x, pos.y, pos.z, Result.getNumber(pending, "id"), BOT_CONFIG.BOT_ACCOUNT_ID)) then
+				Result.free(pending)
+				logger.warn("[BotManager] Could not assign bot temple; startup skipped")
+				return true
+			end
+			index = index + 1
+		until not Result.next(pending)
+		Result.free(pending)
+		logger.info("[BotManager] Assigned valid temple positions to " .. index .. " new bots")
+	end
+	-- Retain the legacy staging tile for other engine paths.
 	Game.createTile(Position(31970, 32283, 7), true)
 
 	-- Query all bot characters ordered by id ASC (= level ASC, since bots are seeded sorted by level).
