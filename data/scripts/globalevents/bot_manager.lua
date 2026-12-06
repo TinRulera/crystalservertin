@@ -194,13 +194,18 @@ function botStartup.onStartup()
 	-- Load bots with staggered timing to avoid startup spike (100ms per bot)
 	for i, name in ipairs(botNames) do
 		addEvent(function()
+			logger.info("[BotStartupTrace] before load: " .. name)
 			local player = Game.loadBotPlayer(name)
+			logger.info("[BotStartupTrace] after load: " .. name)
 			if player then
 				local guid = player:getGuid()
+				logger.info("[BotStartupTrace] GUID resolved: " .. tostring(guid))
 				BotPlayers[guid] = player
+				logger.info("[BotStartupTrace] cached: " .. name)
 
 				-- Register death handler
 				player:registerEvent("BotDeath")
+				logger.info("[BotStartupTrace] death event registered: " .. name)
 
 				-- Log every 10th bot
 				if i % 10 == 0 or i == #botNames then
@@ -470,6 +475,7 @@ function botStartup.onStartup()
 					end, 500)
 				end, 2000)
 			end
+			logger.info("[BotStartupTrace] callback completed: " .. name)
 		end, i * 100)
 	end
 
