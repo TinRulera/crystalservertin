@@ -1844,7 +1844,7 @@ ReturnValue Game::internalMoveCreature(const std::shared_ptr<Creature> &creature
 			    || safeZone(toTile->getZoneType()) || Combat::isProtected(owner, player)) {
 				return;
 			}
-			if (!owner->isInPvpSituationWith(player)) {
+			if (!owner->isInPvpSituationWith(player) || yellowTank) {
 				owner->onAttackedCreature(player);
 				player->onAttacked();
 			}
