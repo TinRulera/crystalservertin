@@ -80,18 +80,7 @@ bool WaitingList::clientLogin(const std::shared_ptr<Player> &player) const {
 	}
 
 	auto maxPlayers = static_cast<uint32_t>(g_configManager().getNumber(MAX_PLAYERS));
-	if (maxPlayers == 0) {
-		return true;
-	}
-
-	// Simulated players must not consume real client admission slots.
-	std::size_t realPlayersOnline = 0;
-	for (const auto &[id, onlinePlayer] : g_game().getPlayers()) {
-		if (onlinePlayer && !onlinePlayer->isBotPlayer()) {
-			++realPlayersOnline;
-		}
-	}
-	if (info->priorityWaitList.empty() && info->waitList.empty() && realPlayersOnline < maxPlayers) {
+	if (maxPlayers == 0 || (info->priorityWaitList.empty() && info->waitList.empty() && g_game().getPlayersOnline() < maxPlayers)) {
 		return true;
 	}
 
@@ -106,7 +95,7 @@ bool WaitingList::clientLogin(const std::shared_ptr<Player> &player) const {
 	}
 
 	const std::size_t slot = it->second.slot;
-	if ((realPlayersOnline + slot) <= maxPlayers) {
+	if ((g_game().getPlayersOnline() + slot) <= maxPlayers) {
 		// remove the entry from the list it was put in
 		auto &list = it->second.priority ? info->priorityWaitList : info->waitList;
 		list.erase(it->second.entry);

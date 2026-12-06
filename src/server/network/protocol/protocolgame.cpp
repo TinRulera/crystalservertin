@@ -677,7 +677,6 @@ void ProtocolGame::release() {
 }
 
 void ProtocolGame::login(const std::string &name, uint32_t accountId, OperatingSystem_t operatingSystem) {
-	g_logger().info("[GameLoginTrace] dispatcher entered for {}", name);
 	// OTCV8 features
 	if (otclientV8 > 0) {
 		sendFeatures();
@@ -736,7 +735,6 @@ void ProtocolGame::login(const std::string &name, uint32_t accountId, OperatingS
 			uint32_t ip = player->getIP();
 			std::vector<std::shared_ptr<Player>> playersByIP = g_game().getPlayersByIP(ip);
 			uint32_t maxConnections = static_cast<uint32_t>(g_configManager().getNumber(MAX_IP_CONNECTIONS));
-			std::erase_if(playersByIP, [](const auto &p) { return !p || p->isBotPlayer(); });
 			if ((playersByIP.size() + 1) > maxConnections) {
 				std::stringstream maxConnectMsg;
 				maxConnectMsg << "You have been disconnected. The maximum number of connections allowed per IP is " << maxConnections << ".";
@@ -795,15 +793,11 @@ void ProtocolGame::login(const std::string &name, uint32_t accountId, OperatingS
 			disconnect();
 			return;
 		}
-
-		g_logger().info("[GameLoginTrace] admission passed for {}", name);
 		if (!IOLoginData::loadPlayerById(player, player->getGUID(), false)) {
 			disconnectClient("Your character could not be loaded.");
 			g_logger().warn("Player {} could not be loaded", player->getName());
 			return;
 		}
-
-		g_logger().info("[GameLoginTrace] database load passed for {}", name);
 		player->setOperatingSystem(operatingSystem);
 
 		const auto tile = g_game().map.getOrCreateTile(player->getLoginPosition());
@@ -822,8 +816,6 @@ void ProtocolGame::login(const std::string &name, uint32_t accountId, OperatingS
 				return;
 			}
 		}
-
-		g_logger().info("[GameLoginTrace] placing {}", name);
 		if (!g_game().placeCreature(player, player->getLoginPosition()) && !g_game().placeCreature(player, player->getTemplePosition(), false, true)) {
 			disconnectClient("Temple position is wrong. Please, contact the administrator.");
 			g_logger().warn("Player {} temple position is wrong", player->getName());
@@ -833,13 +825,10 @@ void ProtocolGame::login(const std::string &name, uint32_t accountId, OperatingS
 		player->lastIP = player->getIP();
 		player->lastLoad = OTSYS_TIME();
 		player->lastLoginSaved = std::max<time_t>(time(nullptr), player->lastLoginSaved + 1);
-
-		g_logger().info("[GameLoginTrace] placement passed for {}", name);
 		// Check and distribute weekly task rewards if the reset period has passed
 		g_ioweeklytasks().checkWeeklyRewardsOnLogin(player);
 
 		acceptPackets = true;
-		g_logger().info("[GameLoginTrace] packets enabled for {}", name);
 	} else {
 		if (eventConnect != 0 || !g_configManager().getBoolean(REPLACE_KICK_ON_LOGIN)) {
 			// Already trying to connect
@@ -940,7 +929,6 @@ void ProtocolGame::logout(bool displayEffect, bool forced) {
 }
 
 void ProtocolGame::onRecvFirstMessage(NetworkMessage &msg) {
-	g_logger().info("[GameLoginTrace] first game packet received");
 	if (g_game().getGameState() == GAME_STATE_SHUTDOWN) {
 		disconnect();
 		return;
@@ -1094,8 +1082,6 @@ void ProtocolGame::onRecvFirstMessage(NetworkMessage &msg) {
 		disconnectClient(ss.str(), DisconnectClient_t::Default);
 		return;
 	}
-
-	g_logger().info("[GameLoginTrace] authentication passed for {}", characterName);
 	// Kick the previous session only after the challenge and the credentials were verified
 	const auto &onlinePlayer = g_game().getPlayerByName(characterName);
 	const auto &foundPlayer = !onlinePlayer ? g_game().getDeadPlayer(characterName) : onlinePlayer;
@@ -1112,8 +1098,6 @@ void ProtocolGame::onRecvFirstMessage(NetworkMessage &msg) {
 
 		foundPlayer->client->disconnectClient(message, DisconnectClient_t::Notice);
 	}
-
-	g_logger().info("[GameLoginTrace] queueing dispatcher login for {}", characterName);
 	g_dispatcher().addEvent([self = getThis(), characterName, accountId, operatingSystem] { self->login(characterName, accountId, operatingSystem); }, __FUNCTION__);
 }
 
