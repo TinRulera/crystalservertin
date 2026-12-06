@@ -1147,6 +1147,13 @@ function BotSystem.executeReload(opts)
 		logger.info("[reload:{}] {}", source, msg)
 	end
 
+	-- Windows embeds the engine; never deactivate bots for an unsupported hot reload.
+	if package.config:sub(1, 1) == "\\" then
+		local message = "Hot-reload is unavailable on Windows; restart the server to apply changes."
+		emit(message)
+		return { ok = false, message = message, lines = lines }
+	end
+
 	if BotSystem._reloadInProgress then
 		emit("reload already in progress — ignoring concurrent request")
 		return { ok = false, message = "reload already in progress", lines = lines }
