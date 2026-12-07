@@ -8522,7 +8522,7 @@ void ProtocolGame::sendAddCreature(const std::shared_ptr<Creature> &creature, co
 	}
 
 	if (creature != player) {
-		if (stackpos >= 10) {
+		if (stackpos < 0 || stackpos >= 10) {
 			return;
 		}
 
@@ -9630,7 +9630,8 @@ void ProtocolGame::AddCreature(NetworkMessage &msg, const std::shared_ptr<Creatu
 
 	if (!oldProtocol && creatureType == CREATURETYPE_PLAYER) {
 		if (std::shared_ptr<Player> otherCreature = creature->getPlayer()) {
-			msg.addByte(otherCreature->getVocation()->getClientId());
+			const auto vocation = otherCreature->getVocation();
+			msg.addByte(vocation ? vocation->getClientId() : 0);
 		} else {
 			msg.addByte(0);
 		}
