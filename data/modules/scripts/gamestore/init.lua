@@ -227,14 +227,10 @@ end
 
 function GameStore.fuzzySearchOffer(searchString)
 	local results = {}
-	if type(searchString) ~= "string" then
-		return results
-	end
-	local needle = searchString:sub(1, 255):lower()
 	for i, category in ipairs(GameStore.Categories) do
 		if category.offers then
 			for j, offer in ipairs(category.offers) do
-				if offer.name:lower():find(needle, 1, true) then
+				if string.match(offer.name:lower(), searchString:lower()) then
 					table.insert(results, offer)
 				end
 			end
@@ -401,7 +397,7 @@ function parseRequestStoreOffers(playerId, msg)
 			addPlayerEvent(sendShowStoreOffers, 50, playerId, category, offerId)
 		end
 	elseif actionType == GameStore.ActionType.OPEN_SEARCH then
-		local searchString = msg:getString():sub(1, 255)
+		local searchString = msg:getString()
 		local results = GameStore.fuzzySearchOffer(searchString)
 		if not results or #results == 0 then
 			return addPlayerEvent(sendStoreError, 250, playerId, GameStore.StoreErrors.STORE_ERROR_INFORMATION, 'No results found for "' .. searchString .. '".')
@@ -477,12 +473,6 @@ function parseBuyStoreOffer(playerId, msg)
 		)
 	then
 		return queueSendStoreAlertToUser("This offer is unavailable [1]", 350, playerId, GameStore.StoreErrors.STORE_ERROR_INFORMATION)
-	end
-
-	local canBuy = player:canBuyOffer(offer)
-	if canBuy.disabled == 1 then
-		local reason = canBuy.disabledReason ~= "" and canBuy.disabledReason or "This offer is unavailable [3]"
-		return queueSendStoreAlertToUser(reason, 350, playerId, GameStore.StoreErrors.STORE_ERROR_INFORMATION)
 	end
 
 	-- At this point the purchase is assumed to be formatted correctly
@@ -800,7 +790,7 @@ function Player.canBuyOffer(self, offer)
 				disabledReason = "You already have 3 slots released."
 			end
 		elseif offer.type == GameStore.OfferTypes.OFFER_TYPE_EXPBOOST then
-			if self:getStorageValue(GameStore.Storages.expBoostCount) >= GameStore.ItemLimit.EXPBOOST then
+			if self:getStorageValue(GameStore.Storages.expBoostCount) == GameStore.ItemLimit.EXPBOOST then
 				disabled = 1
 				disabledReason = "You can't buy XP Boost for today."
 			end

@@ -3958,9 +3958,9 @@ void Game::playerEquipItem(uint32_t playerId, uint16_t itemId, bool hasTier /* =
 			// Checks if a two-handed item is being equipped in the left slot when the right slot is already occupied and move to backpack
 			if (
 				(slotPosition & SLOTP_LEFT)
-				&& (slotPosition & SLOTP_TWO_HAND)
-				&& rightItem
-				&& !rightItem->isQuiver()
+			    && (slotPosition & SLOTP_TWO_HAND)
+			    && rightItem
+			    && !rightItem->isQuiver()
 			) {
 				ret = internalCollectManagedItems(player, rightItem, getObjectCategory(rightItem), false);
 				if (ret != RETURNVALUE_NOERROR) {
@@ -5378,8 +5378,7 @@ void Game::playerSeekInContainer(uint32_t playerId, uint8_t containerId, uint16_
 	}
 
 	if (container->isStoreInbox()) {
-		const auto category = magic_enum::enum_cast<ContainerCategory_t>(containerCategory).value_or(ContainerCategory_t::All);
-		const std::string enumName(magic_enum::enum_name(category));
+		auto enumName = magic_enum::enum_name(static_cast<ContainerCategory_t>(containerCategory)).data();
 		container->setAttribute(ItemAttribute_t::STORE_INBOX_CATEGORY, enumName);
 		g_logger().debug("Setting new container with store inbox category name {}", enumName);
 	}

@@ -78,24 +78,24 @@ static void applyImproveMonkAttackSpender(const std::shared_ptr<Player> &player,
 		return;
 	}
 
-	double baseHarmonyBonusPercent = 7.0 + (0.005 * player->getLevel());
+	uint8_t baseHarmonyBonusPercent = 7; // 7, 14, 28, 56, 112
 
 	if (player->getVirtue() == VIRTUE_HARMONY) {
-		baseHarmonyBonusPercent *= (player->isSerene() ? 2.0 : 1.5);
+		baseHarmonyBonusPercent += (player->isSerene() ? 6 : 3);
 	}
 
 	const uint8_t stage = player->wheel()->getStage(WheelStage_t::ASCETIC);
 	if (stage >= 3) {
-		baseHarmonyBonusPercent += 3.0;
+		baseHarmonyBonusPercent += 3;
 	} else if (stage >= 2) {
-		baseHarmonyBonusPercent += 2.0;
+		baseHarmonyBonusPercent += 2;
 	} else if (stage >= 1) {
-		baseHarmonyBonusPercent += 1.0;
+		baseHarmonyBonusPercent += 1;
 	}
 
-	const double totalBonusPercent = baseHarmonyBonusPercent * (1 << (harmonyPoints - 1));
+	const int32_t totalBonusPercent = static_cast<int32_t>(baseHarmonyBonusPercent * (1 << (harmonyPoints - 1)));
 
-	const double multiplier = 1.0 + (totalBonusPercent / 100.0);
+	const float multiplier = 1.0f + (totalBonusPercent / 100.0f);
 	damage.primary.value = static_cast<int32_t>(damage.primary.value * multiplier);
 	damage.secondary.value = static_cast<int32_t>(damage.secondary.value * multiplier);
 }
