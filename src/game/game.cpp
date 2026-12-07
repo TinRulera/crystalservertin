@@ -634,6 +634,7 @@ void Game::start(ServiceManager* manager) {
 	const tm* tms = localtime(&now);
 	int minutes = tms->tm_min;
 	lightHour = (minutes * LIGHT_DAY_LENGTH) / 60;
+	naturalLightHour = lightHour;
 
 	g_dispatcher().scheduleEvent(
 		EVENT_MS + 1000, [this] { createFiendishMonsters(); }, "Game::createFiendishMonsters"
@@ -3958,9 +3959,9 @@ void Game::playerEquipItem(uint32_t playerId, uint16_t itemId, bool hasTier /* =
 			// Checks if a two-handed item is being equipped in the left slot when the right slot is already occupied and move to backpack
 			if (
 				(slotPosition & SLOTP_LEFT)
-			    && (slotPosition & SLOTP_TWO_HAND)
-			    && rightItem
-			    && !rightItem->isQuiver()
+				&& (slotPosition & SLOTP_TWO_HAND)
+				&& rightItem
+				&& !rightItem->isQuiver()
 			) {
 				ret = internalCollectManagedItems(player, rightItem, getObjectCategory(rightItem), false);
 				if (ret != RETURNVALUE_NOERROR) {
@@ -5378,7 +5379,8 @@ void Game::playerSeekInContainer(uint32_t playerId, uint8_t containerId, uint16_
 	}
 
 	if (container->isStoreInbox()) {
-		auto enumName = magic_enum::enum_name(static_cast<ContainerCategory_t>(containerCategory)).data();
+		const auto category = magic_enum::enum_cast<ContainerCategory_t>(containerCategory).value_or(ContainerCategory_t::All);
+		const std::string enumName(magic_enum::enum_name(category));
 		container->setAttribute(ItemAttribute_t::STORE_INBOX_CATEGORY, enumName);
 		g_logger().debug("Setting new container with store inbox category name {}", enumName);
 	}
@@ -9254,12 +9256,74 @@ void Game::checkImbuementsAndSereneStatus() {
 	}
 }
 
-void Game::checkLight() {
-	lightHour += lightHourDelta;
-
-	if (lightHour > LIGHT_DAY_LENGTH) {
-		lightHour -= LIGHT_DAY_LENGTH;
+void Game::setForcedLight(ForcedLight_t mode) {
+	if (forcedLight == mode) {
+		return;
 	}
+	forcedLight = mode;
+	if (forcedLight == FORCED_LIGHT_NONE) {
+		syncLightToNaturalTime();
+	} else {
+		applyForcedLight(false);
+	}
+}
+
+void Game::applyForcedLight(bool notifyPeriodChange) {
+	const bool forceNight = forcedLight == FORCED_LIGHT_NIGHT;
+	const auto targetLevel = static_cast<uint8_t>(forceNight ? LIGHT_LEVEL_NIGHT : LIGHT_LEVEL_DAY);
+	const bool lightChange = lightLevel != targetLevel;
+
+	lightHour = forceNight ? FORCED_NIGHT_LIGHT_HOUR : FORCED_DAY_LIGHT_HOUR;
+	lightLevel = targetLevel;
+	lightState = forceNight ? LIGHT_STATE_NIGHT : LIGHT_STATE_DAY;
+
+	broadcastLight(lightChange, notifyPeriodChange);
+}
+
+void Game::syncLightToNaturalTime() {
+	lightHour = naturalLightHour;
+	const bool daytime = lightHour >= SUNRISE && lightHour < SUNSET;
+	lightLevel = static_cast<uint8_t>(daytime ? LIGHT_LEVEL_DAY : LIGHT_LEVEL_NIGHT);
+	lightState = daytime ? LIGHT_STATE_DAY : LIGHT_STATE_NIGHT;
+	broadcastLight(true, false);
+}
+
+void Game::setWorldTime(int32_t minutes) {
+	naturalLightHour = ((minutes % LIGHT_DAY_LENGTH) + LIGHT_DAY_LENGTH) % LIGHT_DAY_LENGTH;
+	forcedLight = FORCED_LIGHT_NONE;
+	syncLightToNaturalTime();
+}
+
+void Game::broadcastLight(bool sendLight, bool notifyPeriodChange) {
+	const LightInfo lightInfo = getWorldLightInfo();
+
+	for ([[maybe_unused]] const auto &[mapPlayerId, mapPlayer] : getPlayers()) {
+		if (sendLight) {
+			mapPlayer->sendWorldLight(lightInfo);
+		}
+		mapPlayer->sendTibiaTime(lightHour);
+	}
+
+	if (notifyPeriodChange && currentLightState != lightState) {
+		currentLightState = lightState;
+		for (const auto &[eventName, globalEvent] : g_globalEvents().getEventMap(GLOBALEVENT_PERIODCHANGE)) {
+			globalEvent->executePeriodChange(lightState, lightInfo);
+		}
+	}
+}
+
+void Game::checkLight() {
+	naturalLightHour += lightHourDelta;
+	if (naturalLightHour > LIGHT_DAY_LENGTH) {
+		naturalLightHour -= LIGHT_DAY_LENGTH;
+	}
+
+	if (forcedLight != FORCED_LIGHT_NONE) {
+		applyForcedLight(true);
+		return;
+	}
+
+	lightHour = naturalLightHour;
 
 	if (std::abs(lightHour - SUNRISE) < 2 * lightHourDelta) {
 		lightState = LIGHT_STATE_SUNRISE;
@@ -9295,24 +9359,7 @@ void Game::checkLight() {
 		lightLevel = newLightLevel;
 	}
 
-	LightInfo lightInfo = getWorldLightInfo();
-
-	if (lightChange) {
-		for ([[maybe_unused]] const auto &[mapPlayerId, mapPlayer] : getPlayers()) {
-			mapPlayer->sendWorldLight(lightInfo);
-			mapPlayer->sendTibiaTime(lightHour);
-		}
-	} else {
-		for ([[maybe_unused]] const auto &[mapPlayerId, mapPlayer] : getPlayers()) {
-			mapPlayer->sendTibiaTime(lightHour);
-		}
-	}
-	if (currentLightState != lightState) {
-		currentLightState = lightState;
-		for (const auto &[eventName, globalEvent] : g_globalEvents().getEventMap(GLOBALEVENT_PERIODCHANGE)) {
-			globalEvent->executePeriodChange(lightState, lightInfo);
-		}
-	}
+	broadcastLight(lightChange, true);
 }
 
 ItemClassification* Game::getItemsClassification(uint8_t id, bool create) {
