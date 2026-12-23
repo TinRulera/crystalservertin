@@ -6534,24 +6534,21 @@ void Player::onAttackedCreature(const std::shared_ptr<Creature> &target) {
 			targetPlayer->sendCreatureSkull(static_self_cast<Player>());
 			return;
 		}
+		// Dove and white hand hitting back at whoever attacked us: no skull and no new protection-zone
+		// lock (updates 10.02 and 10.36). It marks nobody either: an aggressor who kills a victim that
+		// defended himself is still an unjustified killer, as on a classic world.
+		if (expertPvp && (expertMode == PVP_MODE_DOVE || expertMode == PVP_MODE_WHITE_HAND)
+			&& targetPlayer->hasAttacked(static_self_cast<Player>())) {
+			addInFightTicks();
+			return;
+		}
 		// White-hand defence grants the specific PK justified retaliation and a personal yellow skull.
-		if (expertPvp && expertMode == PVP_MODE_WHITE_HAND && targetPlayer->getSkull() == SKULL_WHITE
+		if (expertPvp && expertMode == PVP_MODE_WHITE_HAND
 			&& targetPlayer->hasAttackedAllyOf(static_self_cast<Player>())) {
 			whiteHandDefenceSet.emplace(targetPlayer->getGUID());
 			addAttacked(targetPlayer);
 			addInFightTicks(true);
 			targetPlayer->sendCreatureSkull(static_self_cast<Player>());
-			return;
-		}
-		// Defensive green-hand retaliation must not create a new protection-zone lock.
-		// Preserve an existing lock from earlier aggression and ordinary in-fight ticks.
-		if (expertPvp && expertMode == PVP_MODE_DOVE && targetPlayer->getSkull() == SKULL_WHITE
-			&& targetPlayer->hasAttacked(static_self_cast<Player>())) {
-			addAttacked(targetPlayer);
-			if (getSkull() == SKULL_NONE) {
-				targetPlayer->sendCreatureSkull(static_self_cast<Player>());
-			}
-			addInFightTicks();
 			return;
 		}
 		const bool allyDefence = expertPvp && expertMode == PVP_MODE_YELLOW_HAND
@@ -6685,6 +6682,7 @@ bool Player::onKilledPlayerFrag(const std::shared_ptr<Player> &target, bool last
 					if (kill.target == getGUID() && kill.unavenged) {
 						kill.unavenged = false;
 						attackedSet.erase(target->guid);
+						retaliatedSet.erase(target->guid);
 						break;
 					}
 				}
@@ -7331,7 +7329,9 @@ void Player::addAttacked(const std::shared_ptr<Player> &attacked) {
 		return;
 	}
 
-	attackedSet.emplace(attacked->guid);
+	if (attackedSet.emplace(attacked->guid).second && attacked->attackedSet.contains(guid)) {
+		retaliatedSet.emplace(attacked->guid);
+	}
 }
 
 bool Player::hasAttackedAllyOf(const std::shared_ptr<Player> &defender) const {
@@ -7340,10 +7340,13 @@ bool Player::hasAttackedAllyOf(const std::shared_ptr<Player> &defender) const {
 	}
 
 	// an ally who attacked us first does not count: we only defended ourselves against him
-	const auto &self = std::const_pointer_cast<Player>(static_self_cast<Player>());
+	// (an ally who hit back after we attacked him still does)
 	for (const auto attackedGuid : attackedSet) {
+		if (retaliatedSet.contains(attackedGuid)) {
+			continue;
+		}
 		const auto &victim = g_game().getPlayerByGUID(attackedGuid);
-		if (victim && (defender->isPartner(victim) || defender->isGuildMate(victim)) && !victim->hasAttacked(self)) {
+		if (victim && (defender->isPartner(victim) || defender->isGuildMate(victim))) {
 			return true;
 		}
 	}
@@ -7356,11 +7359,13 @@ void Player::removeAttacked(const std::shared_ptr<Player> &attacked) {
 	}
 
 	whiteHandDefenceSet.erase(attacked->guid);
+	retaliatedSet.erase(attacked->guid);
 	attackedSet.erase(attacked->guid);
 }
 
 void Player::clearAttacked() {
 	whiteHandDefenceSet.clear();
+	retaliatedSet.clear();
 	attackedSet.clear();
 }
 
