@@ -517,6 +517,7 @@ void Creature::onDeath() {
 	const bool expertFrags = getPlayer() && g_game().isExpertPvp();
 	std::vector<std::shared_ptr<Player>> expertParticipants;
 	double expertFragWeight = 1.0;
+	std::unordered_set<std::shared_ptr<Player>> expertUnjustified;
 	if (expertFrags) {
 		expertParticipants = getPlayer()->getExpertPvpKillParticipants();
 		expertFragWeight = Player::getExpertPvpFragWeight(expertParticipants.size());
@@ -539,6 +540,9 @@ void Creature::onDeath() {
 			lastHitCreature->deprecatedOnKilledCreature(getCreature(), true);
 			if (expertFrags) {
 				lastHitUnjustified = killerPlayer->onExpertPvpKilledPlayer(getPlayer(), true, expertFragWeight);
+				if (lastHitUnjustified) {
+					expertUnjustified.insert(killerPlayer);
+				}
 			} else {
 				lastHitUnjustified = killerPlayer->onKilledPlayer(getPlayer(), true);
 			}
@@ -551,8 +555,8 @@ void Creature::onDeath() {
 
 	if (expertFrags) {
 		for (const auto &participant : expertParticipants) {
-			if (participant != lastHitPlayer) {
-				participant->onExpertPvpKilledPlayer(getPlayer(), false, expertFragWeight);
+			if (participant != lastHitPlayer && participant->onExpertPvpKilledPlayer(getPlayer(), false, expertFragWeight)) {
+				expertUnjustified.insert(participant);
 			}
 		}
 		getPlayer()->clearExpertPvpAggressors();
@@ -638,8 +642,15 @@ void Creature::onDeath() {
 	const auto &mostDamageCreatureMaster = mostDamageCreature ? mostDamageCreature->getMaster() : nullptr;
 	if (mostDamageCreature && (mostDamageCreature != lastHitCreature || getMonster()) && mostDamageCreature != lastHitCreatureMaster) {
 		if (lastHitCreature != mostDamageCreatureMaster && (lastHitCreatureMaster == nullptr || mostDamageCreatureMaster != lastHitCreatureMaster)) {
-			mostDamageUnjustified = mostDamageCreature->deprecatedOnKilledCreature(getCreature(), false);
+			const bool legacyUnjustified = mostDamageCreature->deprecatedOnKilledCreature(getCreature(), false);
+			if (!expertFrags) {
+				mostDamageUnjustified = legacyUnjustified;
+			}
 		}
+	}
+
+	if (expertFrags && mostDamageCreature) {
+		mostDamageUnjustified = expertUnjustified.contains(mostDamageCreature->getPlayer());
 	}
 
 	bool killedByPlayer = (mostDamageCreature && mostDamageCreature->getPlayer()) || (mostDamageCreatureMaster && mostDamageCreatureMaster->getPlayer());
