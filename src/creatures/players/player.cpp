@@ -6691,7 +6691,7 @@ bool Player::onKilledPlayerFrag(const std::shared_ptr<Player> &target, bool last
 				addUnjustifiedDead(target, weight);
 			}
 
-			if (lastHit && hasCondition(CONDITION_INFIGHT)) {
+			if (lastHit && hasCondition(CONDITION_INFIGHT) && (!expertParticipant || !isInWar(target))) {
 				pzLocked = true;
 				const auto &condition = Condition::createCondition(CONDITIONID_DEFAULT, CONDITION_INFIGHT, g_configManager().getNumber(WHITE_SKULL_TIME), 0);
 				addCondition(condition);
@@ -7631,14 +7631,16 @@ void Player::addUnjustifiedDead(const std::shared_ptr<Player> &attacked, double 
 		}
 	}
 
+	// Allow for rounding error when accumulating fractional Expert PvP frags.
+	constexpr double fragThresholdTolerance = 1e-9;
 	if (getSkull() != SKULL_BLACK) {
-		if (dayKills >= 2 * g_configManager().getNumber(DAY_KILLS_TO_RED) || weekKills >= 2 * g_configManager().getNumber(WEEK_KILLS_TO_RED) || monthKills >= 2 * g_configManager().getNumber(MONTH_KILLS_TO_RED)) {
+		if (dayKills + fragThresholdTolerance >= 2 * g_configManager().getNumber(DAY_KILLS_TO_RED) || weekKills + fragThresholdTolerance >= 2 * g_configManager().getNumber(WEEK_KILLS_TO_RED) || monthKills + fragThresholdTolerance >= 2 * g_configManager().getNumber(MONTH_KILLS_TO_RED)) {
 			setSkull(SKULL_BLACK);
 			// start black skull time
 			skullTicks = static_cast<int64_t>(g_configManager().getNumber(BLACK_SKULL_DURATION)) * 24 * 60 * 60;
 			// Open PvP: a black skull cannot stay in red fist
 			pvpMode = getAllowedPvpMode(pvpMode);
-		} else if (dayKills >= g_configManager().getNumber(DAY_KILLS_TO_RED) || weekKills >= g_configManager().getNumber(WEEK_KILLS_TO_RED) || monthKills >= g_configManager().getNumber(MONTH_KILLS_TO_RED)) {
+		} else if (dayKills + fragThresholdTolerance >= g_configManager().getNumber(DAY_KILLS_TO_RED) || weekKills + fragThresholdTolerance >= g_configManager().getNumber(WEEK_KILLS_TO_RED) || monthKills + fragThresholdTolerance >= g_configManager().getNumber(MONTH_KILLS_TO_RED)) {
 			setSkull(SKULL_RED);
 			// reset red skull time
 			skullTicks = static_cast<int64_t>(g_configManager().getNumber(RED_SKULL_DURATION)) * 24 * 60 * 60;
