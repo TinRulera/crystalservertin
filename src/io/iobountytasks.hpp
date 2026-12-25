@@ -52,7 +52,8 @@ enum BountyClaimRewardType_t : uint8_t {
 enum BountyTaskGrade_t : uint8_t {
 	BOUNTY_GRADE_NORMAL = 0,
 	BOUNTY_GRADE_SILVER = 1, // 2x rewards
-	BOUNTY_GRADE_GOLD = 2 // 4x rewards
+	BOUNTY_GRADE_GOLD = 2,
+	BOUNTY_GRADE_PLATINUM = 3
 };
 
 // Reroll mode for bounty tasks (claim daily reroll button state)
@@ -77,13 +78,11 @@ static constexpr uint8_t BOUNTY_MAX_REROLL_TASKS = 10;
 
 // Talisman tier data as sent in protocol
 struct BountyTalismanTier {
-	uint8_t multiplier1 = 0; // Current bonus percentage (protocol: level sent to client)
-	uint8_t multiplier2 = 0; // Additional bonus percentage (protocol: unused, always 0)
 	uint8_t isActivedUpgrade = 0; // Whether upgrade button is active (clickable)
 	uint16_t bountyPointsToUpgrade = 0; // Cost in bounty points for next upgrade
 
 	// Internal tracking
-	uint8_t level = 0; // Current upgrade level
+	uint16_t level = 0; // Current upgrade level
 	uint32_t bonusHundredths = 0; // Cached bonus in hundredths of percent (e.g. 250 = 2.50%)
 };
 
@@ -141,6 +140,40 @@ public:
 
 	// Bounty points balance
 	uint32_t bountyPoints = 0;
+	uint32_t elitePoints = 0;
+	uint16_t elitePromotion = 0;
+	bool weeklyTalisman = false;
+	bool doubleReroll = false;
+	bool elite = false;
+	bool nextElite = false;
+	// Preferences only apply when a new set of offers is rolled.
+	BountyTaskDifficulty_t nextDifficulty = BOUNTY_DIFFICULTY_BEGINNER;
+
+	uint8_t rerollLimit() const {
+		return doubleReroll ? 20 : 10;
+	}
+
+	bool eliteTarget(uint16_t race) const {
+		return elite && state == BOUNTY_STATE_ACTIVE && race == activeTask.raceId && activeTask.currentKills < activeTask.requiredKills;
+	}
+
+	uint16_t eliteReward(BountyTaskGrade_t grade) const {
+		constexpr uint16_t base[] = { 1, 10, 30, 60 };
+		if (!elite || selectedDifficulty > BOUNTY_DIFFICULTY_MASTER || grade > BOUNTY_GRADE_PLATINUM) {
+			return 0;
+		}
+		return base[selectedDifficulty] << grade;
+	}
+
+	uint32_t elitePrice(size_t index) const {
+		if (index == 0 && elitePromotion < 50) {
+			return 100 + 50 * elitePromotion * (elitePromotion + 1);
+		}
+		if (index == 1 && !weeklyTalisman) {
+			return 2500;
+		}
+		return index == 2 && !doubleReroll ? 1000 : 0;
+	}
 
 	// Reroll info
 	uint8_t rerollTasks = 0;
@@ -169,7 +202,7 @@ public:
 	void selectTask(const std::shared_ptr<Player> &player, uint8_t taskIndex);
 
 	// Player changes difficulty
-	void changeDifficulty(const std::shared_ptr<Player> &player, BountyTaskDifficulty_t difficulty);
+	void changeDifficulty(const std::shared_ptr<Player> &player, BountyTaskDifficulty_t difficulty, bool elite);
 
 	// Player requests a reroll of the creature list
 	void rerollCreatureList(const std::shared_ptr<Player> &player);
@@ -208,15 +241,13 @@ public:
 	uint8_t getBountyPointsReward(BountyTaskDifficulty_t difficulty) const;
 
 	// Get talisman upgrade cost for the next level
-	static uint16_t getTalismanUpgradeCost(uint8_t currentLevel);
+	static uint16_t getTalismanUpgradeCost(uint16_t currentLevel);
 
 	// Recalculate talisman protocol values from level (called on load and upgrade)
 	static void recalculateTalismanBonuses(BountyTalismanTier &tier, uint8_t pathIndex);
 
 	// Calculate actual talisman bonus in hundredths of percent from level and path
-	// Paths 0-2: Level 1=2.5%, then +0.5%/level until 15% (L26), then +0.25%/level until 50% (L166)
-	// Path 3:    +1%/level until 20% (L20), then +0.5%/level until 100% (L180)
-	static uint32_t getTalismanBonusHundredths(uint8_t level, uint8_t pathIndex);
+	static uint32_t getTalismanBonusHundredths(uint16_t level, uint8_t pathIndex);
 
 	// Get talisman bonus for a specific path if the creature matches the active bounty task
 	// Returns bonus in hundredths of a percent (e.g. 250 = 2.50%, 1500 = 15.00%)

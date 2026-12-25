@@ -22,6 +22,8 @@
 #include "creatures/players/player.hpp"
 #include "game/game.hpp"
 #include "io/ioweeklytasks.hpp"
+#include "kv/kv.hpp"
+#include "kv/value_wrapper.hpp"
 #include "lib/di/container.hpp"
 
 IOBountyTasks &IOBountyTasks::getInstance() {
@@ -45,6 +47,37 @@ void IOBountyTasks::initializeListSlots(BountyTaskData &bountyData) {
 	}
 }
 
+namespace {
+	void rollGrade(const std::shared_ptr<Player> &player, BountyCreatureEntry &entry) {
+		const auto key = fmt::format("bounty-skips-{}", entry.raceId);
+		auto skipped = player->kv()->get(key);
+		const int pity = skipped ? std::clamp<int>(static_cast<int>(skipped->getNumber()), 0, 20) : 0;
+		const int roll = uniform_random(1, 1000);
+		if (roll <= pity * 5) {
+			entry.taskGrade = BOUNTY_GRADE_PLATINUM;
+		} else if (roll <= 20 + pity * 10) {
+			entry.taskGrade = BOUNTY_GRADE_GOLD;
+		} else if (roll <= 100 + pity * 15) {
+			entry.taskGrade = BOUNTY_GRADE_SILVER;
+		}
+		const uint32_t factor = 1u << entry.taskGrade;
+		entry.rewardExp = static_cast<uint32_t>(std::min<uint64_t>(UINT32_MAX, uint64_t(entry.rewardExp) * factor));
+		entry.rewardBountyPoints *= factor;
+	}
+
+	void recordSkipped(const std::shared_ptr<Player> &player, uint16_t chosen) {
+		for (const auto &entry : player->getBountyTaskData().currentCreaturesList) {
+			const auto key = fmt::format("bounty-skips-{}", entry.raceId);
+			if (entry.raceId == chosen) {
+				player->kv()->remove(key);
+			} else {
+				const auto previous = player->kv()->get(key);
+				player->kv()->set(key, std::min(20, previous ? static_cast<int>(previous->getNumber()) + 1 : 1));
+			}
+		}
+	}
+}
+
 void IOBountyTasks::generateCreatureList(const std::shared_ptr<Player> &player, BountyTaskDifficulty_t difficulty) {
 	if (!player) {
 		return;
@@ -57,6 +90,8 @@ void IOBountyTasks::generateCreatureList(const std::shared_ptr<Player> &player, 
 	auto &bountyData = player->getBountyTaskData();
 	bountyData.currentCreaturesList.clear();
 	bountyData.selectedDifficulty = difficulty;
+	bountyData.nextDifficulty = difficulty;
+	bountyData.elite = bountyData.nextElite;
 
 	// Initialize list slots if needed
 	initializeListSlots(bountyData);
@@ -145,17 +180,7 @@ void IOBountyTasks::generateCreatureList(const std::shared_ptr<Player> &player, 
 		creature.taskIndex = creaturesGenerated;
 
 		// Small chance for silver/gold tasks
-		int32_t silverGoldChance = uniform_random(1, 100);
-		if (silverGoldChance <= 2) {
-			creature.taskGrade = BOUNTY_GRADE_GOLD;
-			creature.rewardExp = static_cast<uint32_t>(creature.rewardExp * 4);
-			creature.rewardBountyPoints = static_cast<uint8_t>(std::min<uint16_t>(creature.rewardBountyPoints * 4, 255));
-		} else if (silverGoldChance <= 10) {
-			creature.taskGrade = BOUNTY_GRADE_SILVER;
-			creature.rewardExp = static_cast<uint32_t>(creature.rewardExp * 2);
-			creature.rewardBountyPoints = static_cast<uint8_t>(std::min<uint16_t>(creature.rewardBountyPoints * 2, 255));
-		}
-
+		rollGrade(player, creature);
 		bountyData.currentCreaturesList.push_back(creature);
 		creaturesGenerated++;
 	}
@@ -255,17 +280,7 @@ void IOBountyTasks::fillMissingCreatures(const std::shared_ptr<Player> &player) 
 		creature.claimRewardType = BOUNTY_CLAIM_SELECT_TASK;
 		creature.taskIndex = creaturesGenerated;
 
-		int32_t silverGoldChance = uniform_random(1, 100);
-		if (silverGoldChance <= 2) {
-			creature.taskGrade = BOUNTY_GRADE_GOLD;
-			creature.rewardExp = static_cast<uint32_t>(creature.rewardExp * 4);
-			creature.rewardBountyPoints = static_cast<uint8_t>(std::min<uint16_t>(creature.rewardBountyPoints * 4, 255));
-		} else if (silverGoldChance <= 10) {
-			creature.taskGrade = BOUNTY_GRADE_SILVER;
-			creature.rewardExp = static_cast<uint32_t>(creature.rewardExp * 2);
-			creature.rewardBountyPoints = static_cast<uint8_t>(std::min<uint16_t>(creature.rewardBountyPoints * 2, 255));
-		}
-
+		rollGrade(player, creature);
 		bountyData.currentCreaturesList.push_back(creature);
 		creaturesGenerated++;
 	}
@@ -299,6 +314,7 @@ void IOBountyTasks::selectTask(const std::shared_ptr<Player> &player, uint8_t ta
 	bountyData.activeTask.difficulty = bountyData.selectedDifficulty;
 	bountyData.activeTask.taskIndex = taskIndex;
 
+	recordSkipped(player, creature.raceId);
 	bountyData.state = BOUNTY_STATE_ACTIVE;
 	bountyData.currentCreaturesList.clear();
 
@@ -306,7 +322,7 @@ void IOBountyTasks::selectTask(const std::shared_ptr<Player> &player, uint8_t ta
 	player->refreshTaskIcons();
 }
 
-void IOBountyTasks::changeDifficulty(const std::shared_ptr<Player> &player, BountyTaskDifficulty_t difficulty) {
+void IOBountyTasks::changeDifficulty(const std::shared_ptr<Player> &player, BountyTaskDifficulty_t difficulty, bool elite) {
 	if (!player) {
 		return;
 	}
@@ -326,8 +342,8 @@ void IOBountyTasks::changeDifficulty(const std::shared_ptr<Player> &player, Boun
 	}
 
 	auto &bountyData = player->getBountyTaskData();
-	bountyData.selectedDifficulty = difficulty;
-	// Only store the difficulty, creature list is regenerated on reroll (case 4)
+	bountyData.nextDifficulty = difficulty;
+	bountyData.nextElite = elite;
 }
 
 void IOBountyTasks::rerollCreatureList(const std::shared_ptr<Player> &player) {
@@ -337,6 +353,10 @@ void IOBountyTasks::rerollCreatureList(const std::shared_ptr<Player> &player) {
 
 	auto &bountyData = player->getBountyTaskData();
 
+	if (bountyData.state == BOUNTY_STATE_COMPLETED) {
+		player->sendBountyTaskData();
+		return;
+	}
 	if (bountyData.rerollTasks <= 0 && bountyData.freeRerollTimeStamp > OTSYS_TIME()) {
 		player->sendMessageDialog("You don't have any reroll tokens available.");
 		player->sendBountyTaskData();
@@ -349,7 +369,8 @@ void IOBountyTasks::rerollCreatureList(const std::shared_ptr<Player> &player) {
 		bountyData.rerollTasks--;
 	}
 
-	generateCreatureList(player, bountyData.selectedDifficulty);
+	recordSkipped(player, 0);
+	generateCreatureList(player, bountyData.nextDifficulty);
 }
 
 void IOBountyTasks::claimDailyReroll(const std::shared_ptr<Player> &player) {
@@ -359,7 +380,7 @@ void IOBountyTasks::claimDailyReroll(const std::shared_ptr<Player> &player) {
 
 	auto &bountyData = player->getBountyTaskData();
 
-	if (bountyData.rerollTasks >= BOUNTY_MAX_REROLL_TASKS) {
+	if (bountyData.rerollTasks >= bountyData.rerollLimit()) {
 		player->sendMessageDialog("You already have the maximum number of reroll tokens.");
 		player->sendBountyTaskData();
 		return;
@@ -551,20 +572,28 @@ void IOBountyTasks::claimTaskReward(const std::shared_ptr<Player> &player) {
 	uint32_t pointsMultiplier = g_configManager().getNumber(BOUNTY_TASKS_POINTS_MULTIPLIER);
 	uint32_t rerollMultiplier = g_configManager().getNumber(BOUNTY_TASKS_REROLL_MULTIPLIER);
 
-	uint32_t rewardExp = bountyData.activeTask.rewardExp * std::max<uint32_t>(expMultiplier, 1);
+	uint64_t rewardExp = (bountyData.elite ? 2ULL : 1ULL) * bountyData.activeTask.rewardExp * std::max<uint32_t>(expMultiplier, 1);
 	uint16_t rewardPoints = std::min<uint16_t>(bountyData.activeTask.rewardBountyPoints * std::max<uint32_t>(pointsMultiplier, 1), 255);
 	uint8_t rerollTasksGain = static_cast<uint8_t>(std::max<uint32_t>(rerollMultiplier, 1));
 
+	const auto extra = bountyData.eliteReward(bountyData.activeTask.taskGrade);
+	bountyData.state = BOUNTY_STATE_NONE;
+	if (extra > 0) {
+		bountyData.elitePoints += extra;
+		if (player->isPremium() && player->getForgeDusts() < player->getForgeDustLevel()) {
+			player->addForgeDusts(std::min<uint64_t>(extra, player->getForgeDustLevel() - player->getForgeDusts()));
+		}
+	}
 	player->addExperience(nullptr, rewardExp, true);
 	player->addBountyPoints(static_cast<uint8_t>(rewardPoints));
-	bountyData.rerollTasks += rerollTasksGain;
+	bountyData.rerollTasks = std::min<int>(bountyData.rerollLimit(), bountyData.rerollTasks + rerollTasksGain);
 
 	player->sendTextMessage(MESSAGE_STATUS, "You have claimed your bounty task reward! (+" + std::to_string(rewardExp) + " exp, +" + std::to_string(rewardPoints) + " bounty points)");
 
 	// Reset and generate new creature list
 	bountyData.activeTask = BountyTaskActive();
 	bountyData.state = BOUNTY_STATE_NONE;
-	generateCreatureList(player, bountyData.selectedDifficulty);
+	generateCreatureList(player, bountyData.nextDifficulty);
 	player->refreshTaskIcons();
 }
 
@@ -667,96 +696,20 @@ uint8_t IOBountyTasks::getBountyPointsReward(BountyTaskDifficulty_t difficulty) 
 	}
 }
 
-uint16_t IOBountyTasks::getTalismanUpgradeCost(uint8_t currentLevel) {
+uint16_t IOBountyTasks::getTalismanUpgradeCost(uint16_t currentLevel) {
 	return static_cast<uint16_t>(5 + currentLevel * 12);
 }
 
-uint32_t IOBountyTasks::getTalismanBonusHundredths(uint8_t level, uint8_t pathIndex) {
-	// Calculate the actual bonus in hundredths of a percent for a given talisman level
-	//
-	// Paths 0-2 (Damage, Life Leech, Loot):
-	//   Level 1 = 2.5%, then +0.5% per level until 15.0% (level 26)
-	//   After 15%: +0.25% per level until max 50% (level 166)
-	//   Examples: L1=2.5%, L2=3.0%, L3=3.5%, ..., L26=15.0%, L27=15.25%, ..., L166=50.0%
-	//
-	// Path 3 (Bestiary):
-	//   +1% per level until 20% (level 20)
-	//   After 20%: +0.5% per level until max 100% (level 180)
-	//   Examples: L1=1%, L2=2%, ..., L20=20%, L21=20.5%, ..., L180=100%
-	if (level == 0) {
-		return 0;
-	}
-
-	switch (pathIndex) {
-		case BOUNTY_TALISMAN_DAMAGE:
-		case BOUNTY_TALISMAN_LIFELEECH:
-		case BOUNTY_TALISMAN_LOOT: {
-			// Level 1 = 250 (2.5%), then +50 (0.5%) per level until 1500 (15.0%) at level 26
-			// After level 26: +25 (0.25%) per level until 5000 (50%) at level 166
-			if (level <= 26) {
-				// 250 + (level - 1) * 50
-				return 250 + (level - 1) * 50;
-			}
-			// 1500 + (level - 26) * 25, capped at 5000 (50%)
-			return std::min<uint32_t>(1500 + (level - 26) * 25, 5000);
-		}
-		case BOUNTY_TALISMAN_BESTIARY: {
-			// Level 1 = 100 (1%), +100 (1%) per level until 2000 (20%) at level 20
-			// After level 20: +50 (0.5%) per level until 10000 (100%) at level 180
-			if (level <= 20) {
-				return level * 100;
-			}
-			// 2000 + (level - 20) * 50, capped at 10000 (100%)
-			return std::min<uint32_t>(2000 + (level - 20) * 50, 10000);
-		}
-		default:
-			return 0;
-	}
+uint32_t IOBountyTasks::getTalismanBonusHundredths(uint16_t level, uint8_t pathIndex) {
+	const int n = std::min<int>(355, level);
+	const int bonus = 250 + 50 * std::min(n, 15) + 25 * std::clamp(n - 15, 0, 40) + 10 * std::max(n - 55, 0);
+	return pathIndex == BOUNTY_TALISMAN_BESTIARY ? 2 * bonus : bonus;
 }
 
 void IOBountyTasks::recalculateTalismanBonuses(BountyTalismanTier &tier, uint8_t pathIndex) {
-	if (tier.level == 0) {
-		tier.multiplier1 = 0;
-		tier.multiplier2 = 0;
-		tier.isActivedUpgrade = 1;
-		tier.bonusHundredths = 0;
-		tier.bountyPointsToUpgrade = getTalismanUpgradeCost(0);
-		return;
-	}
-
-	// Protocol sends the LEVEL in multiplier1 (client calculates display percentage)
-	// multiplier2 is unused (always 0)
-	tier.multiplier1 = tier.level;
-	tier.multiplier2 = 0;
-
-	// Cache the bonus percentage so we don't recalculate every hit
 	tier.bonusHundredths = getTalismanBonusHundredths(tier.level, pathIndex);
-
-	// Max levels based on reaching max bonus:
-	// Paths 0-2: 50% = 2.5% + 25*0.5% = 15% (level 26) + 140*0.25% = 35% → level 166
-	// Path 3:   100% = 20*1% = 20% (level 20) + 160*0.5% = 80% → level 180
-	uint8_t maxLevel;
-	switch (pathIndex) {
-		case BOUNTY_TALISMAN_DAMAGE:
-		case BOUNTY_TALISMAN_LIFELEECH:
-		case BOUNTY_TALISMAN_LOOT:
-			maxLevel = 166;
-			break;
-		case BOUNTY_TALISMAN_BESTIARY:
-			maxLevel = 180;
-			break;
-		default:
-			maxLevel = 166;
-			break;
-	}
-
-	if (tier.level >= maxLevel) {
-		tier.isActivedUpgrade = 0;
-		tier.bountyPointsToUpgrade = 0;
-	} else {
-		tier.isActivedUpgrade = 1;
-		tier.bountyPointsToUpgrade = getTalismanUpgradeCost(tier.level);
-	}
+	tier.isActivedUpgrade = tier.level < 355;
+	tier.bountyPointsToUpgrade = tier.isActivedUpgrade ? getTalismanUpgradeCost(tier.level) : 0;
 }
 
 uint16_t IOBountyTasks::getBountyTalismanBonus(const std::shared_ptr<Player> &player, uint16_t raceId, uint8_t pathIndex) const {
@@ -769,11 +722,11 @@ uint16_t IOBountyTasks::getBountyTalismanBonus(const std::shared_ptr<Player> &pl
 	}
 
 	const auto &bountyData = player->getBountyTaskData();
-	if (bountyData.state != BOUNTY_STATE_ACTIVE) {
-		return 0;
-	}
-
-	if (bountyData.activeTask.raceId != raceId) {
+	const bool bounty = bountyData.state == BOUNTY_STATE_ACTIVE && bountyData.activeTask.raceId == raceId;
+	const bool weekly = bountyData.weeklyTalisman && std::ranges::any_of(player->getWeeklyTaskData().killTasks, [raceId](const auto &task) {
+		return task.raceId == raceId && task.currentKills < task.totalKills;
+	});
+	if (!bounty && !weekly) {
 		return 0;
 	}
 

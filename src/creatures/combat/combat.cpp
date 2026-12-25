@@ -928,8 +928,23 @@ void Combat::CombatHealthFunc(const std::shared_ptr<Creature> &caster, const std
 		damage = applyWeaponProficiencyDamage(attackerPlayer, item, targetMonster, damage);
 	}
 
+	// Elite penalties end at the last required kill and never scale healing.
+	const auto scaleEliteDamage = [&](double factor) {
+		for (auto *value : { &damage.primary.value, &damage.secondary.value }) {
+			if (*value < 0) {
+				*value = static_cast<int32_t>(std::max<double>(INT32_MIN, std::round(*value * factor)));
+			}
+		}
+	};
+	if (attackerPlayer && targetMonster && attackerPlayer->getBountyTaskData().eliteTarget(targetMonster->getRaceId())) {
+		scaleEliteDamage(0.75);
+	}
+
 	// Monster attacking player
 	if (attackerMonster && targetPlayer) {
+		if (targetPlayer->getBountyTaskData().eliteTarget(attackerMonster->getRaceId())) {
+			scaleEliteDamage(1.75);
+		}
 		const auto &slot = targetPlayer->getPreyWithMonster(attackerMonster->getRaceId());
 		if (slot && slot->isOccupied() && slot->bonus == PreyBonus_Defense && slot->bonusTimeLeft > 0) {
 			damage.primary.value -= static_cast<int32_t>(std::ceil((damage.primary.value * slot->bonusPercentage) / 100));

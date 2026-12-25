@@ -10250,7 +10250,7 @@ void Game::playerWeeklyTaskDeliver(uint32_t playerId, uint8_t taskIndex) {
 	g_ioweeklytasks().deliverWeeklyTask(player, taskIndex);
 }
 
-void Game::playerBountyTaskChangeDifficulty(uint32_t playerId, uint8_t difficulty) {
+void Game::playerBountyTaskChangeDifficulty(uint32_t playerId, uint8_t difficulty, bool elite) {
 	const auto &player = getPlayerByID(playerId);
 	if (!player) {
 		return;
@@ -10260,7 +10260,7 @@ void Game::playerBountyTaskChangeDifficulty(uint32_t playerId, uint8_t difficult
 		return;
 	}
 
-	g_iobountytasks().changeDifficulty(player, static_cast<BountyTaskDifficulty_t>(difficulty));
+	g_iobountytasks().changeDifficulty(player, static_cast<BountyTaskDifficulty_t>(difficulty), elite);
 }
 
 void Game::playerBountyTaskClaimReroll(uint32_t playerId) {

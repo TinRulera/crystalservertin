@@ -1076,8 +1076,15 @@ void IOLoginDataLoad::loadPlayerBountyTasks(const std::shared_ptr<Player> &playe
 	}
 
 	auto &bountyData = player->getBountyTaskData();
+	bountyData.elitePoints = result->getNumber<uint32_t>("elite_points");
+	bountyData.elite = result->getNumber<uint32_t>("elite_mode");
+	bountyData.elitePromotion = result->getNumber<uint32_t>("elite_promotion");
+	bountyData.weeklyTalisman = result->getNumber<uint32_t>("weekly_talisman");
+	bountyData.doubleReroll = result->getNumber<uint32_t>("double_reroll");
+	bountyData.nextElite = bountyData.elite;
 	bountyData.state = static_cast<BountyTaskState_t>(result->getNumber<uint8_t>("state"));
 	bountyData.selectedDifficulty = static_cast<BountyTaskDifficulty_t>(result->getNumber<uint8_t>("difficulty"));
+	bountyData.nextDifficulty = bountyData.selectedDifficulty;
 	bountyData.bountyPoints = result->getNumber<uint32_t>("bounty_points");
 	bountyData.rerollTasks = result->getNumber<uint8_t>("reroll_tokens");
 	bountyData.freeRerollTimeStamp = result->getNumber<int64_t>("free_reroll");
@@ -1093,10 +1100,10 @@ void IOLoginDataLoad::loadPlayerBountyTasks(const std::shared_ptr<Player> &playe
 	bountyData.activeTask.difficulty = static_cast<BountyTaskDifficulty_t>(result->getNumber<uint8_t>("active_task_difficulty"));
 
 	// Talisman levels
-	bountyData.talismanTiers[0].level = result->getNumber<uint8_t>("talisman_damage_level");
-	bountyData.talismanTiers[1].level = result->getNumber<uint8_t>("talisman_lifeleech_level");
-	bountyData.talismanTiers[2].level = result->getNumber<uint8_t>("talisman_loot_level");
-	bountyData.talismanTiers[3].level = result->getNumber<uint8_t>("talisman_bestiary_level");
+	bountyData.talismanTiers[0].level = result->getNumber<uint16_t>("talisman_damage_level");
+	bountyData.talismanTiers[1].level = result->getNumber<uint16_t>("talisman_lifeleech_level");
+	bountyData.talismanTiers[2].level = result->getNumber<uint16_t>("talisman_loot_level");
+	bountyData.talismanTiers[3].level = result->getNumber<uint16_t>("talisman_bestiary_level");
 
 	// Recalculate talisman bonuses from levels
 	for (uint8_t i = 0; i < TALISMAN_PATH_COUNT; ++i) {

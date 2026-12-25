@@ -536,6 +536,23 @@ const std::vector<HuntingTaskShopOffer> &IOWeeklyTasks::getShopOffers() const {
 }
 
 void IOWeeklyTasks::buyShopOffer(const std::shared_ptr<Player> &player, uint8_t offerIndex) {
+	if (player && offerIndex >= shopOffers.size()) {
+		auto &data = player->getBountyTaskData();
+		const auto index = offerIndex - shopOffers.size();
+		const auto cost = data.elitePrice(index);
+		if (cost && data.elitePoints >= cost && g_configManager().getBoolean(BOUNTY_TASKS_ENABLED)) {
+			data.elitePoints -= cost;
+			if (index == 0) {
+				++data.elitePromotion;
+			} else if (index == 1) {
+				data.weeklyTalisman = true;
+			} else {
+				data.doubleReroll = true;
+			}
+		}
+		player->sendHuntingTaskShopData();
+		return;
+	}
 	if (!player || offerIndex >= shopOffers.size()) {
 		g_logger().warn("[IOWeeklyTasks::buyShopOffer] - Invalid: player={}, offerIndex={}, shopSize={}", player ? player->getName() : "null", offerIndex, shopOffers.size());
 		return;

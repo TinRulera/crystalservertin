@@ -10051,7 +10051,7 @@ uint32_t Player::getBountyPoints() const {
 }
 
 void Player::addRerollTasks(uint32_t amount) {
-	bountyTaskData.rerollTasks = static_cast<uint8_t>(bountyTaskData.rerollTasks + amount);
+	bountyTaskData.rerollTasks = static_cast<uint8_t>(std::min<uint64_t>(bountyTaskData.rerollLimit(), uint64_t(bountyTaskData.rerollTasks) + amount));
 	sendBountyTaskData();
 	sendTaskBoardResourceBalance();
 }

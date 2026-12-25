@@ -2290,7 +2290,13 @@ void ProtocolGame::parseFightModes(NetworkMessage &msg) {
 		}
 	}
 	uint8_t rawChaseMode = msg.getByte(); // 0 - stand while fightning, 1 - chase opponent
-	uint8_t rawSecureMode = msg.getByte(); // 0 - can't attack unmarked, 1 - can attack unmarked
+	uint8_t rawSecureMode = msg.getByte();
+	if (!oldProtocol && clientVersion >= 1540) {
+		msg.getByte(); // PvP mode. This branch uses the default dove.
+		if (msg.isOverrun()) {
+			return;
+		}
+	}
 
 	g_game().playerSetFightModes(player->getID(), fightMode, rawChaseMode != 0, rawSecureMode != 0);
 }
@@ -3591,7 +3597,10 @@ void ProtocolGame::parseBountyTaskAction(NetworkMessage &msg) {
 			if (!g_configManager().getBoolean(BOUNTY_TASKS_ENABLED)) {
 				return;
 			}
-			g_game().playerBountyTaskChangeDifficulty(player->getID(), difficulty);
+			const auto elite = msg.getByte();
+			if (!msg.isOverrun() && elite <= 1) {
+				g_game().playerBountyTaskChangeDifficulty(player->getID(), difficulty, elite != 0);
+			}
 			break;
 		}
 		case 3: {
@@ -3655,8 +3664,10 @@ void ProtocolGame::parseBountyTaskAction(NetworkMessage &msg) {
 			break;
 		}
 		case 11: {
-			uint8_t offerIndex = msg.getByte();
-			msg.getByte();
+			const auto offerIndex = msg.get<uint16_t>();
+			if (msg.isOverrun() || offerIndex > UINT8_MAX) {
+				return;
+			}
 			if (!g_configManager().getBoolean(WEEKLY_TASKS_ENABLED)) {
 				return;
 			}
@@ -3664,7 +3675,7 @@ void ProtocolGame::parseBountyTaskAction(NetworkMessage &msg) {
 			break;
 		}
 		case 12: {
-			uint16_t slot = msg.get<uint16_t>();
+			constexpr uint16_t slot = 0;
 			if (!g_configManager().getBoolean(BOUNTY_TASKS_ENABLED)) {
 				return;
 			}
@@ -5611,7 +5622,18 @@ void ProtocolGame::sendBasicData() {
 	}
 
 	if (!oldProtocol) {
-		msg.addByte(player->getVocation()->getMagicShield()); // bool - determine whether magic shield is active or not
+		msg.addByte(player->getVocation()->getMagicShield());
+		std::vector<uint16_t> unlocked;
+		for (const auto &spell : validSpells) {
+			if (!spell->isLearnable() || player->hasLearnedInstantSpell(spell->getName())) {
+				unlocked.push_back(spell->getSpellId());
+			}
+		}
+		msg.addByte(0x2E);
+		msg.add<uint16_t>(unlocked.size());
+		for (const auto id : unlocked) {
+			msg.add<uint16_t>(id);
+		}
 	}
 
 	writeToOutputBuffer(msg);
@@ -6364,7 +6386,9 @@ void ProtocolGame::sendResourceBalance(Resource_t resourceType, uint64_t value) 
 	NetworkMessage msg;
 	msg.addByte(0xEE);
 	msg.addByte(resourceType);
-	if (resourceType == RESOURCE_BOUNTY_POINTS || resourceType == RESOURCE_SOULSEALS_POINTS) {
+	if (resourceType == RESOURCE_BOUNTY_POINTS || resourceType == RESOURCE_SOULSEALS_POINTS
+	    || resourceType == RESOURCE_NPC_TRADE_QUEST_FLAG_CURRENCY || resourceType == RESOURCE_WHEEL_POINTS
+	    || resourceType == RESOURCE_BOUNTY_REROLL_TOKENS || resourceType == RESOURCE_ELITE_BOUNTY_POINTS || resourceType == RESOURCE_COSMETIC_TOKENS) {
 		msg.add<uint32_t>(static_cast<uint32_t>(value));
 	} else {
 		msg.add<uint64_t>(value);
@@ -6394,6 +6418,13 @@ void ProtocolGame::sendSoulSealsWindow() {
 	writeToOutputBuffer(msg);
 }
 
+namespace {
+	bool completedBestiary(const std::shared_ptr<Player> &owner, uint16_t race) {
+		const auto type = g_monsters().getMonsterTypeByRaceId(race);
+		return type && type->info.bestiaryToUnlock > 0 && owner->getBestiaryKillCount(race) >= type->info.bestiaryToUnlock;
+	}
+}
+
 void ProtocolGame::sendBountyTaskData(const BountyTaskData &bountyData) {
 	if (!player || oldProtocol) {
 		return;
@@ -6407,38 +6438,33 @@ void ProtocolGame::sendBountyTaskData(const BountyTaskData &bountyData) {
 	msg.addByte(0x5B);
 	msg.addByte(TASK_BOARD_BOUNTY);
 
-	if (bountyData.state == BOUNTY_STATE_ACTIVE) {
+	sendResourceBalance(RESOURCE_ELITE_BOUNTY_POINTS, bountyData.elitePoints);
+	sendResourceBalance(RESOURCE_BOUNTY_REROLL_TOKENS, bountyData.rerollTasks);
+	const auto writeTask = [&](const auto &task, uint8_t index, uint8_t state) {
+		const auto extra = bountyData.eliteReward(task.taskGrade);
+		msg.addByte(index);
+		msg.add<uint16_t>(task.raceId);
+		msg.add<uint16_t>(task.requiredKills);
+		msg.add<uint32_t>(task.rewardExp);
+		msg.add<uint32_t>(std::min<uint64_t>(UINT32_MAX, task.rewardExp * 2ULL));
+		msg.add<uint16_t>(task.rewardBountyPoints);
+		msg.add<uint16_t>(task.currentKills);
+		msg.addByte(state);
+		msg.addByte(static_cast<uint8_t>(task.taskGrade));
+		msg.addByte(bountyData.elite);
+		msg.add<uint16_t>(player->isPremium() ? extra : 0);
+		msg.addByte(task.taskGrade == BOUNTY_GRADE_PLATINUM);
+		msg.addByte(completedBestiary(player, task.raceId));
+		msg.add<uint16_t>(extra);
+	};
+	if (bountyData.state == BOUNTY_STATE_ACTIVE || bountyData.state == BOUNTY_STATE_COMPLETED) {
 		msg.addByte(1);
-		msg.addByte(bountyData.activeTask.taskIndex);
-		msg.add<uint16_t>(bountyData.activeTask.raceId);
-		msg.add<uint16_t>(bountyData.activeTask.requiredKills);
-		msg.add<uint32_t>(bountyData.activeTask.rewardExp);
-		msg.addByte(bountyData.activeTask.rewardBountyPoints);
-		msg.add<uint16_t>(bountyData.activeTask.currentKills);
-		msg.addByte(static_cast<uint8_t>(BOUNTY_CLAIM_REWARD_NO_CLICK));
-		msg.addByte(static_cast<uint8_t>(bountyData.activeTask.taskGrade));
-	} else if (bountyData.state == BOUNTY_STATE_COMPLETED) {
-		msg.addByte(1);
-		msg.addByte(bountyData.activeTask.taskIndex);
-		msg.add<uint16_t>(bountyData.activeTask.raceId);
-		msg.add<uint16_t>(bountyData.activeTask.requiredKills);
-		msg.add<uint32_t>(bountyData.activeTask.rewardExp);
-		msg.addByte(bountyData.activeTask.rewardBountyPoints);
-		msg.add<uint16_t>(bountyData.activeTask.currentKills);
-		msg.addByte(static_cast<uint8_t>(BOUNTY_CLAIM_REWARD_CLICKED));
-		msg.addByte(static_cast<uint8_t>(bountyData.activeTask.taskGrade));
-	} else if (bountyData.state == BOUNTY_STATE_SELECTION && !bountyData.currentCreaturesList.empty()) {
+		writeTask(bountyData.activeTask, bountyData.activeTask.taskIndex, bountyData.state == BOUNTY_STATE_ACTIVE ? 1 : 2);
+	} else if (bountyData.state == BOUNTY_STATE_SELECTION) {
 		msg.addByte(static_cast<uint8_t>(bountyData.currentCreaturesList.size()));
 		uint8_t index = 0;
-		for (const auto &creature : bountyData.currentCreaturesList) {
-			msg.addByte(index++);
-			msg.add<uint16_t>(creature.raceId);
-			msg.add<uint16_t>(creature.requiredKills);
-			msg.add<uint32_t>(creature.rewardExp);
-			msg.addByte(creature.rewardBountyPoints);
-			msg.add<uint16_t>(creature.currentKills);
-			msg.addByte(static_cast<uint8_t>(creature.claimRewardType));
-			msg.addByte(static_cast<uint8_t>(creature.taskGrade));
+		for (const auto &entry : bountyData.currentCreaturesList) {
+			writeTask(entry, index++, 0);
 		}
 	} else {
 		msg.addByte(0);
@@ -6446,18 +6472,18 @@ void ProtocolGame::sendBountyTaskData(const BountyTaskData &bountyData) {
 
 	msg.addByte(bountyData.rerollTasks);
 	uint8_t rerollMode = static_cast<uint8_t>(BOUNTY_REROLL_TIMER_RUNNING);
-	if (bountyData.rerollTasks >= BOUNTY_MAX_REROLL_TASKS) {
+	if (bountyData.rerollTasks >= bountyData.rerollLimit()) {
 		rerollMode = static_cast<uint8_t>(BOUNTY_REROLL_LIMIT_REACHED);
 	} else if (bountyData.freeRerollTimeStamp <= OTSYS_TIME()) {
 		rerollMode = static_cast<uint8_t>(BOUNTY_REROLL_DAILY_CLAIMABLE);
 	}
 	msg.addByte(rerollMode);
-	msg.addByte(static_cast<uint8_t>(bountyData.selectedDifficulty));
+	msg.addByte(static_cast<uint8_t>(bountyData.nextDifficulty));
+	msg.addByte(bountyData.nextElite);
 
 	for (uint8_t i = 0; i < TALISMAN_PATH_COUNT; ++i) {
 		const auto &tier = bountyData.talismanTiers[i];
-		msg.addByte(tier.multiplier1);
-		msg.addByte(tier.multiplier2);
+		msg.add<uint16_t>(tier.level);
 		msg.addByte(tier.isActivedUpgrade);
 		msg.add<uint16_t>(tier.bountyPointsToUpgrade);
 	}
@@ -6468,6 +6494,7 @@ void ProtocolGame::sendBountyTaskData(const BountyTaskData &bountyData) {
 		msg.add<uint16_t>(slot.preferredRaceId);
 		msg.add<uint16_t>(slot.unwantedRaceId);
 	}
+	msg.addByte(bountyData.rerollLimit());
 
 	writeToOutputBuffer(msg);
 }
@@ -6489,6 +6516,7 @@ void ProtocolGame::sendWeeklyTaskData(const WeeklyTaskData &weeklyData) {
 		msg.add<uint16_t>(task.raceId);
 		msg.add<uint16_t>(task.totalKills);
 		msg.add<uint16_t>(task.currentKills);
+		msg.addByte(completedBestiary(player, task.raceId));
 	}
 
 	msg.addByte(static_cast<uint8_t>(weeklyData.deliveryTasks.size()));
@@ -6538,7 +6566,9 @@ void ProtocolGame::sendHuntingTaskShopData() {
 	msg.addByte(0x5B);
 	msg.addByte(TASK_BOARD_HUNT_SHOP);
 
-	msg.addByte(static_cast<uint8_t>(shopOffers.size()));
+	const auto &data = player->getBountyTaskData();
+	sendResourceBalance(RESOURCE_ELITE_BOUNTY_POINTS, data.elitePoints);
+	msg.addByte(static_cast<uint8_t>(shopOffers.size() + 3));
 	for (const auto &offer : shopOffers) {
 		if (offer.offerType == HUNTING_SHOP_OFFER_BONUS_PROMOTION) {
 			msg.addByte(HUNTING_SHOP_OFFER_BONUS_PROMOTION);
@@ -6580,6 +6610,15 @@ void ProtocolGame::sendHuntingTaskShopData() {
 		}
 	}
 
+	for (uint8_t index = 0; index < 3; ++index) {
+		const auto cost = data.elitePrice(index);
+		msg.addByte(5 + index);
+		if (index == 0) {
+			msg.add<uint16_t>(data.elitePromotion);
+		}
+		msg.add<uint32_t>(cost);
+		msg.addByte(!cost ? HUNTING_SHOP_STATUS_BOUGHT : data.elitePoints >= cost ? HUNTING_SHOP_STATUS_AVAILABLE : HUNTING_SHOP_STATUS_NOT_ENOUGH_HTP);
+	}
 	writeToOutputBuffer(msg);
 }
 
@@ -6746,8 +6785,10 @@ void ProtocolGame::sendCoinBalance() {
 	writeToOutputBuffer(msg);
 
 	if (!oldProtocol) {
-		sendResourceBalance(RESOURCE_COIN_NORMAL, player->coinBalance);
-		sendResourceBalance(RESOURCE_COIN_TRANSFERRABLE, player->coinTransferableBalance);
+		// Regular coins are already sent in 0xDF. 0x5A now means Elite Bounty Points.
+		sendResourceBalance(RESOURCE_ELITE_BOUNTY_POINTS, player->getBountyTaskData().elitePoints);
+		const auto cosmetic = player->kv()->get("cosmetic-tokens");
+		sendResourceBalance(RESOURCE_COSMETIC_TOKENS, cosmetic ? static_cast<uint32_t>(cosmetic->getNumber()) : 0);
 	}
 }
 
@@ -9670,6 +9711,12 @@ void ProtocolGame::AddPlayerStats(NetworkMessage &msg) {
 	if (!oldProtocol) {
 		msg.add<uint32_t>(player->getManaShield()); // remaining mana shield
 		msg.add<uint32_t>(player->getMaxManaShield()); // total mana shield
+		const auto minutes = player->kv()->get("reward-minutes");
+		const auto bonus = player->kv()->get("reward-percent");
+		const auto calendar = player->kv()->get("calendar-xp-percent");
+		msg.add<uint16_t>(minutes && minutes->getNumber() > 0 && bonus ? static_cast<uint16_t>(bonus->getNumber()) : 0);
+		msg.add<uint16_t>(minutes ? static_cast<uint16_t>(minutes->getNumber() * 60) : 0);
+		msg.add<uint16_t>(calendar ? static_cast<uint16_t>(calendar->getNumber()) : 0);
 	}
 }
 
@@ -9698,8 +9745,21 @@ void ProtocolGame::AddPlayerSkills(NetworkMessage &msg) {
 		}
 	}
 
-	// 13.10 List (U8 + U16)
-	msg.addByte(0);
+	std::vector<std::pair<uint8_t, int16_t>> bonuses;
+	if (!oldProtocol) {
+		for (size_t i = 0; i < COMBAT_COUNT; ++i) {
+			const auto type = indexToCombatType(i);
+			const auto level = player->getSpecializedMagicLevel(type);
+			if (level != 0) {
+				bonuses.emplace_back(getCipbiaElement(type), static_cast<int16_t>(level));
+			}
+		}
+	}
+	msg.addByte(static_cast<uint8_t>(bonuses.size()));
+	for (const auto &[element, level] : bonuses) {
+		msg.addByte(element);
+		msg.add<uint16_t>(static_cast<uint16_t>(level));
+	}
 
 	// Used for Imbuement (Feather)
 	msg.add<uint32_t>(player->getCapacity()); // Total Capacity

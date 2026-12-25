@@ -1728,7 +1728,7 @@ void PlayerWheel::sendOpenWheelWindow(NetworkMessage &msg, uint32_t ownerId) {
 	}
 	addPromotionScrolls(msg);
 	msg.addByte(hasMonkQuest() ? 1 : 0); // The Way of The Monk Quest
-	msg.add<uint16_t>(getExtraPointsFromHuntingTaskShop());
+	msg.add<uint16_t>(getExtraPointsFromHuntingTaskShop() + m_player.getBountyTaskData().elitePromotion);
 	addGems(msg);
 	addGradeModifiers(msg);
 
@@ -2180,7 +2180,7 @@ uint16_t PlayerWheel::getExtraPoints() const {
 		totalBonus += 10;
 	}
 
-	totalBonus += getExtraPointsFromHuntingTaskShop();
+	totalBonus += getExtraPointsFromHuntingTaskShop() + m_player.getBountyTaskData().elitePromotion;
 	return totalBonus;
 }
 
