@@ -4,6 +4,7 @@ name: Windows build diagnostics
     branches:
     - main
     - summer-update
+    - 1540-update
     - ci/**
   pull_request: null
   workflow_dispatch:
