@@ -7528,13 +7528,6 @@ std::vector<std::shared_ptr<Player>> Player::getExpertPvpKillParticipants() cons
 		}
 	};
 
-	// any aggressive act against us (damage, mana drain, paralyse, targeting) recorded in onAttackedCreature
-	for (const auto &[guid, lastAggression] : pvpAggressors) {
-		if (timeNow - lastAggression <= window) {
-			addParticipant(g_game().getPlayerByGUID(guid));
-		}
-	}
-
 	// damage, also from summons, which the master's onAttackedCreature does not see
 	for (const auto &[attackerId, damageInfo] : damageMap) {
 		const auto &[total, ticks] = damageInfo;
@@ -7547,6 +7540,14 @@ std::vector<std::shared_ptr<Player>> Player::getExpertPvpKillParticipants() cons
 		}
 		const auto &master = attackerCreature->getMaster() ? attackerCreature->getMaster() : attackerCreature;
 		addParticipant(master->getPlayer());
+	}
+	// Contact or targeting alone must not turn a monster death into a PvP frag.
+	if (!participants.empty()) {
+		for (const auto &[guid, lastAggression] : pvpAggressors) {
+			if (timeNow - lastAggression <= window) {
+				addParticipant(g_game().getPlayerByGUID(guid));
+			}
+		}
 	}
 	return participants;
 }
