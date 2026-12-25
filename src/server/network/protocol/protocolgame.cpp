@@ -5611,7 +5611,7 @@ void ProtocolGame::sendBasicData() {
 		msg.addByte(player->getVocation()->getMagicShield());
 		std::vector<uint16_t> unlocked;
 		for (const auto &spell : validSpells) {
-			if (!spell->isLearnable() || player->hasLearnedInstantSpell(spell->getName())) {
+			if (spell->canCast(player)) {
 				unlocked.push_back(spell->getSpellId());
 			}
 		}
@@ -5623,6 +5623,9 @@ void ProtocolGame::sendBasicData() {
 	}
 
 	writeToOutputBuffer(msg);
+	if (!oldProtocol) {
+		player->wheel()->sendSpellDataModifications();
+	}
 }
 
 void ProtocolGame::sendBlessingWindow() {

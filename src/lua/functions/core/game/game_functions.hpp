@@ -22,6 +22,7 @@ public:
 	static void init(lua_State* L);
 
 private:
+	static int luaGameIsLookTypeRegistered(lua_State* L);
 	static int luaGameCreateMonsterType(lua_State* L);
 	static int luaGameCreateNpcType(lua_State* L);
 

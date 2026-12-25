@@ -1295,29 +1295,48 @@ void PlayerWheel::revealGem(WheelGemQuality_t quality) {
 }
 
 void PlayerWheel::sendSpellDataModifications() const {
-	if (!m_player.client || m_player.client->oldProtocol || m_spellsSelected.empty()) {
+	if (!m_player.client || m_player.client->oldProtocol) {
 		return;
 	}
 
+	// 0x60 replaces the previous snapshot, including when the last gem was removed.
 	std::vector<std::tuple<uint16_t, uint8_t, uint32_t>> entries;
-	entries.reserve(m_spellsSelected.size());
-	for (const auto &[spellName, grade] : m_spellsSelected) {
-		if (grade == WheelSpellGrade_t::NONE) {
+	const auto owner = m_player.getPlayer();
+	for (const auto id : g_spells().getSpellsByVocation(m_player.getVocationId())) {
+		const auto spell = g_spells().getInstantSpellById(id);
+		if (!spell || !spell->canCast(owner)) {
 			continue;
 		}
-		const auto &spell = g_spells().getInstantSpellByName(spellName);
-		if (!spell) {
-			continue;
+		const auto grade = getSpellUpgrade(spell->getName());
+		const auto boost = [&](WheelSpellBoost_t kind) -> int32_t {
+			return spell->getWheelOfDestinyUpgraded() && grade != WheelSpellGrade_t::NONE ? spell->getWheelOfDestinyBoost(kind, grade) : 0;
+		};
+		const auto emit = [&](uint8_t kind, int32_t delta) {
+			if (delta != 0) {
+				entries.emplace_back(id, kind, static_cast<uint32_t>(delta));
+			}
+		};
+		if (spell->getMana() > 0) {
+			emit(0, static_cast<int32_t>(spell->getManaCost(owner)) - static_cast<int32_t>(spell->getMana()));
 		}
-		entries.emplace_back(
-			spell->getSpellId(),
-			static_cast<uint8_t>(SpellDataModificationMod_t::WHEEL_GRADE),
-			static_cast<uint32_t>(grade)
-		);
+		const auto augment = spell->calculateAugmentSpellCooldownReduction(owner);
+		const auto base = static_cast<int32_t>(spell->getCooldown());
+		if (base > 0) {
+			const auto reduced = base - boost(WheelSpellBoost_t::COOLDOWN) - getSpellBonus(spell->getName(), WheelSpellBoost_t::COOLDOWN) - augment;
+			emit(1, std::max(base / 2, reduced) - base);
+		}
+		const auto secondary = static_cast<int32_t>(spell->getSecondaryCooldown());
+		const bool reverse = secondary > 0 && spell->getGroupCooldown() > 0 && spell->getSecondaryGroup() < spell->getGroup();
+		if (spell->getGroupCooldown() > 0) {
+			emit(reverse ? 3 : 2, -std::min(static_cast<int32_t>(spell->getGroupCooldown()), boost(WheelSpellBoost_t::GROUP_COOLDOWN)));
+		}
+		if (secondary > 0) {
+			const int32_t focus = spell->getSecondaryGroup() == SPELLGROUP_FOCUS && getInstant("Focus Mastery") ? 2000 : 0;
+			const auto reduction = boost(WheelSpellBoost_t::SECONDARY_GROUP_COOLDOWN) + getSpellBonus(spell->getName(), WheelSpellBoost_t::SECONDARY_GROUP_COOLDOWN) + augment + focus;
+			emit(reverse || !spell->getGroupCooldown() ? 2 : 3, -std::min(secondary, reduction));
+		}
 	}
-	if (!entries.empty()) {
-		m_player.client->sendSpellDataModification(entries);
-	}
+	m_player.client->sendSpellDataModification(entries);
 }
 
 PlayerWheelGem &PlayerWheel::getGem(uint16_t index) {
@@ -2650,6 +2669,10 @@ void PlayerWheel::loadPlayerBonusData() {
 
 	// Reset data to prevent stats from accumulating
 	resetPlayerData();
+	// A level loss can close vessels without an explicit preset save.
+	for (size_t i = unlockedVessels(); i < m_activeGems.size(); ++i) {
+		m_activeGems[i] = emptyGem;
+	}
 	// Initialize the relevant IOWheel data in the PlayerWheel
 	loadDedicationAndConvictionPerks();
 	loadRevelationPerks();

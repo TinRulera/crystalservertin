@@ -47,6 +47,7 @@ void GameFunctions::init(lua_State* L) {
 	Lua::registerTable(L, "Game");
 
 	Lua::registerMethod(L, "Game", "createNpcType", GameFunctions::luaGameCreateNpcType);
+	Lua::registerMethod(L, "Game", "isLookTypeRegistered", GameFunctions::luaGameIsLookTypeRegistered);
 	Lua::registerMethod(L, "Game", "createMonsterType", GameFunctions::luaGameCreateMonsterType);
 
 	Lua::registerMethod(L, "Game", "getSpectators", GameFunctions::luaGameGetSpectators);
@@ -153,6 +154,11 @@ void GameFunctions::init(lua_State* L) {
 }
 
 // Game
+int GameFunctions::luaGameIsLookTypeRegistered(lua_State* L) {
+	Lua::pushBoolean(L, g_game().isLookTypeRegistered(Lua::getNumber<uint16_t>(L, 1)));
+	return 1;
+}
+
 int GameFunctions::luaGameCreateMonsterType(lua_State* L) {
 	// Game.createMonsterType(name[, variant = ""[, alternateName = ""]])
 	if (Lua::isString(L, 1)) {
