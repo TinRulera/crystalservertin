@@ -5,7 +5,7 @@ local itemsGrinder = {
 }
 local holes = { 593, 606, 608, 867, 21341 }
 local jungleGrass = { 3696, 3702, 17153 }
-local wildGrowth = { 2130, 3635, 30224 }
+local wildGrowth = { 2130, 3635, 30224, ITEM_WILDGROWTH_SAFE }
 local dreamCourtsOldTable = {
 	Position(32005, 32002, 14),
 	Position(32005, 32003, 14),
