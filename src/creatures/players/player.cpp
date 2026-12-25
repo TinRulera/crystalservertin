@@ -13242,6 +13242,10 @@ void Player::addWeaponProficiencyExperience(const std::shared_ptr<MonsterType> &
 		g_game().combatChangeMana(nullptr, static_self_cast<Player>(), proficiencyManaOnKill);
 	}
 
+	const auto chance = std::min<uint32_t>(7, g_dailyRewards().getStreakLevel(getPlayer()));
+	if (chance && uniform_random(1, 100) <= static_cast<int>(chance)) {
+		addProficiencyExperience *= 2;
+	}
 	sendWeaponProficiencyExperience(weaponItemId, addProficiencyExperience);
 }
 

@@ -85,51 +85,37 @@
 // This "getIteration" function will allow us to get the total number of iterations that run within a specific map
 // Very useful to send the total amount in certain bytes in the ProtocolGame class
 namespace {
-	void writeDailyRewardDay(NetworkMessage &msg, const std::shared_ptr<Player> &player, uint8_t currentDay, DailyRewardAccountStatus_t accountStatus) {
+	void writeDailyRewardDay(NetworkMessage &msg, uint8_t day, DailyRewardAccountStatus_t status) {
 		const auto &rewards = g_dailyRewards().getRewards();
-		const auto rewardIt = rewards.find(currentDay);
-		if (rewardIt == rewards.end()) {
+		const auto it = rewards.find(day);
+		if (it == rewards.end()) {
+			msg.addByte(0);
 			return;
 		}
-
-		const auto &dailyTable = rewardIt->second;
-		uint16_t itemsToPick = dailyTable.freeAccount;
-		if (accountStatus == DAILY_REWARD_STATUS_PREMIUM) {
-			itemsToPick = dailyTable.premiumAccount;
+		const auto &reward = it->second;
+		const auto amount = status == DAILY_REWARD_STATUS_FREE ? reward.freeAccount : reward.premiumAccount;
+		msg.addByte(1);
+		switch (reward.type) {
+			case DAILY_REWARD_TYPE_ITEM:
+				msg.addByte(1);
+				msg.add<uint16_t>(reward.items.front());
+				msg.addString(Item::items[reward.items.front()].name);
+				break;
+			case DAILY_REWARD_TYPE_PREY_REROLL:
+				msg.addByte(2);
+				break;
+			case DAILY_REWARD_TYPE_XP_BOOST:
+				msg.addByte(3);
+				msg.add<uint16_t>(30);
+				msg.add<uint16_t>(amount);
+				return;
+			case DAILY_REWARD_TYPE_COSMETIC:
+				msg.addByte(4);
+				break;
+			default:
+				return;
 		}
-
-		std::vector<uint16_t> rewardItems;
-		const uint8_t baseId = player->getVocation()->getBaseId();
-		if (const auto itemsIt = g_dailyRewards().getVocationItems().find(baseId); itemsIt != g_dailyRewards().getVocationItems().end()) {
-			rewardItems = itemsIt->second;
-		}
-		if (!dailyTable.items.empty()) {
-			rewardItems = dailyTable.items;
-		}
-
-		msg.addByte(static_cast<uint8_t>(dailyTable.systemType));
-		if (dailyTable.systemType == DAILY_REWARD_SYSTEM_TYPE_ONE) {
-			if (dailyTable.type == DAILY_REWARD_TYPE_ITEM) {
-				msg.addByte(static_cast<uint8_t>(itemsToPick));
-				msg.addByte(static_cast<uint8_t>(rewardItems.size()));
-				for (const uint16_t itemId : rewardItems) {
-					const ItemType &itemType = Item::items[itemId];
-					msg.add<uint16_t>(itemId);
-					msg.addString(fmt::format("{} {}", itemType.article, itemType.name));
-					msg.add<uint32_t>(static_cast<uint32_t>(itemType.weight));
-				}
-			}
-		} else if (dailyTable.systemType == DAILY_REWARD_SYSTEM_TYPE_TWO) {
-			if (dailyTable.type == DAILY_REWARD_TYPE_PREY_REROLL) {
-				msg.addByte(DAILY_REWARD_SYSTEM_SKIP);
-				msg.addByte(DAILY_REWARD_SYSTEM_TYPE_PREY_REROLL);
-				msg.addByte(static_cast<uint8_t>(itemsToPick));
-			} else if (dailyTable.type == DAILY_REWARD_TYPE_XP_BOOST) {
-				msg.addByte(DAILY_REWARD_SYSTEM_SKIP);
-				msg.addByte(DAILY_REWARD_SYSTEM_TYPE_XP_BOOST);
-				msg.add<uint16_t>(itemsToPick);
-			}
-		}
+		msg.addByte(static_cast<uint8_t>(amount));
 	}
 
 	template <typename T>
@@ -4959,7 +4945,7 @@ void ProtocolGame::sendCyclopediaCharacterStoreSummary() {
 	msg.addByte(CYCLOPEDIA_CHARACTERINFO_STORESUMMARY);
 	msg.addByte(0x00); // 0x00 Here means 'no error'
 	msg.add<uint32_t>(player->getXpBoostTime()); // Remaining Store Xp Boost Time
-	auto remaining = player->kv()->get("daily-reward-xp-boost");
+	auto remaining = player->kv()->get("reward-minutes");
 	msg.add<uint32_t>(remaining ? static_cast<uint32_t>(remaining->getNumber()) : 0); // Remaining Daily Reward Xp Boost Time
 
 	auto cyclopediaSummary = player->cyclopedia()->getSummary();
@@ -8136,11 +8122,7 @@ void ProtocolGame::sendRestingStatus(uint8_t protection) {
 	msg.addByte(0xA9);
 	msg.addByte(protection); // 1 / 0
 
-	uint8_t dailyStreak = 0;
-	auto dailyRewardKV = player->kv()->scoped("daily-reward")->get("streak");
-	if (dailyRewardKV && dailyRewardKV.has_value()) {
-		dailyStreak = static_cast<uint8_t>(dailyRewardKV->getNumber());
-	}
+	const uint8_t dailyStreak = player->isPremium() ? DAILY_REWARD_SOUL_REGENERATION : DAILY_REWARD_MP_REGENERATION;
 
 	msg.addByte(dailyStreak < 2 ? 0 : 1);
 	if (dailyStreak < 2) {
@@ -10097,24 +10079,19 @@ void ProtocolGame::sendDailyRewardBasic() {
 	msg.addByte(0xE4);
 	msg.addByte(DailyRewards::REWARD_COUNT);
 	for (uint8_t currentDay = 1; currentDay <= DailyRewards::REWARD_COUNT; ++currentDay) {
-		writeDailyRewardDay(msg, player, currentDay, DAILY_REWARD_STATUS_FREE);
-		writeDailyRewardDay(msg, player, currentDay, DAILY_REWARD_STATUS_PREMIUM);
+		writeDailyRewardDay(msg, currentDay, DAILY_REWARD_STATUS_FREE);
+		writeDailyRewardDay(msg, currentDay, DAILY_REWARD_STATUS_PREMIUM);
 	}
 
-	constexpr uint8_t maxBonus = 7;
-	msg.addByte(maxBonus - 1);
-	for (uint8_t day = 2; day <= maxBonus; ++day) {
-		const auto &strikeBonuses = g_dailyRewards().getStrikeBonuses();
-		if (const auto bonusIt = strikeBonuses.find(day); bonusIt != strikeBonuses.end()) {
-			msg.addString(bonusIt->second.text);
-			msg.addByte(day);
-		}
+	msg.addByte(DailyRewards::REWARD_COUNT);
+	for (uint32_t day = 1; day <= DailyRewards::REWARD_COUNT; ++day) {
+		msg.add<uint32_t>(day);
 	}
-	msg.addByte(1);
+	msg.add<uint16_t>(g_dailyRewards().getStreakLevel(player));
 	writeToOutputBuffer(msg);
 }
 
-void ProtocolGame::sendOpenRewardWall(uint8_t shrine, uint8_t dayStreak, uint16_t jokerTokens, uint16_t streakLevel, uint32_t nextRewardTime, bool rewardTaken, bool testMode) {
+void ProtocolGame::sendOpenRewardWall(uint8_t shrine, uint8_t dayStreak, uint16_t /*jokerTokens*/, uint16_t streakLevel, uint32_t nextRewardTime, bool rewardTaken, bool testMode) {
 	if (oldProtocol || !player) {
 		return;
 	}
@@ -10131,24 +10108,17 @@ void ProtocolGame::sendOpenRewardWall(uint8_t shrine, uint8_t dayStreak, uint16_
 		msg.add<uint32_t>(nextRewardTime);
 	}
 	msg.addByte(dayStreak);
-	if (collected) {
-		msg.addByte(1);
-		msg.addString("Sorry, you have already taken your daily reward or you are unable to collect it.");
-		if (jokerTokens > 0) {
-			msg.addByte(1);
-			msg.add<uint16_t>(jokerTokens);
-		} else {
-			msg.addByte(0);
-		}
+	if (collected && !testMode) {
+		msg.addByte(2);
+		msg.addString("You have already collected today's reward.");
+		msg.addByte(0);
 	} else {
 		msg.addByte(0);
-		msg.addByte(2);
-		uint32_t availableAt = nextRewardTime;
-		if (availableAt <= 0) {
-			availableAt = static_cast<uint32_t>(g_dailyRewards().getLastServerSave() + g_dailyRewards().getServerTimeThreshold());
+		msg.addByte(streakLevel ? 2 : 4);
+		if (streakLevel) {
+			msg.add<uint32_t>((nextRewardTime ? nextRewardTime : now) + g_dailyRewards().getServerTimeThreshold());
+			msg.add<uint16_t>(0); // No jokers needed for an active streak
 		}
-		msg.add<uint32_t>(availableAt);
-		msg.add<uint16_t>(jokerTokens);
 	}
 	msg.add<uint16_t>(streakLevel);
 	writeToOutputBuffer(msg);

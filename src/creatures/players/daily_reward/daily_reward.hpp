@@ -31,6 +31,7 @@ enum DailyRewardType_t : uint8_t {
 	DAILY_REWARD_TYPE_STORAGE = 2,
 	DAILY_REWARD_TYPE_PREY_REROLL = 3,
 	DAILY_REWARD_TYPE_XP_BOOST = 4,
+	DAILY_REWARD_TYPE_COSMETIC = 5,
 };
 
 enum DailyRewardSystemType_t : uint8_t {
@@ -98,6 +99,7 @@ public:
 		return loaded;
 	}
 
+	uint32_t getStreakLevel(const std::shared_ptr<Player> &player) const;
 	bool isShrineItem(uint16_t itemId) const;
 
 	void initPlayer(const std::shared_ptr<Player> &player);
@@ -150,7 +152,6 @@ private:
 	void setDayStreak(const std::shared_ptr<Player> &player, int32_t value) const;
 	uint32_t getNextRewardTime(const std::shared_ptr<Player> &player) const;
 	void setNextRewardTime(const std::shared_ptr<Player> &player, int32_t value) const;
-	uint32_t getStreakLevel(const std::shared_ptr<Player> &player) const;
 	void setStreakLevel(const std::shared_ptr<Player> &player, uint32_t value) const;
 
 	void scheduleStaminaRegen(uint32_t playerId, uint32_t delayMs);

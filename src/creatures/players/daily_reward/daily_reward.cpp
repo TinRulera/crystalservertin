@@ -28,6 +28,7 @@
 #include "kv/value_wrapper.hpp"
 #include "lib/di/container.hpp"
 #include "server/network/message/networkmessage.hpp"
+#include "server/server_definitions.hpp"
 #include "utils/tools.hpp"
 
 #include <algorithm>
@@ -43,11 +44,12 @@ namespace {
 		DailyRewardType_t type;
 	};
 
-	constexpr std::array<RewardTypeMapping, 4> REWARD_TYPE_TABLE { {
+	constexpr std::array<RewardTypeMapping, 5> REWARD_TYPE_TABLE { {
 		{ "item", DAILY_REWARD_TYPE_ITEM },
 		{ "storage", DAILY_REWARD_TYPE_STORAGE },
 		{ "preyReroll", DAILY_REWARD_TYPE_PREY_REROLL },
 		{ "xpBoost", DAILY_REWARD_TYPE_XP_BOOST },
+		{ "cosmetic", DAILY_REWARD_TYPE_COSMETIC },
 	} };
 
 	struct SystemTypeMapping {
@@ -295,7 +297,16 @@ bool DailyRewards::loadFromXml(bool /*reloading*/) {
 				reward.items.emplace_back(itemId);
 			}
 		}
+		if (!reward.freeAccount || !reward.premiumAccount || reward.freeAccount > 255 || reward.premiumAccount > 255
+		    || reward.type == DAILY_REWARD_TYPE_STORAGE || (reward.type == DAILY_REWARD_TYPE_ITEM && reward.items.size() != 1)) {
+			g_logger().error("Invalid 15.40 reward for day {}", day);
+			return false;
+		}
 		rewards.emplace(day, std::move(reward));
+	}
+
+	if (rewards.size() != REWARD_COUNT) {
+		return false;
 	}
 
 	// shrines
@@ -441,7 +452,7 @@ void DailyRewards::scheduleStaminaRegen(uint32_t playerId, uint32_t delayMs) {
 			}
 
 			g_dailyRewards().refreshStreak(player);
-			if (g_dailyRewards().getStreakLevel(player) < DAILY_REWARD_STAMINA_REGENERATION) {
+			if (!player->isPremium()) {
 				g_dailyRewards().stopPlayerBonuses(playerId);
 				return;
 			}
@@ -482,7 +493,7 @@ void DailyRewards::scheduleSoulRegen(uint32_t playerId, uint32_t delayMs) {
 			}
 
 			g_dailyRewards().refreshStreak(player);
-			if (g_dailyRewards().getStreakLevel(player) < DAILY_REWARD_SOUL_REGENERATION) {
+			if (!player->isPremium()) {
 				g_dailyRewards().stopPlayerBonuses(playerId);
 				return;
 			}
@@ -518,7 +529,7 @@ void DailyRewards::stopPlayerBonuses(uint32_t playerId) {
 void DailyRewards::loadPlayerBonuses(const std::shared_ptr<Player> &player) {
 	refreshStreak(player);
 
-	const uint32_t streakLevel = getStreakLevel(player);
+	const uint32_t streakLevel = player->isPremium() ? DAILY_REWARD_SOUL_REGENERATION : DAILY_REWARD_MP_REGENERATION;
 	if (streakLevel >= DAILY_REWARD_STAMINA_REGENERATION) {
 		uint32_t delay = 3 * 60 * 1000;
 		if (player->getStaminaMinutes() > 2340 && player->getStaminaMinutes() <= 2520) {
@@ -614,6 +625,10 @@ void DailyRewards::loadDailyReward(const std::shared_ptr<Player> &player, DailyR
 		nextRewardTime = static_cast<uint32_t>(std::time(nullptr) + serverTimeThreshold);
 	}
 
+	player->setRewardShrineAccess(source == DAILY_REWARD_FROM_SHRINE);
+	const auto cosmetic = player->kv()->get("cosmetic-tokens");
+	player->sendResourceBalance(RESOURCE_COSMETIC_TOKENS, cosmetic ? static_cast<uint32_t>(cosmetic->getNumber()) : 0);
+	player->sendResourceBalance(RESOURCE_BOUNTY_REROLL_TOKENS, player->getRerollTasks());
 	const uint8_t shrineFlag = source == DAILY_REWARD_FROM_SHRINE ? 1 : 0;
 	player->sendDailyRewardCollectionResource(0x15, getJokerTokens(player));
 	player->sendDailyRewardCollectionResource(0x14, getCollectionTokens(player));
@@ -674,12 +689,14 @@ void DailyRewards::playerSelectReward(const std::shared_ptr<Player> &player, Net
 	}
 
 	const uint8_t target = msg.getByte();
-	if (target != 0) {
-		if (getCollectionTokens(player) < 1) {
-			player->sendMessageDialog("You do not have enough collection tokens to proceed.");
-			return;
-		}
-		setCollectionTokens(player, static_cast<int32_t>(getCollectionTokens(player) - 1));
+	const auto columns = msg.getByte();
+	if (msg.isOverrun() || columns != 0 || target > 1 || (target == 0 && !player->hasRewardShrineAccess())) {
+		player->sendMessageDialog("Open a reward shrine or use Instant Reward Access.");
+		return;
+	}
+	if (target == 1 && getCollectionTokens(player) == 0) {
+		player->sendMessageDialog("You do not have enough collection tokens.");
+		return;
 	}
 
 	const uint8_t rewardIndex = getDayStreak(player) + 1;
@@ -695,133 +712,59 @@ void DailyRewards::playerSelectReward(const std::shared_ptr<Player> &player, Net
 		rewardCount = dailyTable.premiumAccount;
 	}
 
-	std::string dailyRewardMessage;
-	if (dailyTable.type == DAILY_REWARD_TYPE_ITEM) {
-		std::vector<uint16_t> possibleItems;
-		const uint8_t baseId = player->getVocation()->getBaseId();
-		if (const auto itemsIt = vocationItems.find(baseId); itemsIt != vocationItems.end()) {
-			possibleItems = itemsIt->second;
-		}
-		if (!dailyTable.items.empty()) {
-			possibleItems = dailyTable.items;
-		}
-
-		struct SelectedItem {
-			uint16_t itemId = 0;
-			uint8_t count = 0;
-		};
-		std::vector<SelectedItem> selectedItems;
-		const uint8_t columnsPicked = msg.getByte();
-		uint32_t orderedCounter = 0;
-		uint32_t totalCounter = 0;
-
-		for (uint8_t i = 0; i < columnsPicked; ++i) {
-			const uint16_t itemId = msg.get<uint16_t>();
-			const uint8_t count = msg.getByte();
-			if (count == 0) {
-				continue;
+	std::string description;
+	switch (dailyTable.type) {
+		case DAILY_REWARD_TYPE_ITEM: {
+			const auto &inbox = player->getStoreInbox();
+			if (!inbox || inbox->size() + rewardCount > inbox->capacity() || dailyTable.items.empty()) {
+				player->sendMessageDialog("Please make room in your store inbox.");
+				return;
 			}
-			orderedCounter += count;
-			if (std::ranges::find(possibleItems, itemId) != possibleItems.end()) {
-				selectedItems.push_back({ itemId, count });
-				totalCounter += count;
-			}
-		}
-
-		if (selectedItems.empty() || totalCounter == 0) {
-			player->sendMessageDialog("You must select at least one item.");
-			return;
-		}
-
-		if (totalCounter > rewardCount) {
-			g_logger().error(
-				"[DailyRewards::playerSelectReward] Player '{}' tried to collect {} items but only {} are allowed for this reward, rejecting.",
-				player->getName(),
-				totalCounter,
-				rewardCount
-			);
-			player->sendMessageDialog("You cannot collect more items than the daily reward allows.");
-			return;
-		}
-		if (totalCounter != orderedCounter) {
-			g_logger().error("[DailyRewards::playerSelectReward] Player '{}' tried to collect invalid daily reward items, rejecting.", player->getName());
-			return;
-		}
-
-		const auto &inbox = player->getStoreInbox();
-		if (!inbox || inbox->size() + selectedItems.size() > inbox->capacity()) {
-			player->sendMessageDialog("You do not have enough space in your store inbox.");
-			return;
-		}
-
-		std::string description;
-		for (size_t index = 0; index < selectedItems.size(); ++index) {
-			const auto &selected = selectedItems[index];
-			const ItemType &itemType = Item::items[selected.itemId];
-			if (dailyTable.itemCharges > 0) {
-				if (!itemType.stackable) {
-					for (uint8_t chargeIndex = 0; chargeIndex < selected.count; ++chargeIndex) {
-						const auto &inboxItem = Item::CreateItem(selected.itemId, 1);
-						if (!inboxItem) {
-							continue;
-						}
-						inboxItem->setAttribute(ItemAttribute_t::STORE, static_cast<int64_t>(std::time(nullptr)));
-						inboxItem->setAttribute(ItemAttribute_t::CHARGES, dailyTable.itemCharges);
-						inbox->addItemBack(inboxItem);
-					}
-				} else {
-					const auto &inboxItem = Item::CreateItem(selected.itemId, selected.count);
-					if (inboxItem) {
-						inboxItem->setAttribute(ItemAttribute_t::STORE, static_cast<int64_t>(std::time(nullptr)));
-						inbox->addItemBack(inboxItem);
-					}
+			std::vector<std::shared_ptr<Item>> items;
+			for (uint16_t i = 0; i < rewardCount; ++i) {
+				auto item = Item::CreateItem(dailyTable.items.front(), 1);
+				if (!item) {
+					return;
 				}
-			} else if (itemType.stackable) {
-				const auto &inboxItem = Item::CreateItem(selected.itemId, selected.count);
-				if (inboxItem) {
-					inboxItem->setAttribute(ItemAttribute_t::STORE, static_cast<int64_t>(std::time(nullptr)));
-					inbox->addItemBack(inboxItem);
-				}
-			} else {
-				for (uint8_t itemIndex = 0; itemIndex < selected.count; ++itemIndex) {
-					const auto &inboxItem = Item::CreateItem(selected.itemId, 1);
-					if (!inboxItem) {
-						continue;
-					}
-					inboxItem->setAttribute(ItemAttribute_t::STORE, static_cast<int64_t>(std::time(nullptr)));
-					inbox->addItemBack(inboxItem);
-				}
+				item->setAttribute(ItemAttribute_t::STORE, static_cast<int64_t>(std::time(nullptr)));
+				item->setCustomAttribute("reward-expiry", static_cast<int64_t>(std::time(nullptr) + 7 * 86400));
+				items.push_back(item);
 			}
-
-			description += fmt::format("{}x {}", selected.count, itemType.name);
-			if (index + 1 < selectedItems.size()) {
-				description += ", ";
-			} else {
-				description += ".";
+			for (const auto &item : items) {
+				inbox->addItemBack(item);
 			}
+			description = fmt::format("{}x {}", rewardCount, Item::items[dailyTable.items.front()].name);
+			break;
 		}
-		dailyRewardMessage = "Picked items: " + description;
-	} else if (dailyTable.type == DAILY_REWARD_TYPE_XP_BOOST) {
-		uint16_t rewardCountReviewed = rewardCount;
-		const auto xpBoostLeftMinutes = player->kv()->get("daily-reward-xp-boost");
-		if (xpBoostLeftMinutes && xpBoostLeftMinutes.has_value()) {
-			const auto left = static_cast<uint16_t>(xpBoostLeftMinutes->getNumber());
-			if (left > 0) {
-				rewardCountReviewed = rewardCountReviewed > left ? rewardCountReviewed - left : 0;
-			}
+		case DAILY_REWARD_TYPE_COSMETIC: {
+			const auto previous = player->kv()->get("cosmetic-tokens");
+			const int total = (previous ? static_cast<int>(previous->getNumber()) : 0) + rewardCount;
+			player->kv()->set("cosmetic-tokens", total);
+			description = fmt::format("{} Cosmetic Tokens", rewardCount);
+			break;
 		}
-
-		player->setXpBoostTime(player->getXpBoostTime() + (rewardCountReviewed * 60));
-		player->kv()->set("daily-reward-xp-boost", ValueWrapper(static_cast<int>(rewardCount)));
-		player->setXpBoostPercent(50);
-		dailyRewardMessage = fmt::format("Picked reward: XP Bonus for {} minutes.", rewardCount);
-	} else if (dailyTable.type == DAILY_REWARD_TYPE_PREY_REROLL) {
-		player->addPreyCards(rewardCount);
-		dailyRewardMessage = fmt::format("Picked reward: {}x Prey bonus reroll(s).", rewardCount);
+		case DAILY_REWARD_TYPE_XP_BOOST:
+			player->kv()->set("reward-minutes", 30);
+			player->kv()->set("reward-percent", static_cast<int>(rewardCount));
+			description = fmt::format("{}% XP boost for 30 minutes", rewardCount);
+			break;
+		case DAILY_REWARD_TYPE_PREY_REROLL:
+			player->addPreyCards(rewardCount);
+			description = fmt::format("{} Prey Wildcards", rewardCount);
+			break;
+		default:
+			return;
 	}
-
-	if (!dailyRewardMessage.empty()) {
-		insertHistory(player->getGUID(), getDayStreak(player), fmt::format("Claimed reward no. {}. {}", getDayStreak(player) + 1, dailyRewardMessage));
-		processReward(player, target == 0 ? DAILY_REWARD_FROM_SHRINE : DAILY_REWARD_FROM_PANEL);
+	if (target == 1) {
+		setCollectionTokens(player, static_cast<int32_t>(getCollectionTokens(player) - 1));
 	}
+	pickedReward(player);
+	if (player->getRerollTasks() < player->getBountyTaskData().rerollLimit()) {
+		player->addRerollTasks(1);
+		description += " and 1 Bounty Reroll Token";
+	}
+	insertHistory(player->getGUID(), rewardIndex - 1, description);
+	loadDailyReward(player, target == 0 ? DAILY_REWARD_FROM_SHRINE : DAILY_REWARD_FROM_PANEL);
+	loadPlayerBonuses(player);
+	player->sendStats();
 }

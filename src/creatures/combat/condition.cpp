@@ -1336,13 +1336,7 @@ bool ConditionRegeneration::executeCondition(const std::shared_ptr<Creature> &cr
 	}
 
 	const auto &player = creature->getPlayer();
-	int32_t dailyStreak = 0;
-	if (player) {
-		auto optStreak = player->kv()->scoped("daily-reward")->get("streak");
-		if (optStreak) {
-			dailyStreak = static_cast<int32_t>(optStreak->getNumber());
-		}
-	}
+	const int32_t dailyStreak = player ? (player->isPremium() ? DAILY_REWARD_SOUL_REGENERATION : DAILY_REWARD_MP_REGENERATION) : 0;
 
 	bool inProtectionZone = creature->getZoneType() == ZONE_PROTECTION;
 	if (!inProtectionZone || dailyStreak >= DAILY_REWARD_HP_REGENERATION) {

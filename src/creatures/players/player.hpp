@@ -376,6 +376,13 @@ public:
 	bool canSeeInvisibility() const override;
 
 	void setDailyReward(uint8_t reward);
+	void setRewardShrineAccess(bool opened) {
+		rewardShrinePosition = getPosition();
+		rewardShrineOpen = opened;
+	}
+	bool hasRewardShrineAccess() {
+		return rewardShrineOpen && rewardShrinePosition == getPosition();
+	}
 	uint8_t getDailyReward() const;
 
 	uint32_t getCollectionTokens() const;
@@ -1962,6 +1969,8 @@ private:
 	uint32_t lastIP = 0;
 	uint32_t guid = 0;
 	uint32_t loyaltyPoints = 0;
+	Position rewardShrinePosition {};
+	bool rewardShrineOpen = false;
 	uint8_t isDailyReward = DAILY_REWARD_NOTCOLLECTED;
 	uint32_t windowTextId = 0;
 	uint32_t editListId = 0;
