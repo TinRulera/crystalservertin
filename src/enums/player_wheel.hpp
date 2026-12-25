@@ -24,9 +24,10 @@
 enum class WheelGemAction_t : uint8_t {
 	Destroy,
 	Reveal,
-	SwitchDomain,
+	ConfirmReshape,
 	ToggleLock,
-	ImproveGrade
+	ImproveGrade,
+	RequestReshape
 };
 
 enum class WheelImproveGemGrade_t : uint8_t {

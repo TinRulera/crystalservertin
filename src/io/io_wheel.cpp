@@ -531,7 +531,9 @@ void IOWheel::slotGreenTop100(const std::shared_ptr<Player> &player, uint16_t po
 	} else {
 		bonusData.stats.health += 1 * points;
 	}
-	addVesselResonance(player, bonusData, WheelSlots_t::SLOT_GREEN_TOP_100, WheelGemAffinity_t::Green, points);
+	if (isMaxPointAddedToSlot(player, points, WheelSlots_t::SLOT_GREEN_TOP_100)) {
+		bonusData.leech.lifeLeech += LIFE_LEECH_INCREASE;
+	}
 }
 
 // SLOT_RED_TOP_100 = 4
@@ -569,7 +571,6 @@ void IOWheel::slotRedTop150(const std::shared_ptr<Player> &player, uint16_t poin
 	} else {
 		bonusData.stats.health += 1 * points;
 	}
-	addVesselResonance(player, bonusData, WheelSlots_t::SLOT_RED_TOP_150, WheelGemAffinity_t::Red, points);
 }
 
 // SLOT_RED_200 = 6
@@ -602,7 +603,6 @@ void IOWheel::slotRed200(const std::shared_ptr<Player> &player, uint16_t points,
 // SLOT_GREEN_BOTTOM_150 = 7
 void IOWheel::slotGreenBottom150(const std::shared_ptr<Player> &player, uint16_t points, uint8_t, PlayerWheelMethodsBonusData &bonusData) const {
 	bonusData.mitigation += MITIGATION_INCREASE * points;
-	addVesselResonance(player, bonusData, WheelSlots_t::SLOT_GREEN_BOTTOM_150, WheelGemAffinity_t::Green, points);
 }
 
 // SLOT_GREEN_MIDDLE_100 = 8
@@ -637,9 +637,6 @@ void IOWheel::slotGreenTop75(const std::shared_ptr<Player> &player, uint16_t poi
 	} else {
 		bonusData.stats.mana += 6 * points;
 	}
-	if (isMaxPointAddedToSlot(player, points, WheelSlots_t::SLOT_GREEN_TOP_75)) {
-		bonusData.leech.lifeLeech += LIFE_LEECH_INCREASE;
-	}
 }
 
 // SLOT_RED_TOP_75 = 10
@@ -651,7 +648,6 @@ void IOWheel::slotRedTop75(const std::shared_ptr<Player> &player, uint16_t point
 	} else {
 		bonusData.stats.capacity += 2 * points;
 	}
-	addVesselResonance(player, bonusData, WheelSlots_t::SLOT_RED_TOP_75, WheelGemAffinity_t::Red, points);
 }
 
 // SLOT_RED_MIDDLE_100 = 11
@@ -745,7 +741,6 @@ void IOWheel::slotGreen50(const std::shared_ptr<Player> &player, uint16_t points
 	} else {
 		bonusData.stats.capacity += 2 * points;
 	}
-	addVesselResonance(player, bonusData, WheelSlots_t::SLOT_GREEN_50, WheelGemAffinity_t::Green, points);
 }
 
 // SLOT_RED_50 = 16
@@ -773,9 +768,6 @@ void IOWheel::slotRedBottom75(const std::shared_ptr<Player> &player, uint16_t po
 	} else {
 		bonusData.stats.capacity += 2 * points;
 	}
-	if (isMaxPointAddedToSlot(player, points, WheelSlots_t::SLOT_RED_BOTTOM_75)) {
-		bonusData.leech.lifeLeech += LIFE_LEECH_INCREASE;
-	}
 }
 
 // SLOT_RED_BOTTOM_100 = 18
@@ -789,13 +781,17 @@ void IOWheel::slotRedBottom100(const std::shared_ptr<Player> &player, uint16_t p
 	} else {
 		bonusData.stats.mana += 6 * points;
 	}
-	addVesselResonance(player, bonusData, WheelSlots_t::SLOT_RED_BOTTOM_100, WheelGemAffinity_t::Red, points);
+	if (isMaxPointAddedToSlot(player, points, WheelSlots_t::SLOT_RED_BOTTOM_100)) {
+		bonusData.leech.lifeLeech += LIFE_LEECH_INCREASE;
+	}
 }
 
 // SLOT_BLUE_TOP_100 = 19
 void IOWheel::slotBlueTop100(const std::shared_ptr<Player> &player, uint16_t points, uint8_t, PlayerWheelMethodsBonusData &bonusData) const {
 	bonusData.mitigation += MITIGATION_INCREASE * points;
-	addVesselResonance(player, bonusData, WheelSlots_t::SLOT_BLUE_TOP_100, WheelGemAffinity_t::Blue, points);
+	if (isMaxPointAddedToSlot(player, points, WheelSlots_t::SLOT_BLUE_TOP_100)) {
+		bonusData.leech.manaLeech += MANA_LEECH_INCREASE;
+	}
 }
 
 // SLOT_BLUE_TOP_75 = 20
@@ -806,9 +802,6 @@ void IOWheel::slotBlueTop75(const std::shared_ptr<Player> &player, uint16_t poin
 		bonusData.stats.health += 2 * points;
 	} else {
 		bonusData.stats.health += 1 * points;
-	}
-	if (isMaxPointAddedToSlot(player, points, WheelSlots_t::SLOT_BLUE_TOP_75)) {
-		bonusData.leech.manaLeech += MANA_LEECH_INCREASE;
 	}
 }
 
@@ -844,7 +837,6 @@ void IOWheel::slotPurple50(const std::shared_ptr<Player> &player, uint16_t point
 	} else {
 		bonusData.stats.health += 1 * points;
 	}
-	addVesselResonance(player, bonusData, WheelSlots_t::SLOT_PURPLE_50, WheelGemAffinity_t::Purple, points);
 }
 
 // SLOT_PURPLE_TOP_75 = 23
@@ -932,15 +924,11 @@ void IOWheel::slotBlueBottom75(const std::shared_ptr<Player> &player, uint16_t p
 	} else {
 		bonusData.stats.health += 1 * points;
 	}
-	addVesselResonance(player, bonusData, WheelSlots_t::SLOT_BLUE_BOTTOM_75, WheelGemAffinity_t::Blue, points);
 }
 
 // SLOT_PURPLE_BOTTOM_75 = 28
 void IOWheel::slotPurpleBottom75(const std::shared_ptr<Player> &player, uint16_t points, uint8_t, PlayerWheelMethodsBonusData &bonusData) const {
 	bonusData.mitigation += MITIGATION_INCREASE * points;
-	if (isMaxPointAddedToSlot(player, points, WheelSlots_t::SLOT_PURPLE_BOTTOM_75)) {
-		bonusData.leech.manaLeech += MANA_LEECH_INCREASE;
-	}
 }
 
 // SLOT_PURPLE_MIDDLE_100 = 29
@@ -975,7 +963,6 @@ void IOWheel::slotPurpleTop150(const std::shared_ptr<Player> &player, uint16_t p
 	} else {
 		bonusData.stats.mana += 6 * points;
 	}
-	addVesselResonance(player, bonusData, WheelSlots_t::SLOT_PURPLE_TOP_150, WheelGemAffinity_t::Purple, points);
 }
 
 // SLOT_BLUE_200 = 31
@@ -1012,7 +999,6 @@ void IOWheel::slotBlueBottom150(const std::shared_ptr<Player> &player, uint16_t 
 	} else {
 		bonusData.stats.capacity += 2 * points;
 	}
-	addVesselResonance(player, bonusData, WheelSlots_t::SLOT_BLUE_BOTTOM_150, WheelGemAffinity_t::Blue, points);
 }
 
 // SLOT_BLUE_BOTTOM_100 = 33
@@ -1039,7 +1025,9 @@ void IOWheel::slotPurpleBottom100(const std::shared_ptr<Player> &player, uint16_
 	} else {
 		bonusData.stats.capacity += 2 * points;
 	}
-	addVesselResonance(player, bonusData, WheelSlots_t::SLOT_PURPLE_BOTTOM_100, WheelGemAffinity_t::Purple, points);
+	if (isMaxPointAddedToSlot(player, points, WheelSlots_t::SLOT_PURPLE_BOTTOM_100)) {
+		bonusData.leech.manaLeech += MANA_LEECH_INCREASE;
+	}
 }
 
 // SLOT_PURPLE_BOTTOM_150 = 35
