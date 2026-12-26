@@ -90739,6 +90739,10 @@
 		<attribute key="primarytype" value="other items" />
 		<attribute key="weight" value="250" />
 	</item>
+	<item id="55776" article="a" name="blueprint for an omega knight helmet">
+		<attribute key="primarytype" value="other items" />
+		<attribute key="weight" value="180" />
+	</item>
 	<item id="55786" article="an" name="omega bulwark soul core">
 		<attribute key="primarytype" value="soul cores" />
 		<attribute key="description" value="Offers a soul to the Soulpit. Combine with an exalted core to turn it into a lesser soul core." />

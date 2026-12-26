@@ -46,6 +46,8 @@ monster.summon = {
 	},
 }
 
+monster.events = { "OmegaKnightReward" }
+
 monster.loot = {
 	{ id = 3043, chance = 100000, minCount = 18, maxCount = 26 }, -- Crystal Coin
 	{ id = 3035, chance = 100000, minCount = 42, maxCount = 96 }, -- Platinum Coin
@@ -71,6 +73,8 @@ monster.loot = {
 
 -- Enable new drops only after the installed item catalog provides their IDs.
 for _, drop in ipairs({
+	-- Crystal has one tier. Use a 1% roll until encounter difficulties are available.
+	{ name = "blueprint for an omega knight helmet", chance = 1000 },
 	{ name = "piece of corrupted moonstone", chance = 100000 },
 }) do
 	local id = ItemType(drop.name):getId()
