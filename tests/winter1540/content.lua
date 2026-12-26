@@ -8,11 +8,20 @@ local function read(path)
 end
 local items = read("data/items/items.xml")
 local constants = read("src/lua/functions/core/game/lua_enums.cpp")
-for name in read("data/winter1540/monsters.lua"):gmatch("%u[%u_]+") do
-	if name:match("^CONST_") or name:match("^COMBAT_") or name:match("^RARITY_") or name:match("^BESTY_") then
-		assert(constants:find(name, 1, true) or name:match("^RARITY_"), name)
-		_G[name] = name
+local function loadDirectory(path, count)
+	local files = assert(io.popen('find "' .. path .. '" -type f -name "*.lua"'))
+	for file in files:lines() do
+		for name in read(file):gmatch("%u[%u_]+") do
+			if name:match("^CONST_") or name:match("^COMBAT_") or name:match("^RARITY_") or name:match("^BESTY_") then
+				assert(constants:find(name, 1, true) or name:match("^RARITY_"), name)
+				_G[name] = name
+			end
+		end
+		local before = count()
+		dofile(file)
+		assert(count() == before + 1, file)
 	end
+	assert(files:close())
 end
 
 local function test(pack, modern)
@@ -46,17 +55,23 @@ local function test(pack, modern)
 				assert(m.experience == 0 and #m.loot == 0)
 			end
 			for _, entry in ipairs(m.loot) do
+				assert(entry.chance > 0 and entry.chance <= 100000, name)
+				assert((entry.minCount or 1) <= (entry.maxCount or 1), name)
 				assert(items:find('id="' .. entry.id .. '"', 1, true))
 			end
 			for _, attack in ipairs(m.attacks) do
-				assert(attack.maxDamage < 0 and attack.minDamage >= attack.maxDamage)
+				if attack.name == "speed" then
+					assert(attack.speedChange < 0 and attack.duration > 0)
+				else
+					assert(attack.maxDamage < 0 and attack.minDamage >= attack.maxDamage, name)
+				end
 				if attack.name == "combat" then assert(attack.effect and attack.type) end
 			end
 		end }
 	end
 	function Game.createNpcType(name)
 		assert(not npcs[name])
-		local npc = { addDialogOptions = function() end }
+		local npc = { addDialogOptions = function(self, job, topic) self.topic = topic end }
 		function npc:register(config)
 			assert(config.name == name and Game.isLookTypeRegistered(config.outfit.lookType))
 			people = people + 1
@@ -79,8 +94,15 @@ local function test(pack, modern)
 	Player = function(p) return p end
 	local player = { getBountyPoints = function() return 71 end, getRerollTasks = function() return 4 end,
 		kv = function() return { get = function() return 23 end } end }
-	dofile(pack .. "/monster/winter_1540.lua")
-	dofile(pack .. "/npc/winter_1540.lua")
+	function ItemType(item)
+		return { getId = function() return modern and item == "rat teeth" and 3031 or 0 end }
+	end
+	loadDirectory(pack .. "/monster/winter_update_2026", function() return total end)
+	loadDirectory(pack .. "/npc/winter_update_2026", function() return people end)
+	assert(#monsters["Giant Rat"].loot == (modern and 8 or 7))
+	for _, name in ipairs({ "Omega Cinderflayer", "Omega Moonbreaker", "Omega Rampart" }) do
+		assert(monsters[name].events[1] == "RedGulletCinders" and #monsters[name].loot == 0)
+	end
 	for name, m in pairs(monsters) do
 		for _, summon in ipairs(m.summon and m.summon.summons or {}) do
 			assert(monsters[summon.name], name)
@@ -88,7 +110,7 @@ local function test(pack, modern)
 	end
 	for name, npc in pairs(npcs) do
 		local handler = assert(handlers[name])
-		for _, word in ipairs({ "job", "tasks", "rewards" }) do
+		for _, word in ipairs({ "job", "tasks", "rewards", assert(npc.topic) }) do
 			handler.reply = nil
 			assert(handler.cb(npc, player, 1, word) and handler.reply)
 			if word == "tasks" then assert(handler.reply:find("71 bounty")) end
@@ -134,3 +156,41 @@ assert(not pcall(onUpdateDatabase))
 db.query = function(sql) return sql:find("ALTER TABLE") ~= nil end
 assert(pcall(onUpdateDatabase))
 print("OK: independent XP timers and migration error propagation")
+
+local event
+function CreatureEvent(name)
+	assert(name == "RedGulletCinders")
+	return { register = function(self) event = self end }
+end
+dofile("data/scripts/creaturescripts/monster/red_gullet_cinders.lua")
+local zone, stamina, master = "outside", 841, nil
+local kv = {
+	get = function(self, key) return self[key] end,
+	set = function(self, key, value) self[key] = value end,
+}
+local hunter = {
+	isPlayer = function() return true end,
+	getStamina = function() return stamina end,
+	kv = function() return kv end,
+	sendTextMessage = function() end,
+}
+local summon = { isPlayer = function() return false end, getMaster = function() return hunter end }
+local victim = {
+	getMaster = function() return master end,
+	getPosition = function(self) return self end,
+	getZones = function() return { { getName = function() return zone end } } end,
+}
+assert(event.onDeath(victim, nil, hunter))
+zone, stamina = "red-gullet", 840
+assert(event.onDeath(victim, nil, hunter))
+stamina, master = 841, hunter
+assert(event.onDeath(victim, nil, hunter))
+assert(not kv["blood-cinders"])
+master = nil
+assert(event.onDeath(victim, nil, nil, summon))
+assert(kv["blood-cinders"] == 1 and kv["red-gullet-charges"] == 1)
+kv["red-gullet-charges"] = 249
+assert(event.onDeath(victim, nil, hunter, hunter))
+assert(event.onDeath(victim, nil, hunter, hunter))
+assert(kv["blood-cinders"] == 17 and kv["red-gullet-charges"] == 250)
+print("OK: Red Gullet zone, stamina, player and summon attribution, charge cap")
