@@ -90678,6 +90678,21 @@
 		<attribute key="primarytype" value="valuables" />
 		<attribute key="weight" value="570" />
 	</item>
+	<item id="55626" article="a" name="cheesy luxury ratmobile key">
+		<attribute key="primarytype" value="valuables" />
+		<attribute key="weight" value="100" />
+		<attribute key="description" value="The key to a luxury ratmobile mount!" />
+	</item>
+	<item id="55627" article="a" name="cheesy prestigious ratmobile key">
+		<attribute key="primarytype" value="valuables" />
+		<attribute key="weight" value="100" />
+		<attribute key="description" value="The key to a prestigious ratmobile mount!" />
+	</item>
+	<item id="55628" article="a" name="cheesy stylish ratmobile key">
+		<attribute key="primarytype" value="valuables" />
+		<attribute key="weight" value="100" />
+		<attribute key="description" value="The key to a stylish ratmobile mount!" />
+	</item>
 	<item id="55632" plural="rat teeth" name="rat teeth">
 		<attribute key="primarytype" value="creature products" />
 		<attribute key="weight" value="510" />

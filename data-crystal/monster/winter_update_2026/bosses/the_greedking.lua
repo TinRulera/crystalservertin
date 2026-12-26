@@ -47,6 +47,9 @@ monster.summon = {
 }
 
 monster.loot = {
+	{ id = 55626, chance = 1000 }, -- Cheesy Luxury Ratmobile Key
+	{ id = 55627, chance = 1000 }, -- Cheesy Prestigious Ratmobile Key
+	{ id = 55628, chance = 1000 }, -- Cheesy Stylish Ratmobile Key
 	{ id = 3043, chance = 100000, minCount = 4, maxCount = 12 }, -- Crystal Coin
 	{ id = 9058, chance = 40000, maxCount = 3 }, -- Gold Ingot
 	{ id = 3028, chance = 75000, minCount = 3, maxCount = 8 }, -- Small Diamond
