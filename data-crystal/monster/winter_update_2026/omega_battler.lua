@@ -7,7 +7,7 @@ monster.outfit = {
 	lookType = Game.isLookTypeRegistered(1990) and 1990 or 67,
 }
 
-monster.raceId = 3008
+monster.raceId = 2885
 monster.Bestiary = {
 	class = "Construct",
 	race = BESTY_RACE_CONSTRUCT,

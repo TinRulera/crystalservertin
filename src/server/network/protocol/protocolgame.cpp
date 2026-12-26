@@ -3550,19 +3550,19 @@ void ProtocolGame::parseBountyTaskAction(NetworkMessage &msg) {
 		return;
 	}
 
-	uint8_t option = msg.getByte();
+	if (!msg.canRead(1)) {
+		return;
+	}
+	const auto option = msg.getByte();
+	// Payload bytes after the option in Crystal 15.40. Difficulty includes
+	// the Elite flag, shop offers are u16 and unlocking takes no argument.
+	static constexpr std::array<uint8_t, 17> payloadBytes {
+		0, 0, 2, 0, 0, 1, 0, 1, 1, 1, 0, 2, 0, 2, 2, 4, 4
+	};
+	if (option >= payloadBytes.size() || !msg.canRead(payloadBytes[option])) {
+		return;
+	}
 
-	// Client opcodes from TibiaTrace enum:
-	// 0 = BOUNTY_TASKS (open), 1 = WEEKLY_TASKS (open), 2 = TASK_CHANGE_DIFFICULTY (u8)
-	// 3 = REROLL_TASKS, 4 = CLAIM_DAILY, 5 = TASK_SELECTED (u8)
-	// 6 = CLAIM_REWARD, 7 = BOUNTY_TALISMAN_UPGRADE (u8 pathIndex)
-	// 8 = DELIVERY_TASKS_DELIVER (u8 taskIndex)
-	// 9 = WEEKLY_TASKS_SELECT_DIFICULTY (u8)
-	// 10 = HUNTING_TASK_SHOP, 11 = HUNTING_TASK_SHOP_BUY_OFFER (u8 + u8)
-	// 12 = PREFERRED_LIST_UNLOCKED (u16), 13 = PREFERRED_LIST_PREFERRED_CLEAR (u16)
-	// 14 = PREFERRED_LIST_UNWANTED_CLEAR (u16)
-	// 15 = PREFERRED_LIST_PREFERRED_ASSIGN (u16 slot + u16 raceId)
-	// 16 = PREFERRED_LIST_UNWANTED_ASSIGN (u16 slot + u16 raceId)
 	switch (option) {
 		case 0: {
 			if (!g_configManager().getBoolean(BOUNTY_TASKS_ENABLED)) {
@@ -3669,7 +3669,10 @@ void ProtocolGame::parseBountyTaskAction(NetworkMessage &msg) {
 			break;
 		}
 		case 13: {
-			uint16_t slot = msg.get<uint16_t>();
+			const auto slot = msg.get<uint16_t>();
+			if (slot > UINT8_MAX) {
+				return;
+			}
 			if (!g_configManager().getBoolean(BOUNTY_TASKS_ENABLED)) {
 				return;
 			}
@@ -3677,7 +3680,10 @@ void ProtocolGame::parseBountyTaskAction(NetworkMessage &msg) {
 			break;
 		}
 		case 14: {
-			uint16_t slot = msg.get<uint16_t>();
+			const auto slot = msg.get<uint16_t>();
+			if (slot > UINT8_MAX) {
+				return;
+			}
 			if (!g_configManager().getBoolean(BOUNTY_TASKS_ENABLED)) {
 				return;
 			}
@@ -3685,7 +3691,10 @@ void ProtocolGame::parseBountyTaskAction(NetworkMessage &msg) {
 			break;
 		}
 		case 15: {
-			uint16_t slot = msg.get<uint16_t>();
+			const auto slot = msg.get<uint16_t>();
+			if (slot > UINT8_MAX) {
+				return;
+			}
 			uint16_t raceId = msg.get<uint16_t>();
 			if (!g_configManager().getBoolean(BOUNTY_TASKS_ENABLED)) {
 				return;
@@ -3694,7 +3703,10 @@ void ProtocolGame::parseBountyTaskAction(NetworkMessage &msg) {
 			break;
 		}
 		case 16: {
-			uint16_t slot = msg.get<uint16_t>();
+			const auto slot = msg.get<uint16_t>();
+			if (slot > UINT8_MAX) {
+				return;
+			}
 			uint16_t raceId = msg.get<uint16_t>();
 			if (!g_configManager().getBoolean(BOUNTY_TASKS_ENABLED)) {
 				return;
@@ -11413,7 +11425,10 @@ void ProtocolGame::parseOpenWheel(NetworkMessage &msg) {
 		return;
 	}
 
-	auto ownerId = msg.get<uint32_t>();
+	if (!msg.canRead(sizeof(uint32_t))) {
+		return;
+	}
+	const auto ownerId = msg.get<uint32_t>();
 	g_game().playerOpenWheel(player->getID(), ownerId);
 }
 

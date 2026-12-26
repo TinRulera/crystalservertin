@@ -15,6 +15,8 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 ////////////////////////////////////////////////////////////////////////
 
+#include <bit>
+
 #include "creatures/players/wheel/player_wheel.hpp"
 
 #include "map/spectators.hpp"
@@ -1827,7 +1829,8 @@ void PlayerWheel::saveSlotPointsOnPressSaveButton(NetworkMessage &msg) {
 
 	Benchmark bm_saveSlot;
 
-	if (!canOpenWheel()) {
+	constexpr auto pointsBytes = magic_enum::enum_count<WheelSlots_t>() * sizeof(uint16_t);
+	if (!canOpenWheel() || !msg.canRead(pointsBytes + 1)) {
 		return;
 	}
 
@@ -1851,6 +1854,11 @@ void PlayerWheel::saveSlotPointsOnPressSaveButton(NetworkMessage &msg) {
 
 		// The slot information is then added to the vector in order.
 		sortedTable.emplace_back(order, enumToValue(slot), slotPoints);
+	}
+
+	const auto mask = msg.getByte();
+	if (!msg.canRead(std::popcount(mask) * sizeof(uint16_t))) {
+		return;
 	}
 
 	// After iterating over all slots, the vector is sorted according to the slot order.
@@ -1894,7 +1902,6 @@ void PlayerWheel::saveSlotPointsOnPressSaveButton(NetworkMessage &msg) {
 		return;
 	}
 
-	const auto mask = msg.getByte();
 	const auto unlocked = unlockedVessels();
 	decltype(m_activeGems) next {};
 	for (size_t i = 0; i < next.size(); ++i) {

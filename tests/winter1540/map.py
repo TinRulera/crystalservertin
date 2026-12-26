@@ -31,13 +31,17 @@ def fields(data):
 
 def catalog():
     objects = {}
+    looks = set()
     for kind, body in fields(Path("data/items/appearances.dat").read_bytes()):
+        if kind == 2:
+            looks.add(dict(fields(body))[1])
         if kind != 1:
             continue
         obj = dict(fields(body))
         if 3 in obj:
             assert obj[1] not in objects, obj[1]
             objects[obj[1]] = dict(fields(obj[3]))
+    assert {1988, 1989, 1990, 1992, 1993, 1994, 1995, 1997, 1998, 1999, 2000, 2001} <= looks
     return objects
 
 

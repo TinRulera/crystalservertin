@@ -677,7 +677,7 @@ void DailyRewards::processReward(const std::shared_ptr<Player> &player, DailyRew
 }
 
 void DailyRewards::playerSelectReward(const std::shared_ptr<Player> &player, NetworkMessage &msg) {
-	if (!player) {
+	if (!player || !msg.canRead(2)) {
 		return;
 	}
 

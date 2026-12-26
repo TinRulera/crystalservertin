@@ -8,7 +8,7 @@ monster.outfit = {
 }
 
 monster.bosstiary = {
-	bossRaceId = 3021,
+	bossRaceId = 2869,
 	bossRace = RARITY_BANE,
 }
 

@@ -11559,13 +11559,17 @@ void Game::playerWheelGemAction(uint32_t playerId, NetworkMessage &msg) {
 		return;
 	}
 
-	if (!player->wheel()->canEditGems()) {
+	if (!player->wheel()->canEditGems() || !msg.canRead(1)) {
 		return;
 	}
 	const auto action = static_cast<WheelGemAction_t>(msg.getByte());
 	const bool wide = action != WheelGemAction_t::Reveal && action != WheelGemAction_t::ImproveGrade;
+	const bool hasPosition = action == WheelGemAction_t::ImproveGrade || action == WheelGemAction_t::RequestReshape || action == WheelGemAction_t::ConfirmReshape;
+	if (!msg.canRead((wide ? 2 : 1) + (hasPosition ? 1 : 0))) {
+		return;
+	}
 	const uint16_t param = wide ? msg.get<uint16_t>() : msg.getByte();
-	const uint8_t pos = action == WheelGemAction_t::ImproveGrade || action == WheelGemAction_t::RequestReshape || action == WheelGemAction_t::ConfirmReshape ? msg.getByte() : 0;
+	const uint8_t pos = hasPosition ? msg.getByte() : 0;
 	if (msg.isOverrun()) {
 		return;
 	}

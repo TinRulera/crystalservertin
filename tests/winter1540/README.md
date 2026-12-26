@@ -4,6 +4,7 @@ Run from the root of the repository.
 
 ```sh
 python3 tests/winter1540/protocol.py
+python3 tests/winter1540/messages.py
 texlua tests/winter1540/content.lua
 ```
 
@@ -16,7 +17,7 @@ The Python test compiles the gem writer and bounty arithmetic with a small packe
 3. At a temple, request a reshape. Check the fragment and gold charge, cancel a roll, confirm another, and check that a second confirmation cannot reapply the offer. Compare mana and cooldowns before and after removing the last gem.
 4. Test free and premium claims at a shrine and through Instant Reward Access. Check duplicate claims, full inbox, daily and store XP active together, and streak changes. The temporary scroll uses item 25718 and expires on use after seven days. Cosmetic Tokens are character KV balances. The server accepts flag 1 for eligible purchases. The existing OTC store sends flag 0 until it has a currency selector.
 5. Roll an Elite task. Check damage only against that race until the last kill. Claim once and reconnect. Verify the separate Elite promotion pool, weekly talisman and 20-token cap. Platinum odds, Elite promotion prices and scroll lifetime are Crystal tuning. Calendar XP reads the calendar-xp-percent KV key. It requires an event to set and clear it.
-6. Summon Giant Rat, Omega Rampart, The Greedking and Paratcelsus with staff commands. Both datapacks load one Lua file per creature under monster/winter_update_2026 and npc/winter_update_2026. Check the registered looks with the installed appearances.dat. Fallback outfits are intentional. Replace provisional race IDs 3001–3012 and boss IDs 3020–3024 with the matching client staticdata IDs before recording production bestiary progress. Combat, loot, encounter objects and dialogue are custom. Maps, spawns, travel, arena triggers and quest progression are outside these definitions.
+6. Summon Giant Rat, Omega Rampart, The Greedking and Paratcelsus with staff commands. Both datapacks load one Lua file per creature under monster/winter_update_2026 and npc/winter_update_2026. Check the registered looks with the installed appearances.dat. Fallback outfits are intentional. Both packs use the race and outfit IDs from Tibia Linux 15.40.caad4a staticdata (SHA-256 `0bbf7e44329d4b4e3678c065a7d814876be96898e80950e00e4f7456f9d6c4bc`, groups 1 and 5). The server registers only the twelve additional outfit IDs. Clients need their own matching assets. Existing progress recorded with temporary IDs 3001–3012 or 3020–3024 requires a separate database migration. Combat, loot, encounter objects and dialogue are custom. Maps, spawns, travel, arena triggers and quest progression are outside these definitions.
 
 ## Winter creatures
 
@@ -43,3 +44,7 @@ The 603 terrain records use server physics and lighting values from the [officia
 The 558 hunting positions are a custom approximation using the uploaded terrain, [Kusnier's Rattica and Greed Dimension hunt](https://www.youtube.com/watch?v=yacx7q4ic8k), [TibiaMaps markers](https://github.com/tibiamaps/tibia-map-data) and Tibia Watch hunting lists for [Onyx Massif](https://tibiawatch.com/en/respawns/b03-onyx-massif), [Darkfire Gorge](https://tibiawatch.com/en/respawns/b04-darkfire-gorge) and [Red Gullet](https://tibiawatch.com/en/respawns/b05-red-gullet). Base timers are 180 seconds for monsters and 60 for NPCs. Quest bosses and encounter actors do not respawn as regular hunting creatures.
 
 The 25 positions for 20 NPCs use TibiaWiki contributor data via TibiaGG (CC BY-SA 3.0), including [Rogue Captain Banner](https://tibia.gg/en/wiki/rogue-captain-banner) and [Angler](https://tibia.gg/en/wiki/angler). Angler on Onyx Massif uses the adjacent boat marker at 34087,32941,7 because the listed tile is blocked. Rumourmonger uses main world pavement at 32368,32189,7. Verify travel and quest progression separately. Of the 43 teleport attributes, 39 have no destination in the supplied map.
+
+## Official client comparison
+
+Run `python3 tests/winter1540/messages.py /path/to/client` with the Linux 15.40.caad4a executable to check the pinned internal message registry offline. The test reads the file without launching it. It separately checks Crystal dispatch and writer bytes and compiles the Task Board parser with a recording backend. Internal protobuf tags alone do not establish the wire format. Verify login, initial map, stats, Wheel, gem actions, tasks and reward collection in a live integration test before claiming client compatibility. Monthly reward messages and CloseRewardWall are outside the 14 checked routes.

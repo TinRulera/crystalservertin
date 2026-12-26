@@ -28,6 +28,27 @@ local function loadDirectory(path, count)
 	assert(files:close())
 end
 
+-- Official staticdata 15.40.caad4a, race and outfit IDs.
+local clientIds = {
+	["Banner's Nemesis"] = { 2902, 1992 },
+	["Ratasha"] = { 2868, 1997 },
+	["Rathena"] = { 2869, 1997 },
+	["Rathilda"] = { 2867, 1997 },
+	["The Greedking"] = { 2871, 2001 },
+	["Giant Rat"] = { 2896, 1993 },
+	["Greater Greed"] = { 2901, 2000 },
+	["Greed Elemental"] = { 2899, 1998 },
+	["Greedcarrier Rat"] = { 2897, 1994 },
+	["Greedweaver"] = { 2900, 1999 },
+	["Hoarder Rat"] = { 2898, 1995 },
+	["Omega Bastion"] = { 2884, 1989 },
+	["Omega Battler"] = { 2885, 1990 },
+	["Omega Bulwark"] = { 2883, 1988 },
+	["Omega Cinderflayer"] = { 2887, 1989 },
+	["Omega Moonbreaker"] = { 2886, 1988 },
+	["Omega Rampart"] = { 2888, 1990 },
+}
+
 local function test(pack, modern)
 	local monsters, npcs, handlers, races = {}, {}, {}, {}
 	local total, hunts, bosses, actors, people = 0, 0, 0, 0, 0
@@ -45,6 +66,8 @@ local function test(pack, modern)
 			local race = m.raceId or (m.bosstiary and m.bosstiary.bossRaceId)
 			if race then
 				assert(not races[race] and m.experience > 0)
+				local ids = assert(clientIds[name], name)
+				assert(race == ids[1] and (not modern or m.outfit.lookType == ids[2]), name)
 				races[race] = name
 			end
 			if m.Bestiary then
