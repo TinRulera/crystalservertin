@@ -58,8 +58,8 @@ monster.loot = {
 -- Enable new drops only after the installed item catalog provides their IDs.
 for _, drop in ipairs({
 	{ name = "brown rat bag", chance = 20000 },
-	{ name = "dusk rat bag", chance = 10000 },
-	{ name = "pearl rat bag", chance = 5000 },
+	{ name = "rat dusk bag", chance = 10000 },
+	{ name = "rat pearl bag", chance = 5000 },
 }) do
 	local id = ItemType(drop.name):getId()
 	if id > 0 then

@@ -7,6 +7,10 @@ local function read(path)
 	return data
 end
 local items = read("data/items/items.xml")
+local catalog = {}
+for id, name in items:gmatch('<item id="(%d+)"[^>]- name="([^"]+)"') do
+	catalog[name] = tonumber(id)
+end
 local constants = read("src/lua/functions/core/game/lua_enums.cpp")
 local function loadDirectory(path, count)
 	local files = assert(io.popen('find "' .. path .. '" -type f -name "*.lua"'))
@@ -95,11 +99,26 @@ local function test(pack, modern)
 	local player = { getBountyPoints = function() return 71 end, getRerollTasks = function() return 4 end,
 		kv = function() return { get = function() return 23 end } end }
 	function ItemType(item)
-		return { getId = function() return modern and item == "rat teeth" and 3031 or 0 end }
+		local id = assert(catalog[item], "Missing item: " .. item)
+		return { getId = function() return modern and id or 0 end }
 	end
 	loadDirectory(pack .. "/monster/winter_update_2026", function() return total end)
 	loadDirectory(pack .. "/npc/winter_update_2026", function() return people end)
-	assert(#monsters["Giant Rat"].loot == (modern and 8 or 7))
+	assert(#monsters["Giant Rat"].loot == (modern and 11 or 7))
+	if modern then
+		local drops = {}
+		for name, monster in pairs(monsters) do
+			if monster.Bestiary then
+				assert(catalog[name:lower() .. " soul core"], name)
+			end
+			for _, entry in ipairs(monster.loot) do
+				drops[entry.id] = true
+			end
+		end
+		for _, id in ipairs({ 55335, 55336, 55337, 55411, 55632, 55634, 55635, 55636, 55637, 55638, 55639, 55640, 55641, 55642, 55643, 55644, 55652, 55653, 55654, 55825, 55894, 55895, 55896 }) do
+			assert(drops[id], id)
+		end
+	end
 	for _, name in ipairs({ "Omega Cinderflayer", "Omega Moonbreaker", "Omega Rampart" }) do
 		assert(monsters[name].events[1] == "RedGulletCinders" and #monsters[name].loot == 0)
 	end
