@@ -8,35 +8,40 @@ on:
   push:
     paths:
       - "data*/**"
+      - ".github/workflows/lua-format.yml"
+
+permissions:
+  contents: read
+
 jobs:
   lua-formatter:
+    if: github.event_name != 'push' || github.ref_type != 'branch' || github.ref_name == 'main'
     runs-on: ubuntu-latest
     steps:
-      - name: Set up Git
-        if: ${{ github.ref != 'refs/heads/main' }}
-        run: |
-          git config --global user.email "github-actions[bot]@users.noreply.github.com"
-          git config --global user.name "GitHub Actions"
-      - name: Actions checkout
-        if: ${{ github.ref != 'refs/heads/main' }}
-        uses: actions/checkout@v3
+      - uses: actions/checkout@v4
         with:
-          repository: ${{ github.event.pull_request.head.repo.full_name }}
-          ref: ${{ github.event.pull_request.head.ref }}
-          token: ${{ secrets.GITHUB_TOKEN }}
+          persist-credentials: false
 
-      - uses: JohnnyMorganz/stylua-action@v3
+      - &format
+        uses: JohnnyMorganz/stylua-action@762d02aa393cd7c7f196feb932d16db1e5c5aa77 # v3
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           version: latest
-          args: .
+          args: --verify .
 
-      - name: Run add and commit
-        if: ${{ github.ref != 'refs/heads/main' }}
-        uses: EndBug/add-and-commit@v9
-        with:
-          author_name: GitHub Actions
-          author_email: github-actions[bot]@users.noreply.github.com
-          message: "Lua code format - (Stylua)"
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  commit-format:
+    if: github.event_name == 'push' && github.ref_type == 'branch' && github.ref_name != 'main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - *format
+      - name: Commit Lua formatting
+        run: |
+          git add -u -- '*.lua'
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git config user.name "github-actions[bot]"
+          git commit -m "Lua code format - (StyLua)"
+          git push origin "HEAD:$GITHUB_REF"

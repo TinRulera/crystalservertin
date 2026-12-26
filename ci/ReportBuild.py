@@ -29,7 +29,7 @@ MSVC_ERROR = re.compile(r"^(?P<file>[^(\n]+)\((?P<line>\d+)(?:,(?P<col>\d+))?\)\
 OTHER_ERROR = re.compile(
 	r"(undefined reference to|multiple definition of|ld(\.\w+)?: error|mold: error|collect2: error|"
 	r"error LNK\d+|CMake Error|^FAILED: |ninja: build stopped|No rule to make target|"
-	r"error: building .* failed with|\*\*\*Failed|\(Failed\)|tests failed out of|"
+	r"error: building .* failed with|\*\*\*Failed|\(Failed\)|\b[1-9]\d*\s+tests failed out of|"
 	r"Could not find a package configuration file|sccache: error|ccache: error)"
 )
 CACHE_STAT = re.compile(r"^\s*(Hits|Misses|Cacheable calls|Uncacheable calls|Cache hits|Cache misses|Cache size \(GB\)|Cache size)\b.*$", re.I)
