@@ -1,25 +1,21 @@
--- Exercise the automatic loader without a running game world.
-local event, mapName, loaded
-DATA_DIRECTORY = "data-global"
+local mapName, areas = "another-world", {}
 configKeys = { MAP_NAME = 1 }
 configManager = { getString = function(key)
 	assert(key == configKeys.MAP_NAME)
 	return mapName
 end }
-function GlobalEvent(name)
-	assert(name == "Winter1540Map")
-	return { register = function(self) event = self end }
+function Zone(name)
+	assert(name == "red-gullet")
+	return { addArea = function(_, a, b)
+		assert(a.z == b.z and not areas[a.z] and a.x <= b.x and a.y <= b.y)
+		areas[a.z] = {a, b}
+	end }
 end
-Game = { loadMap = function(path)
-	assert(not loaded)
-	loaded = path
-end }
-dofile("data-global/scripts/globalevents/winter_1540.lua")
-mapName = "another-world"
-assert(event.onStartup() and not loaded)
+local file = "data-global/scripts/globalevents/winter_1540.lua"
+dofile(file)
+assert(not next(areas))
 mapName = "world"
-assert(event.onStartup() and loaded == "data-global/world/15.40/winter.otbm")
-local file = assert(io.open(loaded, "rb"))
-assert(file:read(10) == "\0\0\0\0\254\0\4\0\0\0")
-file:close()
-print("OK: 15.40 overlay only loads with the global world")
+dofile(file)
+assert(not areas[6])
+for z = 7, 10 do assert(areas[z]) end
+print("OK: Red Gullet floors registered only for world")
