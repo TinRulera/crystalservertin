@@ -1,12 +1,20 @@
 -- Run from repository root with texlua.
-HIRELING_SKILLS = setmetatable({}, { __index = function() return { 1 } end })
+HIRELING_SKILLS = setmetatable({}, {
+	__index = function()
+		return { 1 }
+	end,
+})
 HIRELING_OUTFITS = HIRELING_SKILLS
 Player = {}
 CORE_DIRECTORY = "data"
 PLAYERSEX_MALE = 1
 PLAYERSEX_FEMALE = 0
 configKeys = {}
-configManager = { getBoolean = function() return false end }
+configManager = {
+	getBoolean = function()
+		return false
+	end,
+}
 dofile("data/modules/scripts/gamestore/gamestore.lua")
 local offer
 for _, category in ipairs(GameStore.Categories) do
@@ -19,19 +27,36 @@ for _, category in ipairs(GameStore.Categories) do
 end
 assert(offer.price == 870 and offer.addon == 3)
 local action, reward = {}, {}
-function Action() return action end
-function action:id(a, b) assert(a == 55776 and b == 55775) end
+function Action()
+	return action
+end
+function action:id(a, b)
+	assert(a == 55776 and b == 55775)
+end
 function action:register() end
-function CreatureEvent(name) assert(name == "OmegaKnightReward") return reward end
+function CreatureEvent(name)
+	assert(name == "OmegaKnightReward")
+	return reward
+end
 function reward:register() end
 dofile("data/scripts/actions/other/omega_knight_addons.lua")
 dofile("data/scripts/creaturescripts/monster/omega_knight_reward.lua")
 local p = {}
-function p:getId() return 7 end
-function p:isPlayer() return true end
-function p:isPremium() return true end
-function p:getSex() return self.sex end
-function p:getPosition() return self end
+function p:getId()
+	return 7
+end
+function p:isPlayer()
+	return true
+end
+function p:isPremium()
+	return true
+end
+function p:getSex()
+	return self.sex
+end
+function p:getPosition()
+	return self
+end
 function p:sendMagicEffect() end
 function p:sendCancelMessage() end
 function p:hasOutfit(id, mask)
@@ -43,10 +68,25 @@ function p:addOutfit(id, mask)
 	return true
 end
 p.addOutfitAddon = p.addOutfit
-function Creature(id) assert(id == 7) return p end
-local boss = { getMaster = function() end, getDamageMap = function() return { [7] = {} } end }
-local item = { getId = function(self) return self.id end }
-function item:remove(n) self.used = self.used + n return true end
+function Creature(id)
+	assert(id == 7)
+	return p
+end
+local boss = {
+	getMaster = function() end,
+	getDamageMap = function()
+		return { [7] = {} }
+	end,
+}
+local item = {
+	getId = function(self)
+		return self.id
+	end,
+}
+function item:remove(n)
+	self.used = self.used + n
+	return true
+end
 for sex = 0, 1 do
 	p.sex, p.looks = sex, {}
 	item.id, item.used = 55776, 0
@@ -64,26 +104,56 @@ for sex = 0, 1 do
 	assert(not pcall(GameStore.processOutfitPurchase, p, offer.sexId, offer.addon))
 end
 
-Game = { isLookTypeRegistered = function() return true end }
+Game = {
+	isLookTypeRegistered = function()
+		return true
+	end,
+}
 function Game.createNpcType()
 	return { register = function() end, addDialogOptions = function() end }
 end
-KeywordHandler = { new = function() return {} end }
+KeywordHandler = {
+	new = function()
+		return {}
+	end,
+}
 FocusModule = KeywordHandler
-Player = function(player) return player end
-MsgContains = function(message, word) return message == word end
+Player = function(player)
+	return player
+end
+MsgContains = function(message, word)
+	return message == word
+end
 local handler = {}
-NpcHandler = { new = function() return handler end }
-function handler:checkInteraction() return true end
-function handler:setCallback(_, cb) self.cb = cb end
-function handler:setTopic(_, topic) self.topic = topic end
-function handler:getTopic() return self.topic end
+NpcHandler = {
+	new = function()
+		return handler
+	end,
+}
+function handler:checkInteraction()
+	return true
+end
+function handler:setCallback(_, cb)
+	self.cb = cb
+end
+function handler:setTopic(_, topic)
+	self.topic = topic
+end
+function handler:getTopic()
+	return self.topic
+end
 function handler:setMessage() end
 function handler:addModule() end
 function handler:say() end
-function p:kv() return self end
-function p:get(key) return self[key] end
-function p:set(key, value) self[key] = value end
+function p:kv()
+	return self
+end
+function p:get(key)
+	return self[key]
+end
+function p:set(key, value)
+	self[key] = value
+end
 function p:addItem(id, count, drop)
 	assert(id == 55775 and count == 1 and not drop)
 	return self.space

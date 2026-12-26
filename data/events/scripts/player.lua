@@ -142,10 +142,14 @@ local function useStaminaXpBoost(player)
 
 	local daily = player:kv():get("reward-minutes") or 0
 	local store = player:getXpBoostTime()
-	if daily <= 0 and store <= 0 then return end
+	if daily <= 0 and store <= 0 then
+		return
+	end
 	local id, now = player:getId(), os.time()
 	local elapsed = now - (_G.NextUseXpStamina[id] or now - 1)
-	if elapsed <= 0 then return end
+	if elapsed <= 0 then
+		return
+	end
 	local minutes = elapsed > 60 and 2 or 1
 	_G.NextUseXpStamina[id] = now + minutes * 60
 	if daily > 0 then
@@ -153,7 +157,9 @@ local function useStaminaXpBoost(player)
 	end
 	if store > 0 then
 		player:setXpBoostTime(math.max(0, store - minutes * 60))
-		if player:getXpBoostTime() == 0 then player:setXpBoostPercent(0) end
+		if player:getXpBoostTime() == 0 then
+			player:setXpBoostPercent(0)
+		end
 	end
 end
 

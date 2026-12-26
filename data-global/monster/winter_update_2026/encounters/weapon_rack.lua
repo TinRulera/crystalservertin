@@ -37,8 +37,7 @@ monster.flags = {
 -- Encounter actors do not drop ordinary loot.
 monster.loot = {}
 
-monster.attacks = {
-}
+monster.attacks = {}
 
 monster.defenses = {
 	defense = 0,

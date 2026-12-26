@@ -446,10 +446,14 @@ function parseBuyStoreOffer(playerId, msg)
 	local player = Player(playerId)
 	local id = msg:getU32()
 	local offer = GameStore.getOfferById(id)
-	if not player then return false end
+	if not player then
+		return false
+	end
 	local currency = player:getClient().version >= 1540 and msg:getByte() or 0
 	local productType = msg:getByte()
-	if currency ~= 0 and currency ~= 1 then return false end
+	if currency ~= 0 and currency ~= 1 then
+		return false
+	end
 	if not offer then
 		return false
 	end
@@ -498,9 +502,7 @@ function parseBuyStoreOffer(playerId, msg)
 	local tokens = player:kv():get("cosmetic-tokens") or 0
 	if currency == 1 then
 		local types = GameStore.OfferTypes
-		if not table.contains({types.OFFER_TYPE_OUTFIT, types.OFFER_TYPE_OUTFIT_ADDON, types.OFFER_TYPE_MOUNT, types.OFFER_TYPE_HOUSE}, offer.type)
-			or useOfferConfigure(offer.type) == GameStore.ConfigureOffers.SHOW_CONFIGURE
-			or offerPrice <= 0 or tokens < offerPrice then
+		if not table.contains({ types.OFFER_TYPE_OUTFIT, types.OFFER_TYPE_OUTFIT_ADDON, types.OFFER_TYPE_MOUNT, types.OFFER_TYPE_HOUSE }, offer.type) or useOfferConfigure(offer.type) == GameStore.ConfigureOffers.SHOW_CONFIGURE or offerPrice <= 0 or tokens < offerPrice then
 			return queueSendStoreAlertToUser("This offer cannot be paid with your Cosmetic Tokens.", 250, playerId)
 		end
 	elseif offerPrice > 0 and not player:canPayForOffer(offerPrice, offerCoinType) then
