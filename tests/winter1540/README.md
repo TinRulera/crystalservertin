@@ -31,3 +31,13 @@ When the map is installed, define the red-gullet zone. Inside it, unsummoned Ome
 Deploy data/items/items.xml and data/items/appearances.dat together, then restart the server. The latter preserves the original catalog and adds server-only protobuf records for 57 IDs. It does not contain new client sprite frames. Use matching 15.40 client assets to display them. The Lua test resolves every named winter drop against the XML and checks the 12 Soul Core names.
 
 IDs, weights and vendor prices are based on [TibiaGG's 15.40 index](https://tibia.gg/en/wiki/update-15-40-bc14e9) and TibiaWiki contributors (CC BY-SA 3.0). Crystal calls [container 55894](https://tibia.gg/en/wiki/bag-item-55894) brown rat bag and assumes the same 12 slots and 8 oz as the Dusk and Pearl variants. Verify this assignment in game. The six pairs of boss reward items use the lower IDs for named loot and distinct names for the alternate IDs. They have no verified weight or opening scripts. Quest item registration does not implement quest actions.
+
+## Winter map
+
+Run `python3 tests/winter1540/map.py` and `texlua tests/winter1540/map.lua` from the repository root. These tests check the source checksum, tile positions, catalog coverage, ground classification and Lua startup selection. They do not simulate movement or the live dispatcher.
+
+The global world loads the supplied OTBM at its original coordinates through Game.loadMap at startup. No custom-map toggle is required. Of the 88,139 positions, 4,599 overlap the bundled world, including coastal water and existing terrain. Disable the global event before starting if you have local edits in those areas. The original world.otbm is unchanged.
+
+This is a terrain preview. The server catalog has provisional records for 603 previously missing map IDs. The 36 inline ground IDs use speed 150. The 567 child IDs are immovable and block movement and projectiles until verified against matching 15.40 appearance flags. Replace these temporary records when importing the full catalog. Check paths, stairs, water and line of sight before production use.
+
+The OTBM references external monster, NPC, house and zone XML files that were not supplied. It has no house tiles or embedded zones. Game.loadMap only loads the geometry. Of 43 teleport attributes, 39 have zero destinations. Do not rely on those portals for access until the corresponding scripts or destinations are available.
